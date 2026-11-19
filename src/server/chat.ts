@@ -31,6 +31,7 @@ const TEAM_TERMS = ['yee', 'pepe'] as const;
 export const DANCING_EMOTES = [
   'AlienPls',
   'CamOnIngerland',
+  'Dancer',
   'GatoPls',
   'Listening',
   'RainbowPls',

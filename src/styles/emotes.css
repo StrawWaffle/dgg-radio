@@ -164,6 +164,12 @@
   background-image: url('/emotes/CamOnIngerland.gif');
 }
 
+.emote.Dancer {
+  --emote-w: 32;
+  --emote-h: 32;
+  background-image: url('/emotes/Dancer.gif');
+}
+
 .emote.GatoPls {
   --emote-w: 45;
   --emote-h: 38;
