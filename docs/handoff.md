@@ -370,6 +370,17 @@ blind quietly.
   are the same prefixes with new images and animations swapped in upstream,
   marked by a different `theme` number in `emotes.json`. The overlay picks them
   up with no change here.
+- **An OBS source keeps destiny.gg's stylesheet until the URL changes.** The CDN
+  serves `emotes.css` with no `Cache-Control`, so the browser source guesses a
+  lifetime from `Last-Modified` and keeps its copy on disk across restarts. A
+  new emote (Dancer, 2026-11) was named by the overlay and drawn as nothing. The
+  server now hashes `emotes.json` into `emoteVersion` on the watchers snapshot,
+  and the overlay rewrites the link to `emotes.css?v=<hash>`, so a changed
+  catalogue is a fresh fetch. The catalogue is reread hourly.
+- **The site's own dancing emotes are hand-picked.** `DANCING_EMOTES` in
+  `src/server/chat.ts`, an image in `public/emotes`, and a rule in
+  `src/styles/emotes.css`. Nothing upstream marks an emote as dancing, so a new
+  one is added by hand.
 - **Only what upstream repeats is looped, and the browser is asked which.**
   Looping every emote turned OBJECTION's slam and GIGACHAD's arrival into a
   twitch that never stopped. It used to be a hardcoded list in

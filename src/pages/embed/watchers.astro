@@ -14,7 +14,16 @@ if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
     CORS-gated, so the header on those files does not apply. This page carries
     neither the local emotes.css nor its avatar rules — EmbedLayout imports
     neither — so there is nothing for these rules to collide with.
+
+    The overlay rewrites this href with the server's catalogue version, which
+    is what gets a new emote past a browser source's cached copy. It is changed
+    in place rather than added again so the cascade order stays as it is.
   */}
-  <link slot="head" rel="stylesheet" href="https://r2cdn.destiny.gg/emotes/emotes.css" />
+  <link
+    slot="head"
+    id="emote-stylesheet"
+    rel="stylesheet"
+    href="https://r2cdn.destiny.gg/emotes/emotes.css"
+  />
   <WatchersOverlay client:load apiUrl={apiUrl} />
 </EmbedLayout>

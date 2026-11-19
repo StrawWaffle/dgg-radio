@@ -226,7 +226,14 @@ class WatchTracker {
   snapshot(stationId: string): WatchersSnapshot {
     const channel = this.followed.get(stationId);
     if (!channel) {
-      return { channel: null, live: false, siteCount: null, chatCount: 0, watchers: [] };
+      return {
+        channel: null,
+        live: false,
+        siteCount: null,
+        chatCount: 0,
+        watchers: [],
+        emoteVersion: this.catalogue?.version ?? null,
+      };
     }
 
     const entry = this.embeds.entryFor(channel);
@@ -241,6 +248,7 @@ class WatchTracker {
       siteCount: entry?.count ?? null,
       chatCount: this.chat?.count(channel) ?? 0,
       watchers: capWatchers(watchers),
+      emoteVersion: this.catalogue?.version ?? null,
     };
   }
   /**

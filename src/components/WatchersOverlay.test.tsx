@@ -300,6 +300,7 @@ describe('WatchersOverlay', () => {
         watcher('Member', { member: true, emote: 'catJAM', flair: 'flair13' }),
         watcher('Stranger'),
       ],
+      emoteVersion: null,
     };
 
     const markup = render();
@@ -317,6 +318,7 @@ describe('WatchersOverlay', () => {
       siteCount: 1,
       chatCount: 1,
       watchers: [watcher('Member', { member: true, emote: 'Listening', lastEmote: 'catJAM' })],
+      emoteVersion: null,
     };
 
     expect(render()).toContain('class="emote catJAM"');
@@ -335,6 +337,7 @@ describe('WatchersOverlay', () => {
       siteCount: 1,
       chatCount: 1,
       watchers: [watcher('Stranger')],
+      emoteVersion: null,
     };
 
     const markup = render();

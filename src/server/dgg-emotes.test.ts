@@ -8,7 +8,7 @@ const catalogue = buildEmoteCatalogue([
   { prefix: 'cat', twitch: false, minimumSubTier: 0 },
   { prefix: 'PepoTurkey', twitch: false, minimumSubTier: 2 },
   { prefix: 'TwitchOnly', twitch: true, minimumSubTier: 0 },
-]);
+], 'test');
 
 describe('lastEmoteIn', () => {
   it('reads an emote out of a message', () => {

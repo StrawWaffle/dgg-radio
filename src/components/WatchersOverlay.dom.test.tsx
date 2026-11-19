@@ -41,6 +41,7 @@ function snapshot(nicks: string[]): WatchersSnapshot {
       member: false,
       emote: null,
     })),
+    emoteVersion: null,
   };
 }
 
@@ -168,5 +169,25 @@ describe('names', () => {
     render(<WatchersOverlay apiUrl="http://api.test" />);
 
     expect(document.querySelector('.watcher-name')?.className).toBe('watcher-name');
+  });
+});
+
+describe('the emote stylesheet', () => {
+  it('follows the catalogue the server read, past whatever copy the source cached', () => {
+    const link = document.createElement('link');
+    link.id = 'emote-stylesheet';
+    link.rel = 'stylesheet';
+    link.href = 'https://r2cdn.destiny.gg/emotes/emotes.css';
+    document.head.append(link);
+
+    state.snapshot = { ...snapshot(['anpan']), emoteVersion: 'abc123' };
+    const view = render(<WatchersOverlay apiUrl="http://api.test" />);
+    expect(link.href).toBe('https://r2cdn.destiny.gg/emotes/emotes.css?v=abc123');
+
+    state.snapshot = { ...snapshot(['anpan']), emoteVersion: 'def456' };
+    view.rerender(<WatchersOverlay apiUrl="http://api.test" />);
+    expect(link.href).toBe('https://r2cdn.destiny.gg/emotes/emotes.css?v=def456');
+
+    link.remove();
   });
 });

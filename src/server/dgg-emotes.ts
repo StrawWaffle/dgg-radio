@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 /**
@@ -16,8 +17,11 @@ import { z } from 'zod';
  */
 const MANIFEST_URL = 'https://r2cdn.destiny.gg/emotes/emotes.json';
 
-/** Emotes change rarely, and a stale catalogue only misses a brand new one. */
-export const CATALOGUE_TTL_MS = 12 * 60 * 60 * 1_000;
+/**
+ * One small file an hour. The overlay's stylesheet link is versioned from this
+ * catalogue, so this is also how long a new emote can take to appear there.
+ */
+export const CATALOGUE_TTL_MS = 60 * 60 * 1_000;
 
 const manifestSchema = z.array(
   z.object({
@@ -33,6 +37,13 @@ export interface EmoteCatalogue {
   /** Prefix to the tier it needs, so a message can be read against its author. */
   tiers: Map<string, number>;
   pattern: RegExp;
+  /**
+   * A fingerprint of the manifest. The CDN serves its stylesheet without a
+   * `Cache-Control` header, so an OBS browser source keeps whatever copy it
+   * fetched, across restarts, and draws a new emote as nothing. The overlay
+   * puts this on the stylesheet URL, so a changed catalogue is a new URL.
+   */
+  version: string;
 }
 
 function escapeForRegExp(value: string): string {
@@ -45,12 +56,13 @@ function escapeForRegExp(value: string): string {
  * matter because the boundary is enforced either side — `cat` inside `catJAM`
  * fails the lookahead and the engine goes on to try `catJAM`.
  */
-export function buildEmoteCatalogue(manifest: EmoteManifest): EmoteCatalogue {
+export function buildEmoteCatalogue(manifest: EmoteManifest, version: string): EmoteCatalogue {
   const usable = manifest.filter((emote) => !emote.twitch);
   const prefixes = usable.map((emote) => escapeForRegExp(emote.prefix)).join('|');
   return {
     tiers: new Map(usable.map((emote) => [emote.prefix, emote.minimumSubTier])),
     pattern: new RegExp(`(?:^|\\s)(${prefixes})(?=$|\\s)`, 'g'),
+    version,
   };
 }
 
@@ -97,7 +109,9 @@ export async function ensureEmoteCatalogue(
   try {
     const response = await fetcher(MANIFEST_URL, { signal: AbortSignal.timeout(8_000) });
     if (!response.ok) throw new Error(`The emote manifest answered ${response.status}.`);
-    catalogue = buildEmoteCatalogue(manifestSchema.parse(await response.json()));
+    const body = await response.text();
+    const version = createHash('sha256').update(body).digest('hex').slice(0, 12);
+    catalogue = buildEmoteCatalogue(manifestSchema.parse(JSON.parse(body)), version);
     loadedAt = now;
     complained = false;
   } catch (error) {

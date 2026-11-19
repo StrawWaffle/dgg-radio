@@ -1107,6 +1107,11 @@ export interface WatchersSnapshot {
   /** What the chat roster counts, which is the number with names behind it. */
   chatCount: number;
   watchers: Watcher[];
+  /**
+   * Which destiny.gg emote catalogue the server last read, for the overlay to
+   * version its stylesheet URL with. Null until the server has read one.
+   */
+  emoteVersion: string | null;
 }
 
 export interface WatchSocketState {

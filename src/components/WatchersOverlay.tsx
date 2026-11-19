@@ -393,6 +393,22 @@ function Emote({ prefix }: { prefix: string }) {
   return <span ref={element} className={`emote ${prefix}`} />;
 }
 
+const EMOTE_STYLESHEET = 'https://r2cdn.destiny.gg/emotes/emotes.css';
+
+/**
+ * Points the page's emote stylesheet at the catalogue the server last read, so
+ * a browser source holding an old copy fetches the new one when emotes change.
+ */
+function useEmoteStylesheetVersion(version: string | null): void {
+  useEffect(() => {
+    if (!version) return;
+    const link = document.getElementById('emote-stylesheet');
+    if (!(link instanceof HTMLLinkElement)) return;
+    const href = `${EMOTE_STYLESHEET}?v=${version}`;
+    if (link.href !== href) link.href = href;
+  }, [version]);
+}
+
 export default function WatchersOverlay({ apiUrl }: { apiUrl: string }) {
   // The station is read once on load; an OBS source does not move between stations.
   const [stationSlug] = useState(() =>
@@ -413,6 +429,8 @@ export default function WatchersOverlay({ apiUrl }: { apiUrl: string }) {
   }, []);
 
   const options = profileId ? (personalOptions ?? DEFAULT_WATCHER_EMBED_OPTIONS) : fixedOptions;
+
+  useEmoteStylesheetVersion(snapshot?.emoteVersion ?? null);
 
   // `speakers` is a moving window and a fade has to end, so reconsider the
   // list on a tick as well as whenever the server pushes.
