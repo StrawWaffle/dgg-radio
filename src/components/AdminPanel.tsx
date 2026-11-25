@@ -62,6 +62,7 @@ import { moveItem, type MoveDestination } from './reorder';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import './AdminPanel.css';
+import { BASE_PATH } from '../client/paths';
 
 interface AdminPanelProps {
   apiUrl: string;
@@ -1712,7 +1713,8 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
   // The pages are prerendered, so the host is only known once this runs in a
   // browser. Until then the paths stand in for the full URLs.
   const [origin, setOrigin] = useState('');
-  useEffect(() => setOrigin(window.location.origin), []);
+  // The site's root, base path included, which every OBS source URL hangs off.
+  useEffect(() => setOrigin(`${window.location.origin}${BASE_PATH}`), []);
 
   return (
     <section className="admin-card">

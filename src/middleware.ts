@@ -1,24 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
+import { appPathname, shellFor } from './client/paths';
 
 /**
- * Netlify applies the matching rules in public/_redirects after deployment.
- * Astro's local dev server does not read that file, so the shells that stand
- * behind a path segment are made reachable at the same URLs while developing.
- *
- * Each of these is one prerendered page serving every id under it, because the
- * ids are not knowable at build time: a listener's name, a provider's id for a
- * track, a channel, a station. Keep this list and `public/_redirects` in step.
+ * In production the 404 page sends a path behind a shell to that shell
+ * (src/client/paths.ts). Astro's dev server never serves the 404 page for
+ * these, so it rewrites them to their shell here, at the same URLs.
  */
-const SHELLS = [
-  { path: /^\/profile\/[^/]+\/?$/, shell: '/profile/' },
-  { path: /^\/track\/[^/]+\/[^/]+\/?$/, shell: '/track/' },
-  { path: /^\/artist\/[^/]+\/[^/]+\/?$/, shell: '/artist/' },
-  { path: /^\/s\/[^/]+\/?$/, shell: '/s/' },
-];
-
 export const onRequest = defineMiddleware((context, next) => {
-  for (const { path, shell } of SHELLS) {
-    if (path.test(context.url.pathname)) return context.rewrite(shell);
-  }
-  return next();
+  const shell = shellFor(appPathname(context.url.pathname));
+  return shell ? context.rewrite(shell) : next();
 });

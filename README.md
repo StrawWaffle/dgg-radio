@@ -2,7 +2,7 @@
 
 DGG Radio is one shared music station for the Destiny.gg community. Listeners sign in through Destiny, queue YouTube or SoundCloud tracks, and take turns: everyone in the DJ rotation plays one track before anyone plays a second. Mods handle tracks in the station, while admins manage the station from `/admin`.
 
-The Astro frontend deploys to Netlify. A small Hono server owns OAuth, WebSockets, queue state, playback timing, and Postgres writes. Netlify cannot run the persistent WebSocket server, so that process needs an always-on Node host.
+The Astro frontend is a static site on GitHub Pages, at https://strawwaffle.dev/dgg-radio/. A small Hono server owns OAuth, WebSockets, queue state, playback timing, and Postgres writes. A static host cannot run the persistent WebSocket server, so that process needs an always-on Node host.
 
 ## What works
 
@@ -71,7 +71,7 @@ Requirements: Node 22.12 or newer and Docker.
 
 The API applies pending migrations as it starts, so there is no separate migrate step. `npm run db:migrate` is still there for applying a migration to a running database without restarting.
 
-The station opens at `http://localhost:4321`. The API and WebSocket server use `http://localhost:8787`.
+The station opens at `http://localhost:4321/dgg-radio/`, under the same base path as the deployed site. The API and WebSocket server use `http://localhost:8787`.
 
 ### Test environment
 
@@ -115,7 +115,7 @@ Three separate things keep it out of production. `dev/` is excluded from the API
 
 Create an application at `https://www.destiny.gg/profile/developer`. Register the exact callback in `DGG_REDIRECT_URI`. An account gets one application and one redirect, which is the deployed site's, so local development signs in against the [stand-in](#signing-in-locally) rather than a second registration.
 
-The callback is a frontend route, not an API route. Destiny redirects the browser to `/auth/callback` on the Netlify site, which strips the code from the address bar and posts it to `POST /api/auth/callback`. The API keeps the client secret, owns the login transaction, and sets the session cookie. Registering a frontend URL means the API can move hosts without re-registering anything with Destiny.
+The callback is a frontend route, not an API route. Destiny redirects the browser to `/dgg-radio/auth/callback` on the site, which strips the code from the address bar and posts it to `POST /api/auth/callback`. The API keeps the client secret, owns the login transaction, and sets the session cookie. Registering a frontend URL means the API can move hosts without re-registering anything with Destiny.
 
 Destiny's flow is not standard PKCE. The backend implements the secret-bound challenge described in the project's [OAuth research](docs/research/dgg-oauth-netlify.md). Keep the client secret on the API host.
 
@@ -239,8 +239,9 @@ played on QueUp has one too. An artist page needs a `media` row to exist at all,
 because the archive recorded who requested a play and never who made the track.
 
 `/track` and `/artist` are single prerendered shells serving every id beneath
-them, the way `/profile` already was. `public/_redirects` does that on Netlify
-and `src/middleware.ts` does it in local development; they have to stay in step.
+them, the way `/profile` already was. GitHub Pages has no rewrites, so the 404
+page sends those paths to their shell, and `src/middleware.ts` does the same in
+local development; both read `SHELLS` in `src/client/paths.ts`.
 
 For a track playing now that neither source covered, Discogs' search API is
 asked once and the answer is cached in memory for an hour. Nothing from the API
@@ -268,7 +269,7 @@ One consequence worth knowing: the check just before playback only reaches YouTu
 npm run dev              start Astro and the station server
 npm run check            run Astro and TypeScript diagnostics
 npm test                 run unit and database tests
-npm run build            build the Netlify site and Node server
+npm run build            build the static site and Node server
 npm run db:generate      create a migration after a schema change
 npm run db:migrate       apply pending migrations
 npm run db:up            start local Postgres
@@ -439,9 +440,9 @@ Use `/embed/player` at a 16:9 size such as 1920 by 1080 or 1280 by 720. Turn on 
 
 ## Deployment
 
-Netlify serves the static frontend. The API, its Postgres, and a Cloudflare tunnel run as one Docker stack on a self-hosted machine. Netlify cannot hold the WebSocket connections or run the playback clock, so the API is not deployed there.
+GitHub Pages serves the static frontend at https://strawwaffle.dev/dgg-radio/. The API, its Postgres, and a Cloudflare tunnel run as one Docker stack on a self-hosted machine. A static host cannot hold the WebSocket connections or run the playback clock.
 
-Both halves deploy themselves from `main`. Netlify builds the frontend on push, and a webhook rebuilds and redeploys the API stack. Neither needs a manual step, which is why the API applies its own migrations on startup. [Production deployment](docs/deployment.md) describes the running setup and the settings it depends on.
+Both halves deploy themselves from `main`. A GitHub Actions workflow (`.github/workflows/pages.yml`) builds and publishes the frontend on push, and a webhook rebuilds and redeploys the API stack. Neither needs a manual step, which is why the API applies its own migrations on startup. [Production deployment](docs/deployment.md) describes the running setup and the settings it depends on.
 
 ### API stack
 
@@ -468,19 +469,15 @@ The tunnel is outbound-only, so it needs no inbound firewall rule and works from
 
 `PUBLIC_API_URL` is read at build time, so the site must be rebuilt whenever the API origin changes.
 
-```sh
-netlify init
-netlify env:set PUBLIC_API_URL https://api.example.com
-netlify deploy --prod
-```
+Set it, and the optional PostHog values, as Actions variables on the repository (Settings → Secrets and variables → Actions → Variables); `.github/workflows/pages.yml` lists them. Changing one takes a new run of the workflow, from a push or by hand.
 
 ### Origins
 
 Three values must agree, and two of them are only knowable after the first deploy:
 
-- `APP_ORIGIN` on the API is the exact Netlify origin. CORS rejects other origins, and the session cookie only becomes `SameSite=None; Secure` when this is `https`.
-- `PUBLIC_API_URL` on Netlify is the tunnel hostname.
-- `DGG_REDIRECT_URI` is the frontend callback route, registered byte-for-byte in Destiny's developer page. Register it with no query string: Destiny appends `?code=...&state=...` itself.
+- `APP_ORIGIN` on the API is the site's origin without the base path, `https://strawwaffle.dev`. CORS rejects other origins, and the session cookie only becomes `SameSite=None; Secure` when this is `https`.
+- `PUBLIC_API_URL`, an Actions variable, is the tunnel hostname.
+- `DGG_REDIRECT_URI` is the frontend callback route, `https://strawwaffle.dev/dgg-radio/auth/callback`, registered byte-for-byte in Destiny's developer page. Register it with no query string: Destiny appends `?code=...&state=...` itself.
 
 ## Current limits
 

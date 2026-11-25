@@ -1,0 +1,56 @@
+# Builds the Astro site and publishes it to GitHub Pages, where it is served at
+# https://strawwaffle.dev/dgg-radio/. The API deploys separately, from a webhook
+# on this repository (docs/deployment.md).
+#
+# Build settings live in the repository's Actions variables, not in the code:
+# PUBLIC_API_URL (required: the build fails without it), PUBLIC_POSTHOG_KEY,
+# PUBLIC_POSTHOG_HOST and POSTHOG_PROJECT_ID, plus the secret
+# POSTHOG_PERSONAL_API_KEY for source-map uploads.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  # Upload and deploy as separate jobs, as GitHub's own Pages workflow does:
+  # deploying in the same job as the upload often finds no artifact yet.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+        env:
+          PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
+          POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

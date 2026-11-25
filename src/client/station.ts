@@ -1,8 +1,9 @@
 import { MAIN_STATION_SLUG, stationSlugSchema } from '../shared/stationConnection';
+import { sitePath } from './paths';
 
 const LAST_STATION_STORAGE_KEY = 'dgg-radio:last-station';
 
-/** `/s/<slug>` names a station; every other station page is the main station. */
+/** `/s/<slug>` names a station; every other station page is the main station. Takes an app path (see `appPathname`). */
 export function stationSlugFromPath(pathname: string): string {
   const match = /^\/s\/([^/]+)\/?$/.exec(pathname);
   const slug = match?.[1]?.toLowerCase();
@@ -17,7 +18,7 @@ export function stationSlugFromSearch(search: string): string {
 
 /** Where a station's page lives. The main station keeps the root. */
 export function stationPath(slug: string): string {
-  return slug === MAIN_STATION_SLUG ? '/' : `/s/${slug}`;
+  return sitePath(slug === MAIN_STATION_SLUG ? '/' : `/s/${slug}`);
 }
 
 /**

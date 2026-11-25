@@ -27,6 +27,7 @@ import SiteHeader from './SiteHeader';
 import SiteNav from './SiteNav';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
+import { sitePath } from '../client/paths';
 
 interface PlaylistsPageProps {
   apiUrl: string;
@@ -347,7 +348,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
               </label>
               <p>
                 Bring your QueUp playlists over: sign in at queup.net, paste{' '}
-                <a href="/queup-export-playlists.js" target="_blank" rel="noreferrer">this snippet</a>{' '}
+                <a href={sitePath('/queup-export-playlists.js')} target="_blank" rel="noreferrer">this snippet</a>{' '}
                 into the browser console, then drop the file it saves here, or choose it above.
                 A playlist you already have is added to rather than duplicated.
               </p>
@@ -435,7 +436,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                               ))}
                             </ul>
                           )}
-                          {queueResult.added > 0 && <a href="/player">Open the station</a>}
+                          {queueResult.added > 0 && <a href={sitePath('/player')}>Open the station</a>}
                         </div>
                       )}
 
@@ -555,7 +556,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
         )}
       </main>
       <footer className="playlists-footer">
-        Vibed by StrawWaffle <img className="footer-charm" src="/YeeCharm.gif" alt="" />
+        Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
       </footer>
     </div>
   );

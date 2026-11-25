@@ -25,6 +25,7 @@ import GenreTags, { GenreCredit } from './TrackGenres';
 import { ArtistLink, ProviderLink, TrackLink } from './TrackLinks';
 import { usePlaylistLibrary, type PlaylistLibraryController } from './usePlaylistLibrary';
 import './CommunityPage.css';
+import { sitePath } from '../client/paths';
 
 interface CommunityPageProps {
   apiUrl: string;
@@ -49,7 +50,7 @@ function formatDuration(seconds: number): string {
 }
 
 function profileUrl(username: string): string {
-  return `/profile/${encodeURIComponent(username)}`;
+  return sitePath(`/profile/${encodeURIComponent(username)}`);
 }
 
 function Avatar({
@@ -399,7 +400,7 @@ function GenreSection({ genres }: { genres: GenreStats }) {
               <li key={row.genre}>
                 <span className="genre-name">
                   <a
-                    href={`/history?genre=${encodeURIComponent(row.genre)}${scope === 'queup' ? '&tab=queup' : ''}`}
+                    href={sitePath(`/history?genre=${encodeURIComponent(row.genre)}${scope === 'queup' ? '&tab=queup' : ''}`)}
                   >
                     {row.genre}
                   </a>
@@ -1595,7 +1596,7 @@ export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
         )}
       </main>
       <footer className="community-footer">
-        Vibed by StrawWaffle <img className="footer-charm" src="/YeeCharm.gif" alt="" />
+        Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
       </footer>
     </div>
   );

@@ -2,10 +2,10 @@
 
 ## Runtime split
 
-Netlify serves the generated Astro files. The browser calls one Hono API and keeps one WebSocket open to it. The Hono process owns the playback clock and writes durable state to Postgres.
+GitHub Pages serves the generated Astro files, at https://strawwaffle.dev/dgg-radio/. The browser calls one Hono API and keeps one WebSocket open to it. The Hono process owns the playback clock and writes durable state to Postgres.
 
 ```text
-Browser on Netlify
+Browser on GitHub Pages
   |-- HTTPS --> Hono API
   |-- WSS ----> station change notifications
                   |
@@ -152,7 +152,7 @@ The public read model is exposed separately from the authenticated station snaps
 - `/api/history` returns completed and skipped tracks, newest first.
 - `/api/profiles/:username` returns one listener's request totals, vote averages, and play history. Username lookup is case-insensitive.
 
-The generated `/stats`, `/history`, and `/profile/*` pages consume those endpoints. Netlify rewrites profile paths to the single generated profile shell, so usernames can be linked directly without generating a page for every listener.
+The generated `/stats`, `/history`, and `/profile/*` pages consume those endpoints. The 404 page sends profile paths to the single generated profile shell (`SHELLS` in `src/client/paths.ts`), so usernames can be linked directly without generating a page for every listener.
 
 When `reveal_requester` is off, requesters are hidden from listeners across the current track and the queue, revealed on the current track in its closing seconds, and always visible to the station's mods and owners and to the requester themselves.
 

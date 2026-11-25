@@ -11,6 +11,7 @@ interface Props {
 }
 
 const { title, description } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
 ---
 
 <!doctype html>
@@ -20,7 +21,16 @@ const { title, description } = Astro.props;
     <meta name="description" content={description} />
     <meta name="viewport" content="width=device-width" />
     <meta name="theme-color" content="#111113" />
-    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="icon" type="image/png" href={`${base}/favicon.png`} />
+    <script is:inline define:vars={{ base }}>
+      // The 404 page sends a path behind a shell (a profile, a track, a station) to
+      // that shell with the real path in `?route=` (src/client/paths.ts). Put it
+      // back in the address bar before any script reads it.
+      const route = new URLSearchParams(location.search).get('route');
+      if (route && route.startsWith('/') && !route.startsWith('//')) {
+        history.replaceState(null, '', base + route + location.hash);
+      }
+    </script>
     <title>{title}</title>
   </head>
   <body>

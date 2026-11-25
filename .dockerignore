@@ -4,7 +4,7 @@ dev
 dist
 dist-server
 .astro
-.netlify
+
 .git
 .env
 .env.*

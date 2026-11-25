@@ -1,5 +1,6 @@
 import type { MediaProvider } from '../shared/contracts';
 import './TrackLinks.css';
+import { sitePath } from '../client/paths';
 
 /**
  * The station's own pages for a track and for whoever published it, and the way
@@ -10,11 +11,11 @@ import './TrackLinks.css';
  * archive, and none of that has a row here.
  */
 export function trackPath(provider: MediaProvider, providerMediaId: string): string {
-  return `/track/${provider}/${encodeURIComponent(providerMediaId)}`;
+  return sitePath(`/track/${provider}/${encodeURIComponent(providerMediaId)}`);
 }
 
 export function artistPath(provider: MediaProvider, providerArtistId: string): string {
-  return `/artist/${provider}/${encodeURIComponent(providerArtistId)}`;
+  return sitePath(`/artist/${provider}/${encodeURIComponent(providerArtistId)}`);
 }
 
 export function providerName(provider: MediaProvider): string {

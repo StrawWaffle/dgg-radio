@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { DEFAULT_EMOTE, type StationSnapshot, type SessionSnapshot } from '../shared/contracts';
 import { userClass } from './flair';
 import './SiteHeader.css';
+import { sitePath } from '../client/paths';
 
 interface SiteHeaderProps {
   children?: ReactNode;
@@ -49,13 +50,13 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
           <span className="account-name">
             <a
               className={userClass(me, 'profile-link')}
-              href={`/profile/${encodeURIComponent(me.username)}`}
+              href={sitePath(`/profile/${encodeURIComponent(me.username)}`)}
             >
               {me.username}
             </a>
           </span>
           {me.role === 'admin' && (
-            <a className="admin-label" href="/admin" title="Station admin">
+            <a className="admin-label" href={sitePath('/admin')} title="Station admin">
               <Shield size={13} /> admin
             </a>
           )}
@@ -135,7 +136,7 @@ export default function SiteHeader({ children, apiUrl }: SiteHeaderProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
-        <a className="brand" href="/player" aria-label="DGG Radio home">
+        <a className="brand" href={sitePath('/player')} aria-label="DGG Radio home">
           <span className="emote pepeJAM" aria-hidden="true" />
           <span>DGG Radio</span>
           <span className="emote YAM" aria-hidden="true" />

@@ -5,6 +5,7 @@ import { stationPath } from '../client/station';
 import SiteHeader from './SiteHeader';
 import SiteNav from './SiteNav';
 import './StationsPage.css';
+import { sitePath } from '../client/paths';
 
 interface StationsPageProps {
   apiUrl: string;
@@ -102,7 +103,7 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
             {owned.map((station) => (
               <p key={station.slug}>
                 <a href={stationPath(station.slug)}>{station.name}</a>
-                <a className="stations-manage" href={`/admin?station=${encodeURIComponent(station.slug)}`}>
+                <a className="stations-manage" href={sitePath(`/admin?station=${encodeURIComponent(station.slug)}`)}>
                   <Settings size={14} /> Manage
                 </a>
               </p>

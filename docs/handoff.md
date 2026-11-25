@@ -5,7 +5,22 @@ Session narrative belongs in git history; what belongs here is the state of the
 station, what is waiting on a person, and the things that are true but not visible
 in the code.
 
-Last updated 2026-11-06.
+Last updated 2026-11-25.
+
+## Moving to strawwaffle.dev (2026-11-25)
+
+- The repository is now `StrawWaffle/dgg-radio`. The old copy is private and gets
+  no more commits.
+- The site moves from Netlify to GitHub Pages at https://strawwaffle.dev/dgg-radio/
+  (`.github/workflows/pages.yml`, `base` in `astro.config.mjs`, links through
+  `src/client/paths.ts`, the 404 page standing in for `_redirects`).
+- The API is moving to a tunnel hostname on strawwaffle.dev. Until the server
+  is switched, the old Netlify site and API hostname keep serving. The switch:
+  tunnel route, `PUBLIC_API_URL` Actions variable, then on the server
+  `APP_ORIGIN=https://strawwaffle.dev` and
+  `DGG_REDIRECT_URI=https://strawwaffle.dev/dgg-radio/auth/callback`, and the same
+  redirect registered on destiny.gg's developer page.
+- Older notes below still say Netlify where they describe how things were.
 
 ## Where things stand
 

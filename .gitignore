@@ -2,7 +2,7 @@ node_modules/
 dist/
 dist-server/
 .astro/
-.netlify/
+
 .env
 .env.*
 !.env.example

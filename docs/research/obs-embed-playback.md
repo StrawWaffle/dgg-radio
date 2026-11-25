@@ -77,7 +77,7 @@ The embed routes do not need authentication or controls. They do need the same r
 
 ## OBS setup to publish with the feature
 
-1. Add `https://dgg-radio.netlify.app/embed/player` as a Browser Source.
+1. Add `https://strawwaffle.dev/dgg-radio/embed/player` as a Browser Source.
 2. Set the source dimensions to the intended 16:9 output, preferably 1920 by 1080 or 1280 by 720. Do not crop or cover the YouTube iframe.
 3. Turn on `Control audio via OBS`, leave the source unmuted in the mixer, and assign it to the stream or recording track.
 4. Turn on `Shutdown source when not visible`. Leave `Refresh browser source when scene becomes active` off.

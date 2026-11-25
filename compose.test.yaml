@@ -6,7 +6,7 @@
 #   npm run stack:test        bring it up
 #   npm run stack:test:down   stop it, keeping the database volume
 #
-# The frontend is not part of it: production builds that on Netlify, and
+# The frontend is not part of it: production builds that on GitHub Actions, and
 # locally `npm run dev:web` serves it. `.env.development` points it here.
 services:
   api:
@@ -17,7 +17,7 @@ services:
     # network — the Chrome extension cannot open localhost, for one.
     environment:
       APP_ORIGIN: http://${TEST_HOST:-localhost}:4321
-      DGG_REDIRECT_URI: http://${TEST_HOST:-localhost}:4321/auth/callback
+      DGG_REDIRECT_URI: http://${TEST_HOST:-localhost}:4321/dgg-radio/auth/callback
       # Sign-in goes to the stand-in below instead of destiny.gg. Two
       # addresses for one provider: the API calls it over the compose network,
       # the browser is redirected to its published port. The credentials are

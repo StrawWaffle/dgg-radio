@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import { lastStationSlug, stationPath } from '../client/station';
+import { sitePath } from '../client/paths';
 
 interface SiteNavProps {
   active?: 'station' | 'stations' | 'stats' | 'history' | 'playlists';
 }
 
 const links = [
-  { key: 'station', href: '/', label: 'Listen' },
-  { key: 'stations', href: '/stations', label: 'Stations' },
-  { key: 'stats', href: '/stats', label: 'Stats' },
-  { key: 'history', href: '/history', label: 'History' },
-  { key: 'playlists', href: '/playlists', label: 'Playlists' },
+  { key: 'station', href: sitePath('/'), label: 'Listen' },
+  { key: 'stations', href: sitePath('/stations'), label: 'Stations' },
+  { key: 'stats', href: sitePath('/stats'), label: 'Stats' },
+  { key: 'history', href: sitePath('/history'), label: 'History' },
+  { key: 'playlists', href: sitePath('/playlists'), label: 'Playlists' },
 ] as const;
 
 export default function SiteNav({ active }: SiteNavProps) {

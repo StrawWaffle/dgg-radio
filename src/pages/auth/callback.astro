@@ -3,23 +3,24 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 
 const apiUrl = import.meta.env.PUBLIC_API_URL;
 if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
 ---
 
 <BaseLayout title="Signing in — DGG Radio" description="Completing your Destiny sign-in.">
   <main class="callback">
     <p class="callback__status" id="status">Completing your Destiny sign-in…</p>
-    <a class="callback__home" id="home" href="/" hidden>Back to the station</a>
+    <a class="callback__home" id="home" href={`${base}/`} hidden>Back to the station</a>
   </main>
 </BaseLayout>
 
-<script is:inline define:vars={{ apiUrl }}>
+<script is:inline define:vars={{ apiUrl, base }}>
   // Destiny appends the authorization code to this URL. Take it out of the
   // address bar before anything else runs, so it stays out of history and out
   // of any analytics that capture the current URL.
   const params = new URLSearchParams(window.location.search);
   const code = params.get('code');
   const state = params.get('state');
-  history.replaceState(null, '', '/auth/callback');
+  history.replaceState(null, '', `${base}/auth/callback`);
 
   const status = document.getElementById('status');
   const home = document.getElementById('home');
@@ -40,7 +41,7 @@ if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
     })
       .then(async (response) => {
         if (response.ok) {
-          window.location.replace('/');
+          window.location.replace(`${base}/`);
           return;
         }
         const body = await response.json().catch(() => null);

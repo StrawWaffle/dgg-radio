@@ -20,6 +20,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 // artist lives in the stylesheet below.
 import './CommunityPage.css';
 import './CataloguePage.css';
+import { appPathname, sitePath } from '../client/paths';
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -34,7 +35,7 @@ function formatDuration(seconds: number): string {
 }
 
 function profileUrl(username: string): string {
-  return `/profile/${encodeURIComponent(username)}`;
+  return sitePath(`/profile/${encodeURIComponent(username)}`);
 }
 
 /**
@@ -44,7 +45,7 @@ function profileUrl(username: string): string {
  * `/profile` is, so the path is what carries which track or artist is wanted.
  */
 function fromPath(): { provider: MediaProvider; id: string } | null {
-  const parts = window.location.pathname.split('/').filter(Boolean);
+  const parts = appPathname().split('/').filter(Boolean);
   const [, provider, id] = parts;
   if ((provider !== 'youtube' && provider !== 'soundcloud') || !id) return null;
   return { provider, id: decodeURIComponent(id) };
@@ -373,7 +374,7 @@ export default function CataloguePage({
         )}
       </main>
       <footer className="community-footer">
-        Vibed by StrawWaffle <img className="footer-charm" src="/YeeCharm.gif" alt="" />
+        Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
       </footer>
     </div>
   );

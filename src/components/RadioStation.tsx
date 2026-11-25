@@ -46,6 +46,7 @@ import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader'
 import SiteNav from './SiteNav';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './RadioStation.css';
+import { appPathname, sitePath } from '../client/paths';
 
 interface RadioStationProps {
   apiUrl: string;
@@ -262,7 +263,7 @@ function QueueRow({
           {item.requestedBy ? (
             <a
               className={userClass(item.requestedBy, 'profile-link')}
-              href={`/profile/${encodeURIComponent(item.requestedBy.username)}`}
+              href={sitePath(`/profile/${encodeURIComponent(item.requestedBy.username)}`)}
             >
               {item.requestedBy.username}
             </a>
@@ -359,7 +360,7 @@ function QueueRow({
 export default function RadioStation({ apiUrl, posthogKey, posthogHost }: RadioStationProps) {
   // One generated page serves every station, so the station is read from the address.
   const [stationSlug] = useState(() =>
-    typeof window === 'undefined' ? MAIN_STATION_SLUG : stationSlugFromPath(window.location.pathname),
+    typeof window === 'undefined' ? MAIN_STATION_SLUG : stationSlugFromPath(appPathname()),
   );
   const stationApi = `/api/stations/${stationSlug}`;
   const [station, setStation] = useState<StationSnapshot | null>(null);
@@ -720,7 +721,7 @@ export default function RadioStation({ apiUrl, posthogKey, posthogHost }: RadioS
         <div className="station-name">
           <h1>{station.station.name}</h1>
           {owner && (
-            <a href={`/admin?station=${encodeURIComponent(station.station.slug)}`}>
+            <a href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}`)}>
               <Settings size={14} /> Manage
             </a>
           )}
@@ -978,7 +979,7 @@ export default function RadioStation({ apiUrl, posthogKey, posthogHost }: RadioS
                           <UserAvatar user={entry.user} />
                           <a
                             className={userClass(entry.user, 'profile-link')}
-                            href={`/profile/${encodeURIComponent(entry.user.username)}`}
+                            href={sitePath(`/profile/${encodeURIComponent(entry.user.username)}`)}
                           >
                             {entry.user.username}
                           </a>
@@ -1148,7 +1149,7 @@ export default function RadioStation({ apiUrl, posthogKey, posthogHost }: RadioS
       </main>
 
       <footer className="station-footer">
-        Vibed by StrawWaffle <img className="footer-charm" src="/YeeCharm.gif" alt="" />
+        Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
       </footer>
     </div>
   );

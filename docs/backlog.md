@@ -107,9 +107,9 @@ URL, so `metadata.git.remote_url` on every release holds a live credential that
 anyone with project access can read. Here it was a GitHub App installation
 token, good for an hour, rewritten on every deploy.
 
-This station is not affected any more: the Netlify build command strips any
-`user:password@` from the remote before the build runs, and the release recorded
-for `19277448` is clean. The rest is somebody else's bug.
+This station is not affected any more: the site now builds on GitHub Actions,
+whose checkout keeps its token out of the remote URL, and the release recorded
+for `19277448` was already clean. The rest is somebody else's bug.
 
 Reporting it upstream is **not planned**. It is a real issue for anyone whose CI
 clones with a token, and stripping the userinfo at the point of capture would

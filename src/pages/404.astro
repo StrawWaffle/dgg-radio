@@ -1,0 +1,38 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+---
+
+<BaseLayout title="Not found — DGG Radio" description="There is no page at this address.">
+  <main class="not-found" id="not-found" hidden>
+    <p>There is no page at this address.</p>
+    <a href={`${base}/`}>Back to the station</a>
+  </main>
+</BaseLayout>
+
+<script>
+  import { appPathname, shellFor, sitePath } from '../client/paths';
+
+  // GitHub Pages answers every unknown path with this page. A profile, a track,
+  // an artist or a station is not unknown, only not prerendered: send it to its
+  // shell, which restores the real path (BaseLayout) and reads it from there.
+  const route = appPathname();
+  const shell = shellFor(route);
+  if (shell) {
+    window.location.replace(`${sitePath(shell)}?route=${encodeURIComponent(route + window.location.search)}${window.location.hash}`);
+  } else {
+    document.getElementById('not-found')?.removeAttribute('hidden');
+  }
+</script>
+
+<style>
+  .not-found {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 60vh;
+  }
+</style>

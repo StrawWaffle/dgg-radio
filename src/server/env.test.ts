@@ -50,14 +50,14 @@ describe('the OAuth provider origins', () => {
   });
 
   it('refuse the local stand-in once the station is served over https', () => {
-    const deployed = { ...base, APP_ORIGIN: 'https://dgg-radio.netlify.app', ...standIn };
+    const deployed = { ...base, APP_ORIGIN: 'https://strawwaffle.dev', ...standIn };
     expect(() => parseEnv(deployed)).toThrow(/development only/);
   });
 
   it('refuse a stand-in reached only by the browser', () => {
     const deployed = {
       ...base,
-      APP_ORIGIN: 'https://dgg-radio.netlify.app',
+      APP_ORIGIN: 'https://strawwaffle.dev',
       DGG_AUTHORIZE_ORIGIN: standIn.DGG_AUTHORIZE_ORIGIN,
     };
     expect(() => parseEnv(deployed)).toThrow(/DGG_AUTHORIZE_ORIGIN/);
