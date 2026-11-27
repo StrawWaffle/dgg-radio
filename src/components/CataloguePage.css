@@ -54,9 +54,15 @@
   color: var(--faint);
 }
 
-/* Four figures here rather than the three a community page shows. */
+/* Four figures here rather than the three a community page shows; two a row on a phone. */
 .catalogue-stats {
   grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 700px) {
+  .catalogue-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .catalogue-span {

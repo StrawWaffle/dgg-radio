@@ -311,7 +311,8 @@
   }
 
   .playlist-index li {
-    flex: 0 0 12rem;
+    flex: 0 0 auto;
+    max-width: 16rem;
   }
 
   .playlist-detail {
@@ -323,14 +324,20 @@
     padding: 0.6rem 0;
   }
 
+  .playlist-track-copy {
+    grid-column: 2 / -1;
+  }
+
+  /* Moves on the left and the track's own buttons on the right, under its title. */
   .playlist-track-move {
     grid-column: 2;
+    grid-row: 2;
   }
 
   .playlist-track-actions {
     grid-column: 3;
-    grid-row: 1 / span 2;
-    flex-direction: column;
+    grid-row: 2;
+    gap: 0.25rem;
   }
 }
 

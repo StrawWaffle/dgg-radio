@@ -89,6 +89,7 @@
 
 .player-stage {
   position: relative;
+  width: 100%;
   aspect-ratio: 16 / 9;
   display: grid;
   place-items: center;
@@ -149,14 +150,18 @@
 
 .player-info {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 10px 20px;
   padding: 15px 17px 11px;
 }
 
+/* The title keeps room to be read; the controls go under it when the column is narrow. */
 .track-copy {
+  flex: 1 1 260px;
   min-width: 0;
+  max-width: 100%;
 }
 
 /* Direct children only: the genre tags nest inside the second line. */
@@ -1324,8 +1329,13 @@ a.admin-label:hover {
   flex: 1;
   min-width: 0;
   flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   padding: 0;
+}
+
+.player-compact .track-copy {
+  flex: 1 1 auto;
 }
 
 .player-compact .track-copy > strong {
@@ -1546,5 +1556,50 @@ p.queue-job {
 @media (max-width: 620px) {
   .queue-job {
     width: calc(100% - 24px);
+  }
+}
+
+/* Folded queue: the player takes the column, but no taller than the window has room for. */
+@media (min-width: 901px) {
+  .station-layout.queue-collapsed .player-stage {
+    max-height: calc(100vh - 220px);
+  }
+}
+
+@media (max-width: 620px) {
+  /* The player's info is a column here, where a basis would be a height. */
+  .player-panel:not(.player-compact) .track-copy {
+    flex-basis: auto;
+  }
+
+  /* The link or search box on its own row, its buttons under it. */
+  .request-form > div {
+    flex-wrap: wrap;
+  }
+
+  .request-form input {
+    flex: 1 0 100%;
+  }
+
+  .request-form button[type='submit'] {
+    flex: 1;
+  }
+
+  /* A result's title gets the row; its buttons go under it, on the right. */
+  .search-copy {
+    flex: 1 1 calc(100% - 60px);
+  }
+
+  .search-results li > button:first-of-type {
+    margin-left: auto;
+  }
+
+  .stats-table th,
+  .stats-table td {
+    padding: 0 6px;
+  }
+
+  .stats-table td:first-child {
+    font-size: 16px;
   }
 }

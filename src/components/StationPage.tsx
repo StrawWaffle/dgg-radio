@@ -19,7 +19,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useState, type SubmitEvent } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { captureClientException } from '../client/analytics';
 import { DEFAULT_EMOTE, isPlaylistUrl } from '../shared/contracts';
 import { userClass } from './flair';
