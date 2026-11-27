@@ -515,6 +515,36 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* Where someone who joins now would land: just ahead of the track of whoever is
+   playing, which waits for everyone else's turn. */
+.queue-join-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: var(--faint);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.queue-join-line::before,
+.queue-join-line::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--line);
+}
+
+.queue-row-on-air .queue-position {
+  color: var(--muted);
+}
+
+.queue-copy .queue-on-air-note {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: normal;
+}
+
 .queue-position {
   color: var(--faint);
   font-size: 15px;

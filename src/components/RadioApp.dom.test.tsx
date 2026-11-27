@@ -37,6 +37,8 @@ const listener = {
 } as const;
 /** Who the station API says is asking, and which station they are on. */
 let session: { me: typeof listener | null; tuned: string | null } = { me: null, tuned: null };
+/** Changes to the station snapshot for one test. */
+let station: Partial<StationSnapshot> = {};
 
 function snapshot(slug: string, name: string): StationSnapshot {
   return {
@@ -66,6 +68,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     rules: [],
     editableRuleIds: [],
     selectorStats: [],
+    ...station,
   };
 }
 
@@ -90,6 +93,7 @@ const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
 
 beforeEach(() => {
   session = { me: null, tuned: null };
+  station = {};
   FakeSocket.opened = [];
   window.localStorage.clear();
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -215,4 +219,31 @@ describe('moving between the listener pages', () => {
     await screen.findByText('Playing Now');
     await waitFor(() => expect(open()).toHaveLength(1));
   }, 30_000);
+});
+
+describe('the queue while someone is playing', () => {
+  const person = (id: string, username: string) => ({ ...listener, id, username });
+  const track = (id: string, title: string, by: ReturnType<typeof person>) =>
+    ({ ...current, id, media: { ...current.media, id: `${id.slice(0, -1)}9`, title }, requestedBy: by }) as unknown as QueueItem;
+
+  it("marks the playing listener's next track and shows where newcomers join", async () => {
+    const bob = person('44444444-4444-4444-8444-444444444444', 'Bob');
+    const carol = person('55555555-5555-4555-8555-555555555555', 'Carol');
+    station = {
+      current: { ...current, requestedBy: bob } as unknown as QueueItem,
+      queue: [
+        track('66666666-6666-4666-8666-666666666666', 'Carol Song', carol),
+        track('77777777-7777-4777-8777-777777777777', 'Bob Next', bob),
+      ],
+    };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const bobRow = (await screen.findByText('Bob Next')).closest('li')!;
+    expect(bobRow.textContent).toContain('Bob is playing now, so their next track waits');
+    expect(bobRow.previousElementSibling?.textContent).toBe('New listeners join here');
+    expect(bobRow.querySelector('button[title="Move to top"]')).toBeNull();
+    const carolRow = screen.getByText('Carol Song').closest('li')!;
+    expect(carolRow.textContent).not.toContain('playing now');
+    expect(screen.getAllByText('New listeners join here')).toHaveLength(1);
+  });
 });

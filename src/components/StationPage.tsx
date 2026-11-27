@@ -16,7 +16,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { useCallback, useState, type SubmitEvent } from 'react';
+import { Fragment, useCallback, useState, type SubmitEvent } from 'react';
 import { captureClientException } from '../client/analytics';
 import { DEFAULT_EMOTE, isPlaylistUrl } from '../shared/contracts';
 import { userClass } from './flair';
@@ -187,6 +187,19 @@ interface QueueRowProps {
   canMoveDown?: boolean;
   canMoveTop?: boolean;
   canMoveBottom?: boolean;
+  /** Set on the track of whoever is playing now, which waits at the back. */
+  onAirNote?: string;
+}
+
+/**
+ * The queued track of whoever is playing right now. They aren't really waiting
+ * yet: their next turn comes after everyone else's, and anyone who joins in the
+ * meantime goes in ahead of it, so it stays last and can't be moved.
+ */
+function onAirNextId(station: StationSnapshot): string | undefined {
+  const currentRequesterId = station.current?.requestedBy?.id;
+  if (!currentRequesterId) return undefined;
+  return station.queue.find(({ requestedBy }) => requestedBy?.id === currentRequesterId)?.id;
 }
 
 function canMoveStationItem(
@@ -195,10 +208,7 @@ function canMoveStationItem(
   index: number,
   destination: MoveDestination,
 ): boolean {
-  const currentRequesterId = station.current?.requestedBy?.id;
-  const lockedLastId = station.queue.find(
-    ({ requestedBy }) => requestedBy?.id === currentRequesterId,
-  )?.id;
+  const lockedLastId = onAirNextId(station);
   if (item.id === lockedLastId) return false;
   const lastMovableIndex = station.queue.length - (lockedLastId ? 2 : 1);
   return destination === 'up' || destination === 'top'
@@ -219,9 +229,10 @@ function QueueRow({
   canMoveDown,
   canMoveTop,
   canMoveBottom,
+  onAirNote,
 }: QueueRowProps) {
   return (
-    <li className="queue-row">
+    <li className={onAirNote ? 'queue-row queue-row-on-air' : 'queue-row'}>
       <span className="queue-position">{index + 1}</span>
       {item.media.thumbnailUrl ? (
         <img className="queue-art" src={item.media.thumbnailUrl} alt="" loading="lazy" />
@@ -247,6 +258,7 @@ function QueueRow({
             <em>requester hidden</em>
           )}
         </span>
+        {onAirNote && <span className="queue-on-air-note">{onAirNote}</span>}
       </div>
       <div className="row-controls">
         {onMove && (
@@ -908,22 +920,32 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
         </div>
         {station?.queue.length ? (
           <ol className="queue-list">
-            {station.queue.map((item, index) => (
-              <QueueRow
-                key={item.id}
-                item={item}
-                index={index}
-                canBlock={moderator}
-                canRemove={owner}
-                busy={busy}
-                onModerate={(action, selected) => void moderateQueueItem(action, selected)}
-                onMove={moderator ? (selected, destination) => void moveStationTrack(selected, destination) : undefined}
-                canMoveUp={moderator && canMoveStationItem(station, item, index, 'up')}
-                canMoveDown={moderator && canMoveStationItem(station, item, index, 'down')}
-                canMoveTop={moderator && canMoveStationItem(station, item, index, 'top')}
-                canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
-              />
-            ))}
+            {station.queue.map((item, index) => {
+              const onAir = item.id === onAirNextId(station);
+              return (
+                <Fragment key={item.id}>
+                  {onAir && (
+                    <li className="queue-join-line">
+                      <span>New listeners join here</span>
+                    </li>
+                  )}
+                  <QueueRow
+                    item={item}
+                    index={index}
+                    canBlock={moderator}
+                    canRemove={owner}
+                    busy={busy}
+                    onModerate={(action, selected) => void moderateQueueItem(action, selected)}
+                    onMove={moderator && !onAir ? (selected, destination) => void moveStationTrack(selected, destination) : undefined}
+                    canMoveUp={moderator && canMoveStationItem(station, item, index, 'up')}
+                    canMoveDown={moderator && canMoveStationItem(station, item, index, 'down')}
+                    canMoveTop={moderator && canMoveStationItem(station, item, index, 'top')}
+                    canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
+                    onAirNote={onAir ? `${item.requestedBy?.username ?? 'This listener'} is playing now, so their next track waits for everyone else's turn` : undefined}
+                  />
+                </Fragment>
+              );
+            })}
           </ol>
         ) : (
           <div className="queue-empty">
