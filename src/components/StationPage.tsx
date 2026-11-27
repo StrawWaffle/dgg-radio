@@ -36,6 +36,7 @@ import { stationPath } from '../client/station';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
+import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
 import { useToast } from './Toasts';
 import { youtubeSearchNote } from '../client/search';
@@ -44,6 +45,8 @@ interface StationPageProps {
   apiUrl: string;
   /** The shell's connection, already pointed at this station. */
   connection: StationConnection;
+  /** How the listener has arranged the page; the shell applies it to the grid. */
+  layout: Pick<StationLayout, 'queueCollapsed' | 'setQueueCollapsed'>;
 }
 
 interface BlockTarget {
@@ -379,7 +382,7 @@ function QueueRow({
  * player, which sits in front of these in the same grid (`.station-layout`),
  * so this renders the main column's remainder and the queue column.
  */
-export default function StationPage({ apiUrl, connection }: StationPageProps) {
+export default function StationPage({ apiUrl, connection, layout }: StationPageProps) {
   const { apiRequest, refresh: refreshStation, station } = connection;
   const toast = useToast();
   const stationApi = `/api/stations/${connection.slug}`;
@@ -935,137 +938,152 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
               {station?.me && ` · ${seatStatus(station)}`}
             </span>
           </div>
-          {station?.me ? (
+          <div className="queue-heading-actions">
+            {station?.me ? (
+              <button
+                type="button"
+                className="queue-toggle"
+                aria-pressed={station.inQueue}
+                disabled={busy || (!station.inQueue && station.myQueue.length === 0)}
+                title={
+                  station.inQueue
+                    ? 'Step out of the rotation. You keep listening and keep your queue.'
+                    : station.myQueue.length === 0
+                      ? 'Add a track to your queue first. The queue plays from it.'
+                      : 'Take a place at the back of the rotation, so your queue plays on your turn.'
+                }
+                onClick={() => void toggleQueue()}
+              >
+                {station.inQueue ? 'Leave queue' : 'Join queue'}
+              </button>
+            ) : (
+              <Clock3 size={18} />
+            )}
             <button
               type="button"
-              className="queue-toggle"
-              aria-pressed={station.inQueue}
-              disabled={busy || (!station.inQueue && station.myQueue.length === 0)}
-              title={
-                station.inQueue
-                  ? 'Step out of the rotation. You keep listening and keep your queue.'
-                  : station.myQueue.length === 0
-                    ? 'Add a track to your queue first. The queue plays from it.'
-                    : 'Take a place at the back of the rotation, so your queue plays on your turn.'
-              }
-              onClick={() => void toggleQueue()}
+              className="icon-button queue-collapse"
+              aria-expanded={!layout.queueCollapsed}
+              aria-controls="queue-panel-body"
+              aria-label={layout.queueCollapsed ? 'Show the queue' : 'Fold the queue away'}
+              title={layout.queueCollapsed ? 'Show the queue' : 'Fold the queue away'}
+              onClick={() => layout.setQueueCollapsed(!layout.queueCollapsed)}
             >
-              {station.inQueue ? 'Leave queue' : 'Join queue'}
+              {layout.queueCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
             </button>
-          ) : (
-            <Clock3 size={18} />
-          )}
-        </div>
-        {station?.queue.length ? (
-          <ol className="queue-list">
-            {station.queue.map((item, index) => {
-              const onAir = item.id === onAirNextId(station);
-              return (
-                <Fragment key={item.id}>
-                  {onAir && (
-                    <li className="queue-join-line">
-                      <span>New listeners join here</span>
-                    </li>
-                  )}
-                  <QueueRow
-                    item={item}
-                    index={index}
-                    canBlock={moderator}
-                    canRemove={owner}
-                    canKick={moderator}
-                    busy={busy}
-                    onModerate={(action, selected) => void moderateQueueItem(action, selected)}
-                    onMove={moderator && !onAir ? (selected, destination) => void moveStationTrack(selected, destination) : undefined}
-                    canMoveUp={moderator && canMoveStationItem(station, item, index, 'up')}
-                    canMoveDown={moderator && canMoveStationItem(station, item, index, 'down')}
-                    canMoveTop={moderator && canMoveStationItem(station, item, index, 'top')}
-                    canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
-                    onAirNote={onAir ? `${item.requestedBy?.username ?? 'This listener'} is playing now, so their next track waits for everyone else's turn` : undefined}
-                  />
-                </Fragment>
-              );
-            })}
-          </ol>
-        ) : (
-          <div className="queue-empty">
-            <ListMusic size={26} />
-            <p>No requests waiting.</p>
-            <span>Each person gets one turn before their next track plays.</span>
           </div>
-        )}
-
-        {station?.me && (
-          <>
-            {station.myNotices.length > 0 && (
-              <>
-                <div className="queue-heading queue-heading-mine">
-                  <div>
-                    <h2>Dropped from your queue</h2>
-                    <span>The station could not play these when your turn came</span>
-                  </div>
-                  <TriangleAlert size={18} />
-                </div>
-                <ul className="queue-notices">
-                  {station.myNotices.map((entry) => (
-                    <li key={entry.queueItemId}>
-                      <div>
-                        <strong>{entry.title}</strong>
-                        <span>{entry.artist}</span>
-                        <p>{entry.message}</p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        aria-label={`Dismiss the notice about ${entry.title}`}
-                        onClick={() => void dismissNotice(entry.queueItemId)}
-                      >
-                        <X size={15} />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-
-            <div className="queue-heading queue-heading-mine">
-              <div>
-                <h2>Your queue</h2>
-                <span>
-                  {station.myQueue.length
-                    ? station.inQueue
-                      ? `${station.myQueue.length} waiting · the top one plays on your turn`
-                      : `${station.myQueue.length} waiting · plays once you join the queue`
-                    : 'Nothing queued'}
-                </span>
-              </div>
-              <ListMusic size={18} />
+        </div>
+        <div id="queue-panel-body" className="queue-panel-body" hidden={layout.queueCollapsed}>
+          {station?.queue.length ? (
+            <ol className="queue-list">
+              {station.queue.map((item, index) => {
+                const onAir = item.id === onAirNextId(station);
+                return (
+                  <Fragment key={item.id}>
+                    {onAir && (
+                      <li className="queue-join-line">
+                        <span>New listeners join here</span>
+                      </li>
+                    )}
+                    <QueueRow
+                      item={item}
+                      index={index}
+                      canBlock={moderator}
+                      canRemove={owner}
+                      canKick={moderator}
+                      busy={busy}
+                      onModerate={(action, selected) => void moderateQueueItem(action, selected)}
+                      onMove={moderator && !onAir ? (selected, destination) => void moveStationTrack(selected, destination) : undefined}
+                      canMoveUp={moderator && canMoveStationItem(station, item, index, 'up')}
+                      canMoveDown={moderator && canMoveStationItem(station, item, index, 'down')}
+                      canMoveTop={moderator && canMoveStationItem(station, item, index, 'top')}
+                      canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
+                      onAirNote={onAir ? `${item.requestedBy?.username ?? 'This listener'} is playing now, so their next track waits for everyone else's turn` : undefined}
+                    />
+                  </Fragment>
+                );
+              })}
+            </ol>
+          ) : (
+            <div className="queue-empty">
+              <ListMusic size={26} />
+              <p>No requests waiting.</p>
+              <span>Each person gets one turn before their next track plays.</span>
             </div>
-            {station.myQueue.length > 0 && (
-              <ol className="queue-list">
-                {station.myQueue.map((item, index) => (
-                  <QueueRow
-                    key={item.id}
-                    item={item}
-                    index={index}
-                    canBlock={false}
-                    canRemove={false}
-                    busy={busy}
-                    onWithdraw={(selected) => void withdrawMyTrack(selected)}
-                    onMove={(selected, destination) => void moveMyTrack(selected, destination)}
-                    canMoveUp={index > 0}
-                    canMoveDown={index < station.myQueue.length - 1}
-                    canMoveTop={index > 0}
-                    canMoveBottom={index < station.myQueue.length - 1}
-                  />
-                ))}
-              </ol>
-            )}
-          </>
-        )}
+          )}
 
-        <div className="identity-note">
-          <UserRound size={17} />
-          <p>Requests and votes stay attached to your Destiny account, even if you later change your username.</p>
+          {station?.me && (
+            <>
+              {station.myNotices.length > 0 && (
+                <>
+                  <div className="queue-heading queue-heading-mine">
+                    <div>
+                      <h2>Dropped from your queue</h2>
+                      <span>The station could not play these when your turn came</span>
+                    </div>
+                    <TriangleAlert size={18} />
+                  </div>
+                  <ul className="queue-notices">
+                    {station.myNotices.map((entry) => (
+                      <li key={entry.queueItemId}>
+                        <div>
+                          <strong>{entry.title}</strong>
+                          <span>{entry.artist}</span>
+                          <p>{entry.message}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Dismiss the notice about ${entry.title}`}
+                          onClick={() => void dismissNotice(entry.queueItemId)}
+                        >
+                          <X size={15} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+
+              <div className="queue-heading queue-heading-mine">
+                <div>
+                  <h2>Your queue</h2>
+                  <span>
+                    {station.myQueue.length
+                      ? station.inQueue
+                        ? `${station.myQueue.length} waiting · the top one plays on your turn`
+                        : `${station.myQueue.length} waiting · plays once you join the queue`
+                      : 'Nothing queued'}
+                  </span>
+                </div>
+                <ListMusic size={18} />
+              </div>
+              {station.myQueue.length > 0 && (
+                <ol className="queue-list">
+                  {station.myQueue.map((item, index) => (
+                    <QueueRow
+                      key={item.id}
+                      item={item}
+                      index={index}
+                      canBlock={false}
+                      canRemove={false}
+                      busy={busy}
+                      onWithdraw={(selected) => void withdrawMyTrack(selected)}
+                      onMove={(selected, destination) => void moveMyTrack(selected, destination)}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < station.myQueue.length - 1}
+                      canMoveTop={index > 0}
+                      canMoveBottom={index < station.myQueue.length - 1}
+                    />
+                  ))}
+                </ol>
+              )}
+            </>
+          )}
+
+          <div className="identity-note">
+            <UserRound size={17} />
+            <p>Requests and votes stay attached to your Destiny account, even if you later change your username.</p>
+          </div>
         </div>
       </aside>
     </>

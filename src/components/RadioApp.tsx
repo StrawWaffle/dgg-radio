@@ -21,6 +21,7 @@ import StationsPage from './StationsPage';
 import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useStationConnection, type StationConnection } from './useStationConnection';
+import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationLayout';
 import type { AppRoute } from '../client/routes';
 import './RadioStation.css';
 
@@ -60,6 +61,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   const connection = useStationConnection(apiUrl, stationSlug);
   const { station } = connection;
+  const layout = useStationLayout();
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const identifiedUserId = useRef<string | null>(null);
@@ -148,7 +150,11 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
         )}
 
         <div
-          className={onStation ? 'station-layout' : 'page-layout'}
+          className={
+            onStation
+              ? `station-layout video-${layout.videoSize}${layout.queueCollapsed ? ' queue-collapsed' : ''}`
+              : 'page-layout'
+          }
           role={onStation ? 'main' : undefined}
           aria-busy={onStation ? connection.loading : undefined}
         >
@@ -158,6 +164,21 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             serverTime={station?.serverTime ?? null}
             offAir={station?.onAir === false}
             compact={!onStation}
+            controls={
+              <div className="video-size" role="group" aria-label="Video size">
+                {VIDEO_SIZES.map((size) => (
+                  <button
+                    key={size}
+                    type="button"
+                    aria-pressed={layout.videoSize === size}
+                    title={size === 'large' ? 'Large video: full width, the panels below' : `${size[0]!.toUpperCase()}${size.slice(1)} video`}
+                    onClick={() => layout.setVideoSize(size)}
+                  >
+                    {size[0]!.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            }
             stationLink={
               station && (
                 <a className="player-station-link" href={stationPath(station.station.slug)}>
@@ -176,7 +197,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             }
           />
           <ViewBoundary key={viewKey}>
-            <View apiUrl={apiUrl} route={route} connection={connection} />
+            <View apiUrl={apiUrl} route={route} connection={connection} layout={layout} />
           </ViewBoundary>
         </div>
 
@@ -233,14 +254,16 @@ function View({
   apiUrl,
   route,
   connection,
+  layout,
 }: {
   apiUrl: string;
   route: AppRoute;
   connection: StationConnection;
+  layout: StationLayout;
 }) {
   switch (route.view) {
     case 'station':
-      return <StationPage apiUrl={apiUrl} connection={connection} />;
+      return <StationPage apiUrl={apiUrl} connection={connection} layout={layout} />;
     case 'stations':
       return <StationsPage apiUrl={apiUrl} />;
     case 'playlists':

@@ -109,6 +109,8 @@ interface MediaPlayerProps {
   compact?: boolean;
   /** Shown in the compact bar: the way back to the station. */
   stationLink?: ReactNode;
+  /** Shown beside the volume on the full panel, such as the video size. */
+  controls?: ReactNode;
   onListeningStarted?: (provider: MediaProvider) => void;
   onPlayerError?: (message: string, provider: MediaProvider | undefined, errorCode?: number) => void;
 }
@@ -162,6 +164,7 @@ export default function MediaPlayer({
   offAir = false,
   compact = false,
   stationLink,
+  controls,
   onListeningStarted,
   onPlayerError,
 }: MediaPlayerProps) {
@@ -490,7 +493,7 @@ export default function MediaPlayer({
             aria-label="Volume"
             onChange={(event) => setVolume(Number(event.target.value))}
           />
-          {compact && stationLink}
+          {compact ? stationLink : controls}
         </div>
       </div>
 

@@ -1294,3 +1294,94 @@ a.admin-label:hover {
   border-color: var(--line-strong);
   color: var(--muted);
 }
+
+.queue-heading-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.queue-collapse {
+  width: 30px;
+  height: 30px;
+}
+
+.video-size {
+  display: flex;
+  margin-left: 6px;
+}
+
+.video-size button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 0;
+  font-size: 13px;
+}
+
+.video-size button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.video-size button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.video-size button + button {
+  margin-left: -1px;
+}
+
+.video-size button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/*
+ * The listener's arrangement (useStationLayout). Each is CSS on the layout
+ * grid alone, so the player's iframe stays where it is in the document.
+ */
+.video-small .player-stage {
+  aspect-ratio: 32 / 9;
+}
+
+@media (min-width: 901px) {
+  /* Large is theatre: the player across the whole width, the panels below. */
+  .station-layout.video-large > .player-panel {
+    grid-column: 1 / -1;
+  }
+
+  .station-layout.video-large > .queue-column {
+    grid-row: 2;
+  }
+
+  .station-layout.video-large .player-stage {
+    max-height: calc(100vh - 220px);
+  }
+
+  /* Folded, the queue is a bar across the top and the main column takes its width. */
+  .station-layout.queue-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+
+  .station-layout.queue-collapsed > .queue-column {
+    position: static;
+    grid-column: 1;
+    grid-row: 1;
+    margin-bottom: 16px;
+  }
+
+  .station-layout.queue-collapsed > .player-panel {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .station-layout.queue-collapsed > .main-column {
+    grid-row: 3;
+  }
+}
+
+.queue-collapsed > .queue-column .queue-heading {
+  min-height: 52px;
+}

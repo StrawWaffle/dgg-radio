@@ -253,6 +253,36 @@ describe('moving between the listener pages', () => {
   });
 });
 
+describe('arranging the station page', () => {
+  it('folds the queue and sizes the video with CSS alone, and remembers both', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    const panel = player();
+    const grid = panel.parentElement!;
+    const stage = panel.querySelector('.player-embed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fold the queue away' }));
+    expect(grid.classList.contains('queue-collapsed')).toBe(true);
+    expect(document.getElementById('queue-panel-body')!.hidden).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'L' }));
+    expect(grid.classList.contains('video-large')).toBe(true);
+    expect(player()).toBe(panel);
+    expect(panel.querySelector('.player-embed')).toBe(stage);
+    expect(JSON.parse(window.localStorage.getItem('dgg-radio:station-layout')!)).toEqual({
+      videoSize: 'large',
+      queueCollapsed: true,
+    });
+
+    cleanup();
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(player().parentElement!.className).toContain('video-large');
+    expect(screen.getByRole('button', { name: 'Show the queue' })).toBeDefined();
+  });
+});
+
 describe('the queue while someone is playing', () => {
   const person = (id: string, username: string) => ({ ...listener, id, username });
   const track = (id: string, title: string, by: ReturnType<typeof person>) =>
