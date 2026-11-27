@@ -1,13 +1,12 @@
 import { Headphones, LogIn, LogOut, Shield } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { DEFAULT_EMOTE, type StationSnapshot, type SessionSnapshot } from '../shared/contracts';
+import type { ReactNode } from 'react';
+import { DEFAULT_EMOTE, type StationSnapshot } from '../shared/contracts';
 import { userClass } from './flair';
 import './SiteHeader.css';
 import { sitePath } from '../client/paths';
 
 interface SiteHeaderProps {
-  children?: ReactNode;
-  apiUrl?: string;
+  children: ReactNode;
 }
 
 interface SiteHeaderPresenceProps {
@@ -77,62 +76,7 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
   );
 }
 
-function RemoteHeaderContent({ apiUrl }: { apiUrl: string }) {
-  const [session, setSession] = useState<SessionSnapshot | null>(null);
-  const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  const refresh = useCallback(async () => {
-    try {
-      const response = await fetch(`${apiUrl}/api/me`, { credentials: 'include' });
-      if (!response.ok) return;
-      setSession(await response.json() as SessionSnapshot);
-    } catch {
-      setSession(null);
-    } finally {
-      setLoaded(true);
-    }
-  }, [apiUrl]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  async function logout() {
-    setBusy(true);
-    setFailed(false);
-    try {
-      const response = await fetch(`${apiUrl}/api/auth/logout`, {
-        method: 'POST',
-        credentials: 'include',
-      });
-      if (!response.ok) throw new Error('Sign out was refused.');
-      await refresh();
-    } catch {
-      // Staying signed in without a word looks like the button did nothing.
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <SiteHeaderPresence listenerCount={session?.listenerCount ?? 0} />
-      {loaded ? (
-        <>
-          {failed && <span className="header-notice" role="alert">Sign out failed</span>}
-          <SiteHeaderAccount apiUrl={apiUrl} me={session?.me ?? null} busy={busy} onLogout={() => void logout()} />
-        </>
-      ) : (
-        <div className="account" aria-hidden="true" />
-      )}
-    </>
-  );
-}
-
-export default function SiteHeader({ children, apiUrl }: SiteHeaderProps) {
+export default function SiteHeader({ children }: SiteHeaderProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
@@ -144,7 +88,7 @@ export default function SiteHeader({ children, apiUrl }: SiteHeaderProps) {
         </a>
         <span className="disclaimer">Not affiliated with destiny.gg</span>
       </div>
-      {children ?? (apiUrl ? <RemoteHeaderContent apiUrl={apiUrl} /> : null)}
+      {children}
     </header>
   );
 }

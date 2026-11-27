@@ -23,8 +23,6 @@ import type {
   SearchResult,
 } from '../shared/contracts';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
-import SiteHeader from './SiteHeader';
-import SiteNav from './SiteNav';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
 import { sitePath } from '../client/paths';
@@ -284,8 +282,6 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
 
   return (
     <div className="playlists-app">
-      <SiteHeader apiUrl={apiUrl} />
-      <SiteNav active="playlists" />
       <main className="playlists-main">
         {library.signedIn === false ? (
           <section className="playlists-signed-out">

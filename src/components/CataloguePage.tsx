@@ -9,8 +9,6 @@ import type {
   TrackSummary,
 } from '../shared/contracts';
 import { userClass } from './flair';
-import SiteHeader from './SiteHeader';
-import SiteNav from './SiteNav';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import GenreTags, { GenreCredit } from './TrackGenres';
 import { ArtistLink, ProviderLink, providerName, trackPath } from './TrackLinks';
@@ -360,8 +358,6 @@ export default function CataloguePage({
 
   return (
     <div className="community-app">
-      <SiteHeader apiUrl={apiUrl} />
-      <SiteNav />
       <main className="community-main">
         {error ? (
           <div className="community-error" role="alert">{error}</div>

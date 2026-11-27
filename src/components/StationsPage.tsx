@@ -2,8 +2,7 @@ import { Headphones, Plus, Settings } from 'lucide-react';
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import type { StationListing, SessionSnapshot } from '../shared/contracts';
 import { stationPath } from '../client/station';
-import SiteHeader from './SiteHeader';
-import SiteNav from './SiteNav';
+import { useNavigate } from './useAppRouter';
 import './StationsPage.css';
 import { sitePath } from '../client/paths';
 
@@ -30,6 +29,7 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
   const [slugEdited, setSlugEdited] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     const [stationList, me] = await Promise.all([
@@ -57,7 +57,7 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
       });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.error?.message ?? 'The station could not be created.');
-      window.location.href = stationPath((body as { slug: string }).slug);
+      navigate(stationPath((body as { slug: string }).slug));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The station could not be created.');
       setBusy(false);
@@ -68,8 +68,6 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
 
   return (
     <div className="stations-app">
-      <SiteHeader apiUrl={apiUrl} />
-      <SiteNav active="stations" />
       <main className="stations-main">
         <h1>Stations</h1>
 

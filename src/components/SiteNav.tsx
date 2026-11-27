@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
-import { lastStationSlug, stationPath } from '../client/station';
 import { sitePath } from '../client/paths';
 
 interface SiteNavProps {
   active?: 'station' | 'stations' | 'stats' | 'history' | 'playlists';
+  /** Listen goes back to the station being listened to, not always the main one. */
+  listenHref: string;
 }
 
 const links = [
@@ -14,12 +14,7 @@ const links = [
   { key: 'playlists', href: sitePath('/playlists'), label: 'Playlists' },
 ] as const;
 
-export default function SiteNav({ active }: SiteNavProps) {
-  // Listen goes back to whichever station this browser last opened, not always
-  // the main one. Read after hydration, since the page is prerendered.
-  const [listenHref, setListenHref] = useState('/');
-  useEffect(() => setListenHref(stationPath(lastStationSlug())), []);
-
+export default function SiteNav({ active, listenHref }: SiteNavProps) {
   return (
     <nav className="site-nav" aria-label="DGG Radio">
       <div>

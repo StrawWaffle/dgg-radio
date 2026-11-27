@@ -1,11 +1,5 @@
 ---
-import BaseLayout from '../layouts/BaseLayout.astro';
-import StationsPage from '../components/StationsPage';
-
-const apiUrl = import.meta.env.PUBLIC_API_URL;
-if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+import AppView from '../components/AppView.astro';
 ---
 
-<BaseLayout title="Stations · DGG Radio" description="Every DGG Radio station.">
-  <StationsPage client:load apiUrl={apiUrl} />
-</BaseLayout>
+<AppView description="Every DGG Radio station." />

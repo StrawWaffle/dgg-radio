@@ -37,14 +37,27 @@
   padding: 10px 13px;
 }
 
+.radio-app.has-player-bar {
+  padding-bottom: 72px;
+}
+
+/*
+ * The player is the layout's first child on every page (RadioApp), so the
+ * station's columns are placed around it rather than containing it.
+ */
 .station-layout {
   width: min(1320px, calc(100% - 48px));
   margin: 24px auto 48px;
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(330px, 0.85fr);
-  gap: 24px;
+  grid-template-rows: auto 1fr;
+  column-gap: 24px;
   align-items: start;
 }
+
+.station-layout > .player-panel { grid-column: 1; grid-row: 1; }
+.station-layout > .main-column { grid-column: 1; grid-row: 2; }
+.station-layout > .queue-column { grid-column: 2; grid-row: 1 / span 2; }
 
 .station-footer {
   width: min(1320px, calc(100% - 48px));
@@ -663,6 +676,7 @@
   .station-layout {
     display: flex;
     flex-direction: column;
+    gap: 24px;
   }
 
   .main-column {
@@ -1137,4 +1151,102 @@ a.admin-label:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+/*
+ * Away from the station the same player is a bar along the bottom of the
+ * window. Only its box changes: the provider's iframe stays where it is in the
+ * document and keeps playing, shrunk to a thumbnail.
+ */
+.player-panel.player-compact {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px max(12px, calc((100% - 1120px) / 2));
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.player-panel.player-compact.player-idle {
+  display: none;
+}
+
+.player-compact .player-stage {
+  flex: 0 0 auto;
+  width: 96px;
+  border-radius: 4px;
+}
+
+.player-compact .player-stage::after,
+.player-compact .listen-button,
+.player-compact .player-empty,
+.player-compact .track-genre-line,
+.player-compact .time-row,
+.player-compact .player-error {
+  display: none;
+}
+
+.player-compact .player-info {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  padding: 0;
+}
+
+.player-compact .track-copy > strong {
+  font-size: 17px;
+}
+
+.player-compact .track-copy > span {
+  font-size: 14px;
+}
+
+.player-compact .playback-controls {
+  width: auto;
+}
+
+.player-compact .progress-track {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  margin: 0;
+}
+
+.player-station-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  max-width: 180px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.player-station-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.player-station-link:hover {
+  color: var(--accent-hover);
+}
+
+@media (max-width: 620px) {
+  .player-compact .player-stage {
+    width: 64px;
+  }
+
+  .player-compact .volume,
+  .player-compact .playback-controls > svg,
+  .player-station-link span {
+    display: none;
+  }
 }

@@ -1,8 +1,8 @@
 ---
 // Every station but the main one. `/s/*` is served by this shell (SHELLS in
-// src/client/paths.ts), and the station reads
-// which one it is from the address, the way profiles do.
-import StationView from '../../components/StationView.astro';
+// src/client/paths.ts), and the app reads which station it is from the
+// address, the way profiles do.
+import AppView from '../../components/AppView.astro';
 ---
 
-<StationView />
+<AppView description="One shared, community-run music station for Destiny.gg." />

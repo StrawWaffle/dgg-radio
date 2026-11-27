@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { captureClientEvent, captureClientException } from '../client/analytics';
+import type { ApiErrorBody, StationSnapshot } from '../shared/contracts';
+import { createStationSocketUrl, getStationVisitorId } from './stationSocket';
+
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code: string | null = null,
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
+export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
+
+export interface StationConnection {
+  /** The station this is connected to; null until the browser has said which. */
+  slug: string | null;
+  station: StationSnapshot | null;
+  loading: boolean;
+  connected: boolean;
+  notice: string | null;
+  setNotice: (notice: string | null) => void;
+  refresh: () => Promise<void>;
+  apiRequest: ApiRequest;
+}
+
+/**
+ * The listener's connection to one station: its snapshot, kept current by the
+ * socket's notices and a slow poll, and the socket itself, which is what counts
+ * this browser as a listener. The app shell holds one for the whole visit, so
+ * it survives moving between pages; a different slug reconnects.
+ */
+export function useStationConnection(apiUrl: string, slug: string | null): StationConnection {
+  // The snapshot remembers which station it came from, so a switch never shows
+  // the last station's state under the next one's name, even for one render.
+  const [snapshot, setSnapshot] = useState<{ slug: string; station: StationSnapshot } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const reconnectTimer = useRef<number | undefined>(undefined);
+  const capturedConnection = useRef(false);
+  const currentSlug = useRef(slug);
+  currentSlug.current = slug;
+
+  const apiRequest = useCallback<ApiRequest>(
+    async <T,>(path: string, init?: RequestInit): Promise<T> => {
+      const response = await fetch(`${apiUrl}${path}`, {
+        ...init,
+        credentials: 'include',
+        headers: {
+          ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+          ...init?.headers,
+        },
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const errorBody = body as ApiErrorBody | null;
+        throw new ApiRequestError(
+          errorBody?.error?.message ?? 'The radio server rejected the request.',
+          response.status,
+          errorBody?.error?.code ?? null,
+        );
+      }
+      return body as T;
+    },
+    [apiUrl],
+  );
+
+  const refresh = useCallback(async () => {
+    if (!slug) return;
+    try {
+      const station = await apiRequest<StationSnapshot>(`/api/stations/${slug}`);
+      // An answer that arrives after a switch belongs to the station left behind.
+      if (currentSlug.current !== slug) return;
+      setSnapshot({ slug, station });
+      setNotice(null);
+    } catch (error) {
+      if (currentSlug.current !== slug) return;
+      if (error instanceof ApiRequestError && error.status >= 500) {
+        captureClientException(error, { area: 'station_snapshot', status: error.status });
+      }
+      setNotice(error instanceof Error ? error.message : 'The station could not be loaded.');
+    } finally {
+      if (currentSlug.current === slug) setLoading(false);
+    }
+  }, [apiRequest, slug]);
+
+  useEffect(() => {
+    if (!slug) return;
+    setLoading(true);
+    void refresh();
+    const fallbackPoll = window.setInterval(() => void refresh(), 15_000);
+    return () => window.clearInterval(fallbackPoll);
+  }, [refresh, slug]);
+
+  useEffect(() => {
+    if (!slug) return;
+    let stopped = false;
+    let socket: WebSocket | undefined;
+    const wsUrl = createStationSocketUrl(apiUrl, {
+      kind: 'station',
+      station: slug,
+      visitorId: getStationVisitorId(),
+    });
+
+    const connect = () => {
+      socket = new WebSocket(wsUrl);
+      socket.onopen = () => {
+        setConnected(true);
+        if (!capturedConnection.current) {
+          captureClientEvent('radio_session_connected');
+          capturedConnection.current = true;
+        }
+      };
+      socket.onmessage = () => void refresh();
+      socket.onerror = () => socket?.close();
+      socket.onclose = (event) => {
+        if (stopped) return;
+        setConnected(false);
+        // 4404: the station does not exist, which retrying will not change.
+        if (event.code !== 4404) {
+          reconnectTimer.current = window.setTimeout(connect, 2_000);
+        }
+      };
+    };
+    connect();
+
+    return () => {
+      stopped = true;
+      setConnected(false);
+      if (reconnectTimer.current) window.clearTimeout(reconnectTimer.current);
+      socket?.close();
+    };
+  }, [apiUrl, refresh, slug]);
+
+  return {
+    slug,
+    station: snapshot && snapshot.slug === slug ? snapshot.station : null,
+    loading,
+    connected,
+    notice,
+    setNotice,
+    refresh,
+    apiRequest,
+  };
+}

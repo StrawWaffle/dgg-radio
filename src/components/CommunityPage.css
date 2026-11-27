@@ -1,7 +1,3 @@
-.community-app {
-  min-height: 100vh;
-}
-
 .community-main {
   width: min(1120px, calc(100% - 48px));
   margin: 32px auto 56px;
@@ -547,7 +543,7 @@
 }
 
 .history-track a:hover,
-.profile-link:hover {
+.community-main .profile-link:hover {
   text-decoration: underline;
 }
 
@@ -559,7 +555,7 @@
   white-space: nowrap;
 }
 
-.profile-link {
+.community-main .profile-link {
   color: var(--text);
   text-decoration: none;
 }

@@ -1,7 +1,3 @@
-.playlists-app {
-  min-height: 100vh;
-}
-
 .playlists-main,
 .playlists-footer {
   width: min(1120px, calc(100% - 48px));

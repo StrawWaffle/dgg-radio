@@ -18,8 +18,6 @@ import type {
   UserProfile,
   StationListing,
 } from '../shared/contracts';
-import SiteHeader from './SiteHeader';
-import SiteNav from './SiteNav';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import GenreTags, { GenreCredit } from './TrackGenres';
 import { ArtistLink, ProviderLink, TrackLink } from './TrackLinks';
@@ -1580,8 +1578,6 @@ export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
 
   return (
     <div className="community-app">
-      <SiteHeader apiUrl={apiUrl} />
-      <SiteNav active={view === 'stats' || view === 'history' ? view : undefined} />
       <main className="community-main">
         {view === 'history' ? (
           <HistoryView apiUrl={apiUrl} />

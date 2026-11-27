@@ -9,7 +9,9 @@ export function initClientAnalytics(key: string | undefined, host: string | unde
   posthog.init(key, {
     ...(host ? { api_host: host } : {}),
     autocapture: false,
-    capture_pageview: true,
+    // The listener pages are one app that moves between them with pushState,
+    // so a page view is a change of path rather than a page load.
+    capture_pageview: 'history_change',
     capture_pageleave: true,
     capture_exceptions: true,
     // Recording is on, but PostHog only keeps a session where an `$exception`

@@ -1,5 +1,5 @@
 import { AlertTriangle, Pause, Play, Volume2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import GenreTags from './TrackGenres';
 
@@ -101,6 +101,14 @@ interface MediaPlayerProps {
   captions?: boolean;
   /** Says so while nothing plays, instead of inviting the first request. */
   offAir?: boolean;
+  /**
+   * A bar along the bottom of the window instead of the full panel, for the
+   * pages that are not the station. Only CSS changes: the provider's iframe
+   * stays where it is in the document, because moving it would reload it.
+   */
+  compact?: boolean;
+  /** Shown in the compact bar: the way back to the station. */
+  stationLink?: ReactNode;
   onListeningStarted?: (provider: MediaProvider) => void;
   onPlayerError?: (message: string, provider: MediaProvider | undefined, errorCode?: number) => void;
 }
@@ -152,6 +160,8 @@ export default function MediaPlayer({
   embedded = false,
   captions = true,
   offAir = false,
+  compact = false,
+  stationLink,
   onListeningStarted,
   onPlayerError,
 }: MediaPlayerProps) {
@@ -421,7 +431,10 @@ export default function MediaPlayer({
   }
 
   return (
-    <section className="player-panel" aria-label="Now playing">
+    <section
+      className={`player-panel${compact ? ' player-compact' : ''}${current ? '' : ' player-idle'}`}
+      aria-label="Now playing"
+    >
       <div
         className="player-stage"
         style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
@@ -477,6 +490,7 @@ export default function MediaPlayer({
             aria-label="Volume"
             onChange={(event) => setVolume(Number(event.target.value))}
           />
+          {compact && stationLink}
         </div>
       </div>
 

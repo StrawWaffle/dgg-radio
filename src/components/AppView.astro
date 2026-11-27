@@ -1,0 +1,26 @@
+---
+// Every listener page is the same app (RadioApp), started from the page's own
+// path. Each still has its own prerendered page, so a deep link or a reload
+// lands on the right view, with the right title, before any script runs.
+import RadioApp from './RadioApp';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { appPathname } from '../client/paths';
+import { routeFor, routeTitle } from '../client/routes';
+
+interface Props {
+  description: string;
+}
+
+const { description } = Astro.props;
+const apiUrl = import.meta.env.PUBLIC_API_URL;
+if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const posthogKey = import.meta.env.PUBLIC_POSTHOG_KEY;
+const posthogHost = import.meta.env.PUBLIC_POSTHOG_HOST;
+const pagePath = appPathname(Astro.url.pathname);
+const route = routeFor(pagePath);
+if (!route) throw new Error(`${pagePath} is not a page the app serves`);
+---
+
+<BaseLayout title={routeTitle(route)} description={description}>
+  <RadioApp client:load apiUrl={apiUrl} pagePath={pagePath} posthogKey={posthogKey} posthogHost={posthogHost} />
+</BaseLayout>

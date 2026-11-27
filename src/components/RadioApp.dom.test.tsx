@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { QueueItem, StationSnapshot } from '../shared/contracts';
+import RadioApp from './RadioApp';
+
+const API = 'http://api.test';
+
+const current = {
+  id: '11111111-1111-4111-8111-111111111111',
+  media: {
+    id: '22222222-2222-4222-8222-222222222222',
+    provider: 'youtube',
+    providerMediaId: 'abc',
+    providerArtistId: null,
+    canonicalUrl: 'https://www.youtube.com/watch?v=abc',
+    title: 'Playing Now',
+    artist: 'Someone',
+    durationSeconds: 200,
+    thumbnailUrl: null,
+  },
+  requestedBy: null,
+  startedAt: new Date().toISOString(),
+  upvotes: 0,
+  downvotes: 0,
+  myVote: 0,
+} as unknown as QueueItem;
+
+function snapshot(slug: string, name: string): StationSnapshot {
+  return {
+    station: { slug, name },
+    serverTime: new Date().toISOString(),
+    revision: 1,
+    onAir: true,
+    listenerCount: 3,
+    settings: {
+      description: '',
+      maxDurationSeconds: 600,
+      repeatCooldownSeconds: 300,
+      targetCountry: 'US',
+      skipMode: 'absolute',
+      skipDownvotes: 3,
+      skipRatioPercent: 50,
+      revealRequester: true,
+    },
+    me: null,
+    myStationRole: null,
+    tunedStation: null,
+    current,
+    currentGenres: null,
+    queue: [],
+    myQueue: [],
+    myNotices: [],
+    rules: [],
+    editableRuleIds: [],
+    selectorStats: [],
+  };
+}
+
+class FakeSocket {
+  static opened: FakeSocket[] = [];
+  onopen: (() => void) | null = null;
+  onmessage: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  closed = false;
+  readonly url: string;
+  constructor(url: URL | string) {
+    this.url = String(url);
+    FakeSocket.opened.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+}
+
+const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
+
+beforeEach(() => {
+  FakeSocket.opened = [];
+  window.localStorage.clear();
+  vi.stubGlobal('WebSocket', FakeSocket);
+  vi.stubGlobal('scrollTo', vi.fn());
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/playlists')) {
+        return Promise.resolve({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ error: { code: 'UNAUTHENTICATED', message: 'Sign in.' } }),
+        } as Response);
+      }
+      const station = /\/api\/stations\/([a-z0-9-]+)$/.exec(url)?.[1];
+      const body = station
+        ? snapshot(station, station === 'main' ? 'DGG Radio' : 'Late Night')
+        : url.endsWith('/api/stations')
+          ? { stations: [] }
+          : url.endsWith('/api/me')
+            ? { me: null, listenerCount: 0 }
+            : { entries: [], total: 0 };
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) } as Response);
+    }),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function player(): HTMLElement {
+  return screen.getByRole('region', { name: 'Now playing' });
+}
+
+describe('moving between the listener pages', () => {
+  it('keeps the same player and the same connection from the station to history and back', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    const panel = player();
+    expect(panel.classList.contains('player-compact')).toBe(false);
+    expect(open()).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('link', { name: 'History' }));
+    expect(window.location.pathname).toBe('/history');
+    expect(document.title).toBe('History · DGG Radio');
+    await waitFor(() => expect(player().classList.contains('player-compact')).toBe(true));
+    expect(player()).toBe(panel);
+    expect(open()).toHaveLength(1);
+    expect(FakeSocket.opened).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Stats' }));
+    expect(window.location.pathname).toBe('/stats');
+    expect(player()).toBe(panel);
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+    });
+    expect(window.location.pathname).toBe('/history');
+    expect(player()).toBe(panel);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Listen' }));
+    await waitFor(() => expect(player().classList.contains('player-compact')).toBe(false));
+    expect(player()).toBe(panel);
+    expect(FakeSocket.opened).toHaveLength(1);
+  });
+
+  it('keeps playing the station it was on while browsing, and starts a deep link on the last one opened', async () => {
+    window.history.replaceState(null, '', '/s/late-night');
+    render(<RadioApp apiUrl={API} pagePath="/s/" />);
+    await screen.findByRole('heading', { name: 'Late Night' });
+    expect(open()[0]?.url).toContain('station=late-night');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Playlists' }));
+    await screen.findByRole('link', { name: 'Late Night' });
+    expect(open()).toHaveLength(1);
+    expect(open()[0]?.url).toContain('station=late-night');
+    expect(screen.getByRole('link', { name: 'Listen' }).getAttribute('href')).toBe('/s/late-night');
+
+    cleanup();
+    window.history.replaceState(null, '', '/history');
+    render(<RadioApp apiUrl={API} pagePath="/history" />);
+    await waitFor(() => expect(open()[0]?.url).toContain('station=late-night'));
+  });
+
+  it('leaves admin to an ordinary page load', async () => {
+    window.history.replaceState(null, '', '/history');
+    render(<RadioApp apiUrl={API} pagePath="/history" />);
+    const link = document.createElement('a');
+    link.href = '/admin';
+    document.body.append(link);
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    link.addEventListener('click', (clicked) => clicked.preventDefault(), { once: true });
+    link.dispatchEvent(event);
+    // The shell did not take it: the address is unchanged by anything but the browser.
+    expect(window.location.pathname).toBe('/history');
+    link.remove();
+  });
+});
