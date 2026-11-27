@@ -368,13 +368,6 @@
 }
 
 /* What the station said about a track somebody asked to hear again. */
-.history-notice {
-  margin: 0 0 14px;
-  color: var(--accent-soft);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
 .history-queue-button {
   display: inline-flex;
   flex: none;

@@ -9,6 +9,7 @@ import type {
   QueupImportResult,
 } from '../shared/contracts';
 import PlaylistsPage from './PlaylistsPage';
+import { ToastProvider } from './Toasts';
 
 const API = 'http://api.test';
 
@@ -132,7 +133,7 @@ afterEach(() => {
 
 describe('PlaylistsPage', () => {
   it('reports what a whole-playlist queue added and skipped', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const queueAll = await screen.findByRole('button', { name: /Add playlist to queue/i });
     fireEvent.click(queueAll);
@@ -147,7 +148,7 @@ describe('PlaylistsPage', () => {
   });
 
   it('leaves the saved playlist untouched after a partial queue', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     fireEvent.click(await screen.findByRole('button', { name: /Add playlist to queue/i }));
     await waitFor(() => expect(screen.getByText('Added 1 of 2 tracks to your queue.')).toBeDefined());
@@ -158,7 +159,7 @@ describe('PlaylistsPage', () => {
   });
 
   it('reports what a pasted provider playlist saved and skipped', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const box = await screen.findByLabelText('Track or playlist link');
     fireEvent.change(box, { target: { value: 'https://youtube.com/playlist?list=PL123&si=abc' } });
@@ -181,7 +182,7 @@ describe('PlaylistsPage', () => {
       duplicates: 0,
       skipped: [{ title: 'A private video', reason: 'That YouTube video is unavailable.' }],
     };
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const box = await screen.findByLabelText('Track or playlist link');
     fireEvent.change(box, { target: { value: 'https://youtube.com/playlist?list=PLone' } });
@@ -196,7 +197,7 @@ describe('PlaylistsPage', () => {
 
 
   it('sends a chosen QueUp export and reports what each playlist took', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const exported = {
       source: 'queup',
@@ -221,7 +222,7 @@ describe('PlaylistsPage', () => {
   });
 
   it('takes the export dropped anywhere on the import panel', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const exported = {
       source: 'queup',
@@ -246,7 +247,7 @@ describe('PlaylistsPage', () => {
   });
 
   it('refuses a file that is not the export, without asking the server', async () => {
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     const input = document.querySelector<HTMLInputElement>('.playlist-import-file input')!;
     fireEvent.change(input, {
@@ -272,7 +273,7 @@ describe('PlaylistsPage', () => {
       }),
     );
 
-    render(<PlaylistsPage apiUrl={API} />);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     await waitFor(() => expect(screen.getByText('Sign in with Destiny to keep private playlists.')).toBeDefined());
     expect(screen.queryByRole('button', { name: /Add playlist to queue/i })).toBeNull();

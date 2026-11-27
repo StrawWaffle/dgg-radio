@@ -1,4 +1,5 @@
 import { stationPath } from '../client/station';
+import { useToast } from './Toasts';
 import { useTunedStation } from './useTunedStation';
 import {
   ArrowDownToLine,
@@ -42,7 +43,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   const [detail, setDetail] = useState<PlaylistDetail | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [queueResult, setQueueResult] = useState<PlaylistQueueResult | null>(null);
   const [saveResult, setSaveResult] = useState<PlaylistSaveResult | null>(null);
@@ -105,12 +106,11 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   async function act(work: () => Promise<void>, success?: string) {
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
       await work();
-      if (success) setNotice(success);
+      if (success) toast(success, 'info');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'The request failed.');
+      toast(cause instanceof Error ? cause.message : 'The request failed.');
     } finally {
       setBusy(false);
     }
@@ -205,10 +205,9 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
       const plain = result.attempted === 1 && result.skipped.length === 0;
       setSaveResult(plain ? null : result);
       if (plain) {
-        setNotice(
-          result.saved === 1
-            ? `Added the track to "${detail.name}".`
-            : `That track is already in "${detail.name}".`,
+        toast(
+          result.saved === 1 ? `Added the track to "${detail.name}".` : `That track is already in "${detail.name}".`,
+          'info',
         );
       }
       await Promise.all([library.refresh(), refreshDetail()]);
@@ -383,7 +382,6 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
             )}
 
             {(error || library.error) && <p className="playlists-error">{error ?? library.error}</p>}
-            {notice && <p className="playlists-notice">{notice}</p>}
 
             {library.loading && library.playlists.length === 0 ? (
               <p className="playlists-loading">Loading playlists...</p>

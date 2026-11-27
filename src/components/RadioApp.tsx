@@ -18,6 +18,7 @@ import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader'
 import SiteNav from './SiteNav';
 import StationPage from './StationPage';
 import StationsPage from './StationsPage';
+import { ToastProvider } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useStationConnection, type StationConnection } from './useStationConnection';
 import type { AppRoute } from '../client/routes';
@@ -106,6 +107,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   return (
     <NavigateContext.Provider value={navigate}>
+      <ToastProvider>
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
         <SiteHeader>
           <SiteHeaderPresence
@@ -142,8 +144,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           </div>
         )}
 
-        {onStation && connection.notice && (
-          <div className="notice" role="alert">{connection.notice}</div>
+        {onStation && connection.loadError && (
+          <div className="notice" role="alert">{connection.loadError}</div>
         )}
 
         <div
@@ -193,6 +195,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           </footer>
         )}
       </div>
+      </ToastProvider>
     </NavigateContext.Provider>
   );
 }

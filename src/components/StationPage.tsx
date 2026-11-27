@@ -34,6 +34,7 @@ import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
 import { sitePath } from '../client/paths';
+import { useToast } from './Toasts';
 
 interface StationPageProps {
   apiUrl: string;
@@ -352,7 +353,8 @@ function QueueRow({
  * so this renders the main column's remainder and the queue column.
  */
 export default function StationPage({ apiUrl, connection }: StationPageProps) {
-  const { apiRequest, refresh: refreshStation, setNotice, station } = connection;
+  const { apiRequest, refresh: refreshStation, station } = connection;
+  const toast = useToast();
   const stationApi = `/api/stations/${connection.slug}`;
   const [busy, setBusy] = useState(false);
   const [requestUrl, setRequestUrl] = useState('');
@@ -405,7 +407,6 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     body?: unknown,
   ): Promise<T | null> => {
     setBusy(true);
-    setNotice(null);
     const send = () =>
       apiRequest<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
     try {
@@ -416,7 +417,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
         // A listener queues in one station; asking here is how they change which.
         if (!(error instanceof ApiRequestError && error.code === 'QUEUED_ELSEWHERE')) throw error;
         if (!(await offerQueueMove())) {
-          setNotice(error.message);
+          toast(error.message);
           return null;
         }
         payload = await send();
@@ -427,7 +428,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
       if (error instanceof ApiRequestError && error.status >= 500) {
         captureClientException(error, { area: 'api_mutation', path, status: error.status });
       }
-      setNotice(error instanceof Error ? error.message : 'The request failed.');
+      toast(error instanceof Error ? error.message : 'The request failed.');
       return null;
     } finally {
       setBusy(false);
@@ -481,7 +482,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
       if (status === null || status >= 500) {
         captureClientException(error, { area: 'search', query, status });
       }
-      setNotice(error.message);
+      toast(error.message);
       setResults([]);
     } finally {
       setSearching(false);
@@ -498,7 +499,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     const reason = window.prompt(`${action}. Give a short reason:`)?.trim();
     if (!reason) return null;
     if (reason.length < 3) {
-      setNotice('The moderation reason must be at least three characters.');
+      toast('The moderation reason must be at least three characters.');
       return null;
     }
     return reason;
@@ -570,7 +571,6 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
    */
   const tuneIn = async () => {
     setBusy(true);
-    setNotice(null);
     try {
       const plan = await apiRequest<QueueMovePlan>(`${stationApi}/queue/move`);
       if (plan.from) {
@@ -580,7 +580,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
       }
       await refreshStation();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not tune in here.');
+      toast(error instanceof Error ? error.message : 'Could not tune in here.');
     } finally {
       setBusy(false);
     }

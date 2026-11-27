@@ -28,8 +28,8 @@ export interface StationConnection {
   live: boolean;
   loading: boolean;
   connected: boolean;
-  notice: string | null;
-  setNotice: (notice: string | null) => void;
+  /** Why the station could not be loaded, shown in place until a load works. */
+  loadError: string | null;
   refresh: () => Promise<void>;
   apiRequest: ApiRequest;
 }
@@ -48,7 +48,7 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
   const [snapshot, setSnapshot] = useState<{ slug: string; station: StationSnapshot } | null>(null);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const reconnectTimer = useRef<number | undefined>(undefined);
   const capturedConnection = useRef(false);
   const currentSlug = useRef(slug);
@@ -85,13 +85,13 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
       // An answer that arrives after a switch belongs to the station left behind.
       if (currentSlug.current !== slug) return;
       setSnapshot({ slug, station });
-      setNotice(null);
+      setLoadError(null);
     } catch (error) {
       if (currentSlug.current !== slug) return;
       if (error instanceof ApiRequestError && error.status >= 500) {
         captureClientException(error, { area: 'station_snapshot', status: error.status });
       }
-      setNotice(error instanceof Error ? error.message : 'The station could not be loaded.');
+      setLoadError(error instanceof Error ? error.message : 'The station could not be loaded.');
     } finally {
       if (currentSlug.current === slug) setLoading(false);
     }
@@ -154,8 +154,7 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
     live,
     loading,
     connected,
-    notice,
-    setNotice,
+    loadError,
     refresh,
     apiRequest,
   };

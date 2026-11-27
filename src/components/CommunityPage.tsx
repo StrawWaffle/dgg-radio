@@ -1,3 +1,4 @@
+import { useToast } from './Toasts';
 import { useTunedStation } from './useTunedStation';
 import { ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
@@ -1304,7 +1305,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
   const [ready, setReady] = useState(false);
   const [typed, setTyped] = useState('');
   const [queueing, setQueueing] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     const fromUrl = () => {
@@ -1381,11 +1382,10 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
   /** Requesting a track from either history, through the station's ordinary path. */
   async function queue(id: string, title: string, request: { path: string; body?: unknown }) {
     if (!tuned) {
-      setNotice('You are not on a station. Join one from its page to queue from here.');
+      toast('You are not on a station. Join one from its page to queue from here.');
       return;
     }
     setQueueing(id);
-    setNotice(null);
     try {
       const response = await fetch(`${apiUrl}${request.path}`, {
         method: 'POST',
@@ -1397,9 +1397,9 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
       if (!response.ok) {
         throw new Error((payload as ApiErrorBody | null)?.error.message ?? 'The station refused that track.');
       }
-      setNotice(`Added "${title}" to your queue on ${tuned.name}.`);
+      toast(`Added "${title}" to your queue on ${tuned.name}.`, 'info');
     } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : 'The station refused that track.');
+      toast(caught instanceof Error ? caught.message : 'The station refused that track.');
     } finally {
       setQueueing(null);
     }
@@ -1485,7 +1485,6 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
           {library.error} Saving to a playlist is unavailable.
         </p>
       )}
-      {notice && <p className="history-notice" role="status">{notice}</p>}
 
       {active === 'station' ? (
         <section

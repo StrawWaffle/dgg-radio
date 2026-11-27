@@ -1,0 +1,63 @@
+/* Toasts float at the top of the window, whatever the listener has scrolled to.
+   Warnings look like the inline notice they replace; confirmations use the
+   success colours. */
+.toasts {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  z-index: 50;
+  width: min(560px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border: 1px solid;
+  border-radius: 7px;
+  padding: 10px 8px 10px 13px;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  pointer-events: auto;
+}
+
+.toast > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toast-warning {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.toast-info {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.toast button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.toast button:hover:not(:disabled) {
+  border-color: transparent;
+  background: transparent;
+  opacity: 1;
+}
