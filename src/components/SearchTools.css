@@ -1,0 +1,65 @@
+.provider-filter {
+  display: inline-flex;
+  margin-top: 10px;
+}
+
+.provider-filter button {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 0;
+  font-size: 13px;
+}
+
+.provider-filter button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.provider-filter button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.provider-filter button + button {
+  margin-left: -1px;
+}
+
+.provider-filter button[aria-pressed='true'] {
+  position: relative;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.preview-button {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+}
+
+.preview-button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+/* Under its result, the width of the list. */
+.search-preview {
+  flex: 1 0 100%;
+  order: 10;
+}
+
+.search-preview iframe {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  border: 0;
+  border-radius: 6px;
+  background: #000;
+}
+
+.search-preview-youtube iframe {
+  aspect-ratio: 16 / 9;
+}
+
+.search-preview-soundcloud iframe {
+  height: 120px;
+}

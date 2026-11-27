@@ -193,6 +193,39 @@ describe('YouTube search', () => {
     });
   });
 
+  it('asks only the chosen provider for a full page of its own results', async () => {
+    const soundCloudTrack = {
+      kind: 'track',
+      id: 123,
+      title: 'A SoundCloud Track',
+      duration: 90_000,
+      permalink_url: 'https://soundcloud.com/artist/a-track',
+      artwork_url: null,
+      user: { id: 456, username: 'Artist' },
+    };
+    youtubeSearch.mockClear();
+    searchTracks.mockClear();
+    youtubeSearch.mockResolvedValue({ query: 'track', results: 15, items: Array.from({ length: 15 }, () => video()) });
+    searchTracks.mockResolvedValue({ collection: Array.from({ length: 15 }, () => soundCloudTrack) });
+
+    const youtubeOnly = await searchMedia('track', 15, 'youtube');
+    expect(youtubeOnly.results).toHaveLength(15);
+    expect(youtubeOnly.results.every((result) => result.provider === 'youtube')).toBe(true);
+    expect(youtubeOnly.youtube).toBe('ok');
+    expect(searchTracks).not.toHaveBeenCalled();
+
+    const soundCloudOnly = await searchMedia('track', 15, 'soundcloud');
+    expect(soundCloudOnly.results).toHaveLength(15);
+    expect(soundCloudOnly.results.every((result) => result.provider === 'soundcloud')).toBe(true);
+    expect(youtubeSearch).toHaveBeenCalledOnce();
+
+    // YouTube on its own still says when it failed.
+    youtubeSearch.mockRejectedValueOnce(new Error('down'));
+    await expect(searchMedia('track', 15, 'youtube')).resolves.toEqual({ results: [], youtube: 'failed' });
+    searchTracks.mockRejectedValueOnce(new Error('down'));
+    await expect(searchMedia('track', 15, 'soundcloud')).rejects.toMatchObject({ code: 'SEARCH_FAILED' });
+  });
+
   it('says when YouTube answered with no videos, as it does behind its age check', async () => {
     youtubeSearch.mockResolvedValue({ query: 'explicit words', results: 0, items: [] });
     searchTracks.mockResolvedValue({ collection: [] });

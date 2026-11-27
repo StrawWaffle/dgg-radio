@@ -111,6 +111,11 @@ interface MediaPlayerProps {
   stationLink?: ReactNode;
   /** Shown beside the volume on the full panel, such as the video size. */
   controls?: ReactNode;
+  /**
+   * Silent for now without touching the listener's volume or mute, while a
+   * search preview plays. The station keeps playing in step underneath.
+   */
+  silenced?: boolean;
   onListeningStarted?: (provider: MediaProvider) => void;
   onPlayerError?: (message: string, provider: MediaProvider | undefined, errorCode?: number) => void;
 }
@@ -174,6 +179,7 @@ export default function MediaPlayer({
   compact = false,
   stationLink,
   controls,
+  silenced = false,
   onListeningStarted,
   onPlayerError,
 }: MediaPlayerProps) {
@@ -182,8 +188,10 @@ export default function MediaPlayer({
   const [listening, setListening] = useState(embedded);
   const [volume, setVolume] = useState(embedded ? 100 : 80);
   const [muted, setMuted] = useState(false);
-  /** What the provider is told: nothing while muted, the chosen volume otherwise. */
+  /** What the slider shows: nothing while muted, the chosen volume otherwise. */
   const audibleVolume = muted ? 0 : volume;
+  /** What the provider is told, which a preview silences too. */
+  const providerVolume = silenced ? 0 : audibleVolume;
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [playerError, setPlayerError] = useState<string | null>(null);
   /**
@@ -264,8 +272,8 @@ export default function MediaPlayer({
   }, [current?.id, current?.startedAt, serverOffset]);
 
   useEffect(() => {
-    controllerRef.current?.setVolume(audibleVolume);
-  }, [audibleVolume]);
+    controllerRef.current?.setVolume(providerVolume);
+  }, [providerVolume]);
 
   /**
    * Muting keeps the volume to come back to. A slider dragged all the way down
@@ -350,7 +358,7 @@ export default function MediaPlayer({
             events: {
               onReady: ({ target: readyPlayer }) => {
                 readyPlayer.getIframe().allow = 'autoplay; encrypted-media';
-                readyPlayer.setVolume(audibleVolume);
+                readyPlayer.setVolume(providerVolume);
                 readyPlayer.unMute();
                 hideCaptions(readyPlayer);
                 keepCaptionsHidden(readyPlayer);
@@ -388,7 +396,7 @@ export default function MediaPlayer({
           const widget = window.SC.Widget(iframe);
           const events = window.SC.Widget.Events;
           widget.bind(events.READY, () => {
-            widget.setVolume(audibleVolume);
+            widget.setVolume(providerVolume);
             widget.seekTo(desiredPosition() * 1_000);
             widget.play();
           });

@@ -59,8 +59,13 @@ export const ruleUpdateSchema = ruleSchema.partial().extend({
   position: z.number().int().min(0).optional(),
 });
 
+export const searchProviders = ['all', 'youtube', 'soundcloud'] as const;
+export type SearchProvider = (typeof searchProviders)[number];
+
 export const searchSchema = z.object({
   q: z.string().trim().min(2).max(120),
+  /** One provider's results only, a full page of them; `all` interleaves the two. */
+  provider: z.enum(searchProviders).default('all'),
 });
 
 export const playlistSchema = z.object({

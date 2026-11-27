@@ -489,3 +489,9 @@
   font-family: var(--font-mono);
   font-size: 0.85rem;
 }
+
+/* An open preview sits under its result, across the row. */
+.playlist-search-results > li > .search-preview {
+  grid-column: 1 / -1;
+  padding-bottom: 0.6rem;
+}

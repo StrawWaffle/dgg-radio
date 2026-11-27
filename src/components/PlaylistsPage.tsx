@@ -1,4 +1,5 @@
 import { stationPath } from '../client/station';
+import { PreviewButton, PreviewPlayer, ProviderFilter } from './SearchTools';
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
@@ -22,6 +23,7 @@ import type {
   PlaylistSaveResult,
   QueupImportResult,
   SearchResponse,
+  SearchProvider,
   SearchResult,
   YouTubeSearchStatus,
 } from '../shared/contracts';
@@ -29,7 +31,7 @@ import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
 import { sitePath } from '../client/paths';
-import { youtubeSearchNote } from '../client/search';
+import { searchPath, youtubeSearchNote } from '../client/search';
 
 interface PlaylistsPageProps {
   apiUrl: string;
@@ -54,6 +56,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   const [trackUrl, setTrackUrl] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [provider, setProvider] = useState<SearchProvider>('all');
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
   const [searching, setSearching] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -227,15 +230,14 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     }, `Added "${result.title}".`);
   }
 
-  function search(event: SubmitEvent) {
-    event.preventDefault();
+  function search(from: SearchProvider = provider) {
     const query = searchQuery.trim();
     if (query.length < 2) return;
     void act(async () => {
       setSearching(true);
       try {
         setYoutubeStatus('ok');
-        const payload = await call<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}`);
+        const payload = await call<SearchResponse>(searchPath(query, from));
         setResults(payload.results);
         setYoutubeStatus(payload.youtube);
       } finally {
@@ -477,7 +479,12 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                             <Plus size={15} /> Add
                           </button>
                         </form>
-                        <form onSubmit={(event) => search(event)}>
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            search();
+                          }}
+                        >
                           <input
                             value={searchQuery}
                             placeholder="Search YouTube and SoundCloud"
@@ -490,6 +497,14 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                         </form>
                       </div>
 
+                      <ProviderFilter
+                        value={provider}
+                        disabled={searching}
+                        onChange={(next) => {
+                          setProvider(next);
+                          if (searchQuery.trim().length >= 2 && results.length > 0) search(next);
+                        }}
+                      />
                       {youtubeSearchNote(youtubeStatus, 'Paste its link in the box above instead.') && (
                         <p className="search-note" role="status">
                           {youtubeSearchNote(youtubeStatus, 'Paste its link in the box above instead.')}
@@ -511,10 +526,12 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                                 </span>
                               </div>
                               <div className="playlist-track-actions">
+                                <PreviewButton result={result} />
                                 <button type="button" disabled={busy} onClick={() => addResult(result)} title={`Add ${result.title} to ${detail.name}`}>
                                   <Plus size={15} />
                                 </button>
                               </div>
+                              <PreviewPlayer result={result} />
                             </li>
                           ))}
                         </ul>

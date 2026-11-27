@@ -19,6 +19,7 @@ import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader'
 import SiteNav from './SiteNav';
 import StationPage from './StationPage';
 import StationsPage from './StationsPage';
+import { PreviewProvider } from './SearchTools';
 import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useStationConnection, type StationConnection } from './useStationConnection';
@@ -63,6 +64,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   const connection = useStationConnection(apiUrl, stationSlug);
   const { station } = connection;
   const layout = useStationLayout();
+  // A search preview silences the station for this listener while it plays.
+  const [previewing, setPreviewing] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutFailed, setLogoutFailed] = useState(false);
   const identifiedUserId = useRef<string | null>(null);
@@ -118,6 +121,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   return (
     <NavigateContext.Provider value={navigate}>
       <ToastProvider>
+      <PreviewProvider onChange={setPreviewing}>
       <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
         <SiteHeader>
@@ -174,6 +178,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             serverTime={station?.serverTime ?? null}
             offAir={station?.onAir === false}
             compact={!onStation}
+            silenced={previewing}
             controls={
               <div className="video-size" role="group" aria-label="Video size">
                 {VIDEO_SIZES.map((size) => (
@@ -217,6 +222,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           </footer>
         )}
       </div>
+      </PreviewProvider>
       </ToastProvider>
     </NavigateContext.Provider>
   );

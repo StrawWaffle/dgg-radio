@@ -43,4 +43,13 @@ describe('muting the player', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(slider().value).toBe('0');
   });
+
+  it('leaves the volume and mute alone while a preview silences it', () => {
+    const { rerender } = render(<MediaPlayer current={null} serverTime={null} />);
+    fireEvent.change(slider(), { target: { value: '40' } });
+    rerender(<MediaPlayer current={null} serverTime={null} silenced />);
+    expect(slider().value).toBe('40');
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeDefined();
+    expect(stored()).toMatchObject({ volume: 40, muted: false });
+  });
 });

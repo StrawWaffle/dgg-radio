@@ -825,7 +825,10 @@ export function createApp(dependencies: AppDependencies) {
       requireUser,
       limitPerUser('search', 10),
       zValidator('query', searchSchema),
-      async (context) => context.json(await searchMedia(context.req.valid('query').q, 15)),
+      async (context) => {
+        const { q, provider } = context.req.valid('query');
+        return context.json(await searchMedia(q, 15, provider));
+      },
     )
     // Queueing here while queued in another station asks first: this says what
     // moving would bring and leave behind, and the POST does it.

@@ -1,4 +1,11 @@
-import type { YouTubeSearchStatus } from '../shared/contracts';
+import type { SearchProvider, YouTubeSearchStatus } from '../shared/contracts';
+
+/** The search route for a query, and for one provider when the listener chose one. */
+export function searchPath(query: string, provider: SearchProvider): string {
+  const params = new URLSearchParams({ q: query });
+  if (provider !== 'all') params.set('provider', provider);
+  return `/api/search?${params}`;
+}
 
 /**
  * A line under the search results when YouTube's half came back with nothing.

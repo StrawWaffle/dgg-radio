@@ -28,6 +28,7 @@ import type {
   StationSnapshot,
   StationUser,
   SearchResponse,
+  SearchProvider,
   SearchResult,
   YouTubeSearchStatus,
 } from '../shared/contracts';
@@ -38,8 +39,9 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
 import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
+import { PreviewButton, PreviewPlayer, ProviderFilter } from './SearchTools';
 import { useToast } from './Toasts';
-import { youtubeSearchNote } from '../client/search';
+import { searchPath, youtubeSearchNote } from '../client/search';
 
 interface StationPageProps {
   apiUrl: string;
@@ -411,6 +413,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
+  const [provider, setProvider] = useState<SearchProvider>('all');
   const [importReport, setImportReport] = useState<PlaylistImport | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const playlistLibrary = usePlaylistLibrary(
@@ -498,14 +501,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     }
   };
 
-  const runSearch = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const runSearch = async (from: SearchProvider = provider) => {
     const query = searchQuery.trim();
     if (query.length < 2) return;
     setSearching(true);
     let status: number | null = null;
     try {
-      const response = await fetch(`${apiUrl}/api/search?q=${encodeURIComponent(query)}`, {
+      const response = await fetch(`${apiUrl}${searchPath(query, from)}`, {
         credentials: 'include',
       });
       status = response.status;
@@ -793,7 +795,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             </>
           ) : (
             <>
-              <form className="request-form" onSubmit={(event) => void runSearch(event)}>
+              <form
+                className="request-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void runSearch();
+                }}
+              >
                 <label htmlFor="track-search">Search YouTube or SoundCloud by title or artist</label>
                 <div>
                   <input
@@ -812,6 +820,15 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   </button>
                 </div>
               </form>
+              <ProviderFilter
+                value={provider}
+                disabled={searching}
+                onChange={(next) => {
+                  setProvider(next);
+                  // A search already made is asked again; otherwise this is the next one's filter.
+                  if (searchQuery.trim().length >= 2 && results.length > 0) void runSearch(next);
+                }}
+              />
               {youtubeSearchNote(youtubeStatus, 'Use Paste a link instead.') && (
                 <p className="search-note" role="status">
                   {youtubeSearchNote(youtubeStatus, 'Use Paste a link instead.')}
@@ -838,6 +855,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                           {result.artist} · {formatDuration(result.durationSeconds)}
                         </span>
                       </div>
+                      <PreviewButton result={result} />
                       <button
                         type="button"
                         disabled={busy}
@@ -855,6 +873,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                       >
                         <ArrowUpToLine size={16} />
                       </button>
+                      <PreviewPlayer result={result} />
                     </li>
                   ))}
                 </ul>

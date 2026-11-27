@@ -2,7 +2,7 @@ import ytsr from '@distube/ytsr';
 import { Soundcloud } from 'soundcloud.ts';
 import { parse as parseDuration } from 'tinyduration';
 import { z } from 'zod';
-import type { MediaProvider, SearchResponse, YouTubeSearchStatus } from '../shared/contracts';
+import type { MediaProvider, SearchProvider, SearchResponse, YouTubeSearchStatus } from '../shared/contracts';
 
 const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
@@ -663,20 +663,40 @@ export async function searchYouTube(query: string, limit: number): Promise<Searc
   });
 }
 
-export async function searchMedia(query: string, limit: number): Promise<SearchResponse> {
+export async function searchMedia(
+  query: string,
+  limit: number,
+  provider: SearchProvider = 'all',
+): Promise<SearchResponse> {
+  // A provider not asked is an empty answer that did not fail, and asks nothing.
   const [youtube, soundcloud] = await Promise.allSettled([
-    searchYouTube(query, limit),
-    searchSoundCloud(query, limit),
+    provider === 'soundcloud' ? Promise.resolve(null) : searchYouTube(query, limit),
+    provider === 'youtube' ? Promise.resolve(null) : searchSoundCloud(query, limit),
   ]);
+
+  if (provider === 'youtube') {
+    // YouTube's own failure is the note under the results, as it is for both.
+    const results = youtube.status === 'fulfilled' ? youtube.value ?? [] : [];
+    return {
+      results,
+      youtube: youtube.status === 'rejected' ? 'failed' : results.length === 0 ? 'empty' : 'ok',
+    };
+  }
+  if (provider === 'soundcloud') {
+    if (soundcloud.status === 'rejected') {
+      throw new MediaLookupError('SEARCH_FAILED', 'SoundCloud could not be reached.', 502);
+    }
+    return { results: soundcloud.value ?? [], youtube: 'ok' };
+  }
 
   if (youtube.status === 'rejected' && soundcloud.status === 'rejected') {
     throw new MediaLookupError('SEARCH_FAILED', 'YouTube and SoundCloud could not be reached.', 502);
   }
 
-  const youtubeResults = youtube.status === 'fulfilled' ? youtube.value : [];
+  const youtubeResults = youtube.status === 'fulfilled' ? youtube.value ?? [] : [];
   const youtubeStatus: YouTubeSearchStatus =
     youtube.status === 'rejected' ? 'failed' : youtubeResults.length === 0 ? 'empty' : 'ok';
-  const soundCloudResults = soundcloud.status === 'fulfilled' ? soundcloud.value : [];
+  const soundCloudResults = soundcloud.status === 'fulfilled' ? soundcloud.value ?? [] : [];
   const results: SearchResult[] = [];
   const resultCount = Math.max(youtubeResults.length, soundCloudResults.length);
   for (let index = 0; index < resultCount && results.length < limit; index += 1) {
