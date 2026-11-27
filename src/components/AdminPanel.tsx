@@ -1,5 +1,6 @@
 import {
   Activity,
+  Gauge,
   ArrowDownToLine,
   ArrowUpToLine,
   Ban,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type SubmitEvent } from 'react';
 import type {
+  LookupQuotaReport,
   ArchiveRefresh,
   StreamWatchStatus,
   WatchPlatform,
@@ -396,6 +398,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
             busy={operationsBusy}
             onRefresh={() => void refreshOperations()}
           />
+          <QuotaSection call={call} />
           <ArchiveSection busy={busy} act={act} call={call} station={station} />
           <ExportsSection apiUrl={apiUrl} />
         </>
@@ -833,6 +836,94 @@ const CONNECTION_LABELS = {
   'embed-queue': 'Upcoming queue',
   'embed-watchers': 'Who is watching',
 } as const;
+
+/**
+ * Provider lookups against YouTube's daily Data API budget: today's estimated
+ * units, who spent them, and the days before. The figures are estimates
+ * counted as lookups happen (lookup-usage.ts), not YouTube's own console.
+ */
+function QuotaSection({ call }: { call: SectionProps['call'] }) {
+  const [report, setReport] = useState<LookupQuotaReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      setReport(await call('/api/quota'));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }, [call]);
+  useEffect(() => void load(), [load]);
+
+  const share = report ? Math.min(100, (report.today.youtubeUnits / report.budget) * 100) : 0;
+  return (
+    <section className="admin-card">
+      <div className="admin-section-heading">
+        <h2>
+          <Gauge size={18} /> YouTube quota
+        </h2>
+        <button className="admin-refresh" type="button" disabled={busy} onClick={() => void load()}>
+          <RefreshCw className={busy ? 'spin' : undefined} size={14} /> Refresh
+        </button>
+      </div>
+      {failed ? (
+        <p className="admin-help">The quota report could not be loaded.</p>
+      ) : !report ? (
+        <p className="admin-help">Loading...</p>
+      ) : (
+        <>
+          <p className="admin-help">
+            Today ({report.today.day}, Pacific time, when YouTube's day turns over): about{' '}
+            <strong>{report.today.youtubeUnits.toLocaleString()}</strong> of {report.budget.toLocaleString()} units,
+            from {report.today.checks.toLocaleString()} new track checks.
+          </p>
+          <progress className="admin-quota-bar" value={share} max={100} aria-label="Share of today's YouTube budget used" />
+          <div className="admin-quota-tables">
+            <table>
+              <caption>Top today</caption>
+              <thead>
+                <tr><th>Listener</th><th>Checks</th><th>Units</th></tr>
+              </thead>
+              <tbody>
+                {report.topUsers.length === 0 ? (
+                  <tr><td colSpan={3}>Nobody yet.</td></tr>
+                ) : (
+                  report.topUsers.map((row) => (
+                    <tr key={row.username}>
+                      <td>{row.username}</td>
+                      <td>{row.checks.toLocaleString()}</td>
+                      <td>{row.youtubeUnits.toLocaleString()}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+            <table>
+              <caption>Recent days</caption>
+              <thead>
+                <tr><th>Day</th><th>Checks</th><th>Units</th></tr>
+              </thead>
+              <tbody>
+                {report.days.map((row) => (
+                  <tr key={row.day}>
+                    <td>{row.day}</td>
+                    <td>{row.checks.toLocaleString()}</td>
+                    <td>{row.youtubeUnits.toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 
 function OperationsSection({
   snapshot,

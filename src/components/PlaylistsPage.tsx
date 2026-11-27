@@ -20,7 +20,7 @@ import { useCallback, useEffect, useState, type DragEvent, type SubmitEvent } fr
 import type {
   ApiErrorBody,
   PlaylistDetail,
-  PlaylistQueueResult,
+  QueueJobStart,
   PlaylistSaveResult,
   QueupImportResult,
   SearchResponse,
@@ -51,7 +51,6 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
-  const [queueResult, setQueueResult] = useState<PlaylistQueueResult | null>(null);
   const [saveResult, setSaveResult] = useState<PlaylistSaveResult | null>(null);
   const [importResult, setImportResult] = useState<QueupImportResult | null>(null);
   const [trackUrl, setTrackUrl] = useState('');
@@ -104,7 +103,6 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   }, [library.playlists, selectedId]);
 
   useEffect(() => {
-    setQueueResult(null);
     setSaveResult(null);
     void refreshDetail().catch((cause) => {
       setError(cause instanceof Error ? cause.message : 'The playlist could not be loaded.');
@@ -259,12 +257,15 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
 
   function queueAll() {
     if (!detail) return;
+    // Added in the background; progress shows at the top of every page.
     void act(async () => {
-      const result = await call<PlaylistQueueResult>(
-        `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue`,
-        'POST',
-      );
-      setQueueResult(result);
+      const path = `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue`;
+      let started = await call<QueueJobStart>(path, 'POST');
+      if (started.status === 'confirm') {
+        if (!window.confirm("This playlist will use a large part of today's adding allowance. Add it anyway?")) return;
+        started = await call<QueueJobStart>(`${path}?confirm=1`, 'POST');
+      }
+      if (started.status === 'nothing') toast(started.message, 'info');
     });
   }
 
@@ -441,23 +442,6 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           )}
                         </div>
                       </header>
-
-                      {queueResult && (
-                        <div className="playlist-report">
-                          <p>
-                            Added {queueResult.added} of {queueResult.attempted} tracks to your queue.
-                            {!tuned.inQueue && ` They play once you Join queue on ${tuned.station.name}.`}
-                          </p>
-                          {queueResult.skipped.length > 0 && (
-                            <ul>
-                              {queueResult.skipped.map((item) => (
-                                <li key={item.mediaId}><strong>{item.title}</strong> {item.reason}</li>
-                              ))}
-                            </ul>
-                          )}
-                          {queueResult.added > 0 && <a href={stationPath(tuned.station.slug)}>Open the station</a>}
-                        </div>
-                      )}
 
                       {saveResult && (
                         <div className="playlist-report">

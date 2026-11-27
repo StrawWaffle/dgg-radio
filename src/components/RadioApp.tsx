@@ -11,6 +11,7 @@ import { showTeamFavicon } from '../client/favicon';
 import { sitePath } from '../client/paths';
 import { lastStationSlug, rememberStation, stationPath } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
+import type { QueueJobProgress } from '../shared/contracts';
 import CataloguePage from './CataloguePage';
 import CommunityPage from './CommunityPage';
 import MediaPlayer from './MediaPlayer';
@@ -148,6 +149,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           listenHref={stationPath(listenSlug ?? MAIN_STATION_SLUG)}
         />
 
+        <QueueJobStatus job={station?.addingJob ?? null} />
+
         {onStation && station && station.station.slug !== MAIN_STATION_SLUG && (
           <div className="station-name">
             <h1>{station.station.name}</h1>
@@ -225,6 +228,52 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       </PreviewProvider>
       </ToastProvider>
     </NavigateContext.Provider>
+  );
+}
+
+/**
+ * A playlist being added in the background: how far it has got while it runs,
+ * then what came of it until the listener dismisses it. The finish is a toast
+ * as well, for anyone who has scrolled away.
+ */
+function QueueJobStatus({ job }: { job: QueueJobProgress | null }) {
+  const toast = useToast();
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const seenRunning = useRef(new Set<string>());
+  const state = job?.state;
+  useEffect(() => {
+    if (!job) return;
+    if (job.state === 'running') seenRunning.current.add(job.id);
+    else if (seenRunning.current.delete(job.id) && job.message) {
+      toast(job.message, job.state === 'done' ? 'info' : 'warning');
+    }
+  }, [job?.id, state]);
+
+  if (!job || job.id === dismissed) return null;
+  if (job.state === 'running') {
+    return (
+      <p className="queue-job" role="status">
+        Adding {job.done} of {job.total} from {job.label} to your queue…
+        <progress value={job.done} max={job.total} />
+      </p>
+    );
+  }
+  return (
+    <div className="queue-job" role="status">
+      <p>{job.message}</p>
+      {job.skipped.length > 0 && (
+        <ul>
+          {job.skipped.map((item, index) => (
+            <li key={index}>
+              <strong>{item.title}</strong> {item.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      <button type="button" className="text-button" onClick={() => setDismissed(job.id)}>
+        Dismiss
+      </button>
+    </div>
   );
 }
 

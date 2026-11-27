@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   PlaylistDetail,
   PlaylistLibrary,
-  PlaylistQueueResult,
   PlaylistSaveResult,
   QueupImportResult,
 } from '../shared/contracts';
@@ -45,18 +44,9 @@ const detail: PlaylistDetail = {
   ],
 };
 
-const partialResult: PlaylistQueueResult = {
-  attempted: 2,
-  added: 1,
-  skipped: [
-    {
-      mediaId: recent.id,
-      title: recent.title,
-      code: 'TRACK_RECENTLY_PLAYED',
-      reason: 'That track played recently. Try again in 42 minutes.',
-    },
-  ],
-};
+/** The queue route asks first when the add would use a lot of the day's allowance. */
+let queueAnswers: unknown[] = [];
+let queueUrls: string[] = [];
 
 const library: PlaylistLibrary = {
   playlists: [driving],
@@ -100,9 +90,10 @@ function route(url: string, method: string, body?: BodyInit | null) {
     return { status: 201, body: saveResponse };
   }
   if (url.includes('/api/playlists?') || url.endsWith('/api/playlists')) return { status: 200, body: library };
-  if (url.endsWith(`/api/stations/main/playlists/${driving.id}/queue`) && method === 'POST') {
+  if (url.includes(`/api/stations/main/playlists/${driving.id}/queue`) && method === 'POST') {
     queueCalls += 1;
-    return { status: 200, body: partialResult };
+    queueUrls.push(url);
+    return { status: 200, body: queueAnswers.shift() ?? { status: 'started', total: 2 } };
   }
   if (url.endsWith(`/api/playlists/${driving.id}`)) return { status: 200, body: detail };
   return { status: 200, body: { ok: true } };
@@ -110,6 +101,8 @@ function route(url: string, method: string, body?: BodyInit | null) {
 
 beforeEach(() => {
   queueCalls = 0;
+  queueAnswers = [];
+  queueUrls = [];
   importedFile = null;
   savedUrl = null;
   saveResponse = importResult;
@@ -132,30 +125,32 @@ afterEach(() => {
 });
 
 describe('PlaylistsPage', () => {
-  it('reports what a whole-playlist queue added and skipped', async () => {
-    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
-
-    const queueAll = await screen.findByRole('button', { name: /Add playlist to queue/i });
-    fireEvent.click(queueAll);
-
-    const summary = await screen.findByText(/^Added 1 of 2 tracks to your queue./);
-    const report = summary.closest('.playlist-report')!;
-    expect(report.textContent).toContain(recent.title);
-    expect(report.textContent).toContain('Try again in 42 minutes');
-    expect(report.textContent).not.toContain(kept.title);
-    expect(screen.getByRole('link', { name: 'Open the station' })).toBeDefined();
-    expect(queueCalls).toBe(1);
-  });
-
-  it('leaves the saved playlist untouched after a partial queue', async () => {
+  it('asks before an add that would use a large part of the day, and goes ahead on yes', async () => {
+    queueAnswers = [{ status: 'confirm' }, { status: 'started', total: 2 }];
+    const confirm = vi.fn((_message: string) => true);
+    vi.stubGlobal('confirm', confirm);
     render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     fireEvent.click(await screen.findByRole('button', { name: /Add playlist to queue/i }));
-    await waitFor(() => expect(screen.getByText(/^Added 1 of 2 tracks to your queue./)).toBeDefined());
+    await waitFor(() => expect(queueCalls).toBe(2));
+    expect(confirm.mock.calls[0]?.[0]).toBe("This playlist will use a large part of today's adding allowance. Add it anyway?");
+    expect(queueUrls[1]).toMatch(/\?confirm=1$/);
 
+    // The playlist itself is untouched.
     const titles = screen.getAllByRole('link').map((node) => node.textContent);
     expect(titles).toContain(kept.title);
     expect(titles).toContain(recent.title);
+  });
+
+  it('adds nothing when the listener says no', async () => {
+    queueAnswers = [{ status: 'confirm' }];
+    vi.stubGlobal('confirm', vi.fn(() => false));
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Add playlist to queue/i }));
+    await waitFor(() => expect(queueCalls).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(queueCalls).toBe(1);
   });
 
   it('reports what a pasted provider playlist saved and skipped', async () => {

@@ -407,6 +407,11 @@ describe('the operations endpoint', () => {
     expect(operationsSnapshot).not.toHaveBeenCalled();
     expect(getStorageSnapshot).not.toHaveBeenCalled();
   });
+
+  it('keeps the YouTube quota monitor to admins', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    expect((await app.request('/api/quota')).status).toBe(403);
+  });
 });
 
 describe('personal watcher sources', () => {

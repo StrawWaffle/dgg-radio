@@ -26,6 +26,7 @@ import type {
   PublicRule,
   QueueItem,
   QueueMovePlan,
+  QueueJobStart,
   StationSnapshot,
   StationUser,
   SearchResponse,
@@ -160,11 +161,6 @@ function BlockDialog({ target, rules, busy, onCancel, onConfirm }: BlockDialogPr
       </div>
     </div>
   );
-}
-
-interface PlaylistImport {
-  added: number;
-  skipped: { title: string; reason: string }[];
 }
 
 /** YouTube carries the playlist in `list`, SoundCloud puts `/sets/` in the path. */
@@ -415,7 +411,6 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const [results, setResults] = useState<SearchResult[]>([]);
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
   const [provider, setProvider] = useState<SearchProvider>('all');
-  const [importReport, setImportReport] = useState<PlaylistImport | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const playlistLibrary = usePlaylistLibrary(
     apiUrl,
@@ -485,12 +480,16 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     if (!url) return;
 
     // One box for both: a playlist link takes the bulk path on its own.
+    // It is added in the background; progress shows at the top of every page.
     if (isPlaylistUrl(url)) {
-      const imported = await mutate<PlaylistImport>(`${stationApi}/queue/playlist`, 'POST', { url });
-      if (imported) {
-        setRequestUrl('');
-        setImportReport(imported);
+      const path = `${stationApi}/queue/playlist`;
+      let started = await mutate<QueueJobStart>(path, 'POST', { url });
+      if (started?.status === 'confirm') {
+        if (!window.confirm("This playlist will use a large part of today's adding allowance. Add it anyway?")) return;
+        started = await mutate<QueueJobStart>(`${path}?confirm=1`, 'POST', { url });
       }
+      if (started?.status === 'nothing') toast(started.message, 'info');
+      if (started) setRequestUrl('');
       return;
     }
     if (await mutate(`${stationApi}/queue${next ? '?next=1' : ''}`, 'POST', { url })) setRequestUrl('');
@@ -806,7 +805,8 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                 </div>
               </form>
               <p>
-                A playlist or set link adds up to 50 of its tracks to your queue. Requests are
+                A playlist or set link adds all of it to your queue, up to 5,000 tracks, in the
+                background. Requests are
                 checked for availability in {station?.settings.targetCountry ?? 'the playback region'},
                 embedding, age restriction, and the length limit first.
               </p>
@@ -912,26 +912,6 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
       />
     )}
 
-    {importReport && (
-            <div className="import-report">
-              <p>
-                Added {importReport.added} track{importReport.added === 1 ? '' : 's'}.
-                {importReport.skipped.length > 0 && ` Skipped ${importReport.skipped.length}.`}
-              </p>
-              {importReport.skipped.length > 0 && (
-                <ul>
-                  {importReport.skipped.slice(0, 8).map((item) => (
-                    <li key={item.title}>
-                      <strong>{item.title}</strong> - {item.reason}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button type="button" onClick={() => setImportReport(null)}>
-                Dismiss
-              </button>
-            </div>
-          )}
         </section>
 
         <section className="stats-section">

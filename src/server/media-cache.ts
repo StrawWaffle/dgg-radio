@@ -31,7 +31,7 @@ import {
 const PLAYABLE_MAX_AGE_MS = 24 * 60 * 60 * 1_000;
 const PLAYBACK_ISSUE_MAX_AGE_MS = 60 * 60 * 1_000;
 
-function cacheKey(parsed: ParsedMediaUrl): string {
+export function cacheKey(parsed: ParsedMediaUrl): string {
   if (parsed.provider === 'youtube') return `youtube:${parsed.providerMediaId}`;
   // A SoundCloud track has no id until it resolves, so the permalink path is
   // the only key available before the lookup runs.
@@ -224,6 +224,33 @@ export async function warmYouTubeLookups(
     if (!key || answer instanceof Error) continue;
     await store(key, answer, db);
   }
+}
+
+/** The cache key a link is stored under, or null for a link this station can't read. */
+export function lookupKey(url: string): string | null {
+  try {
+    return cacheKey(parseMediaUrl(url));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which of these links would be answered from the cache right now. Anything
+ * else would go to the provider: that is what the daily allowance counts.
+ */
+export async function cachedLinks(urls: string[], db: Database = getDatabase()): Promise<Set<string>> {
+  const keys = new Map<string, string[]>();
+  for (const url of urls) {
+    const key = lookupKey(url);
+    if (key) keys.set(key, [...(keys.get(key) ?? []), url]);
+  }
+  if (keys.size === 0) return new Set();
+  const rows = await db
+    .select({ key: mediaLookups.key, playbackIssueCode: mediaLookups.playbackIssueCode, checkedAt: mediaLookups.checkedAt })
+    .from(mediaLookups)
+    .where(inArray(mediaLookups.key, [...keys.keys()]));
+  return new Set(rows.filter(isFresh).flatMap((row) => keys.get(row.key) ?? []));
 }
 
 /** Settles the one question the stored answer deliberately left open. */

@@ -19,7 +19,9 @@ const { cachedLookup, playbackIssues } = vi.hoisted(() => ({
   playbackIssues: new Map<string, Error>(),
 }));
 
-vi.mock('./media-cache', () => {
+const cachedUrls = vi.hoisted(() => new Set<string>());
+vi.mock('./media-cache', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./media-cache')>();
   const inspect = async (url: string, country: string, db: unknown) => ({
     metadata: await cachedLookup(url, country, db),
     playbackIssue: playbackIssues.get(url) ?? null,
@@ -54,6 +56,9 @@ vi.mock('./media-cache', () => {
     // Only a cost saving live: the per-track lookups below answer the same
     // either way, so the stub does nothing.
     warmYouTubeLookups: vi.fn(async () => {}),
+    lookupKey: original.lookupKey,
+    // Nothing is cached unless a test says so, so every check counts.
+    cachedLinks: vi.fn(async (urls: string[]) => new Set(urls.filter((url) => cachedUrls.has(url)))),
   };
 });
 
@@ -75,13 +80,14 @@ const {
   importQueupPlaylists,
   likedPlaylistId,
   listPlaylists,
-  queuePlaylist,
+  playlistQueueSource,
   queuePlaylistTrack,
   removePlaylistTrack,
   renamePlaylist,
   reorderPlaylist,
 } = await import('./playlists');
 const { enqueueMedia, getStationSnapshot } = await import('./station');
+const { clearQueueJobs, settledQueueJob, startQueueJob } = await import('./queue-jobs');
 const {
   legacyPlays,
   media,
@@ -116,6 +122,8 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       sql`truncate table ${playlistItems}, ${playlists}, ${moderationActions}, ${votes}, ${stationState}, ${stationSettings}, ${queueItems}, ${legacyPlays}, ${media}, ${sessions}, ${userChatCounts}, ${users} restart identity cascade`,
     );
     cachedLookup.mockReset();
+    cachedUrls.clear();
+    clearQueueJobs();
     playbackIssues.clear();
     vi.mocked(listPlaylistTrackUrls).mockReset();
   });
@@ -624,13 +632,15 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     await addPlaylistTrack(playlistId, duplicate.id, owner.id, db);
     await addPlaylistTrack(playlistId, eligible.id, owner.id, db);
 
-    const result = await queuePlaylist(MAIN_STATION_ID, playlistId, owner, db);
-
-    expect(result).toMatchObject({
-      attempted: 2,
-      added: 1,
-      skipped: [{ mediaId: duplicate.id, code: 'ALREADY_QUEUED' }],
+    const started = await startQueueJob(MAIN_STATION_ID, owner, await playlistQueueSource(playlistId, owner, db), {
+      confirmed: true,
+      notify: () => undefined,
+      db,
     });
+
+    // The track already waiting is left out before anything is asked.
+    expect(started).toEqual({ status: 'started', total: 1 });
+    expect(await settledQueueJob(owner.id)).toMatchObject({ state: 'done', added: 1, label: 'Driving' });
     // The track requested first is still waiting, since nobody joined the queue to play it.
     expect((await getStationSnapshot(MAIN_STATION_ID, owner, 1, db)).myQueue.map(({ media }) => media.id)).toEqual([
       duplicate.id,

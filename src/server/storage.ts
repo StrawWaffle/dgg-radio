@@ -23,7 +23,7 @@ const GROUPS: { name: string; tables: string[] }[] = [
   { name: 'Personal playlists', tables: ['playlists', 'playlist_items'] },
   {
     name: 'Track catalogue and provider cache',
-    tables: ['media', 'media_lookups', 'playback_regions'],
+    tables: ['media', 'media_lookups', 'playback_regions', 'lookup_usage'],
   },
   {
     name: 'Accounts and authentication',

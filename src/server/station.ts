@@ -10,7 +10,6 @@ import {
 } from 'drizzle-orm';
 import {
   MAX_PLAYLIST_TRACKS,
-  MAX_QUEUE_IMPORT_TRACKS,
   type MediaProvider,
   type QueueItem,
   type QueueMovePlan,
@@ -39,12 +38,15 @@ import { listJammers } from './community';
 import { enrichTrack } from './enrichment';
 import { nowPlayingGenres } from './genre';
 import {
+  cachedLinks,
   inspectManyCached,
   inspectMediaCached,
-  lookupManyCached,
+  lookupKey,
   lookupMediaCached,
 } from './media-cache';
+import { recordLookupUsage } from './lookup-usage';
 import { MAIN_STATION_ID, stationRoleOf, tunedStationOf } from './stations';
+import { queueJobFor } from './queue-job-registry';
 import {
   addRuleEntry,
   assertCanEditRules,
@@ -686,6 +688,28 @@ async function assertAdmissible(
   );
 }
 
+/**
+ * Whether this listener can add to their queue at this station at all: on air,
+ * and not with tracks waiting in another station. Asked once before a whole
+ * playlist goes in, so a refusal is one answer rather than one per track.
+ */
+export async function assertCanQueueHere(stationId: string, userId: string, db: Database = getDatabase()): Promise<void> {
+  await assertOnAir(stationId, db);
+  const queueStation = await queueStationOf(userId, db);
+  if (queueStation !== null && queueStation !== stationId) {
+    throw new StationError(
+      'QUEUED_ELSEWHERE',
+      'You already have tracks waiting in another station. A listener queues in one station at a time.',
+      409,
+    );
+  }
+}
+
+/** A station's settings, for code outside this module that checks tracks against them. */
+export function getSettingsFor(stationId: string, db: Database = getDatabase()) {
+  return getSettings(stationId, db);
+}
+
 /** Refuses while a station is off air, which is the one thing every request path asks first. */
 async function assertOnAir(stationId: string, db: Executor): Promise<void> {
   const [state] = await db
@@ -733,7 +757,13 @@ export async function enqueueMedia(
   url: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
-  { next = false }: QueuePlacement = {},
+  {
+    next = false,
+    lookupCounted = false,
+  }: QueuePlacement & {
+    /** Set by a playlist job, which has already counted its lookups against the day. */
+    lookupCounted?: boolean;
+  } = {},
 ): Promise<{ id: string; provider: 'youtube' | 'soundcloud'; durationSeconds: number }> {
   await assertOnAir(stationId, db);
   const settings = await getSettings(stationId, db);
@@ -745,7 +775,21 @@ export async function enqueueMedia(
       409,
     );
   }
-  const metadata = await lookupMediaCached(url, settings.targetCountry, db);
+  // A lookup that misses the cache costs the provider something; it is logged
+  // for the quota monitor whether or not the track turns out playable.
+  const uncached = !lookupCounted && (await cachedLinks([url], db)).size === 0;
+  let metadata: MediaMetadata;
+  try {
+    metadata = await lookupMediaCached(url, settings.targetCountry, db);
+  } finally {
+    if (uncached) {
+      await recordLookupUsage(
+        user.id,
+        { checks: 1, youtubeUnits: lookupKey(url)?.startsWith('youtube:') ? 1 : 0 },
+        db,
+      );
+    }
+  }
   await assertAdmissible(stationId, metadata, settings, db);
 
   const storedMediaId = await storeMedia(metadata, db);
@@ -1014,60 +1058,6 @@ export async function isInQueue(
   return Boolean(seat) && (stationId === null || seat!.stationId === stationId);
 }
 
-export interface PlaylistImport {
-  added: number;
-  skipped: { title: string; reason: string }[];
-}
-
-/**
- * Adds a whole playlist to the caller's own queue. Every track still goes
- * through the normal request path, so a blocked or overlong one is reported
- * rather than quietly let in.
- */
-export async function enqueueProviderPlaylist(
-  stationId: string,
-  url: string,
-  user: AuthenticatedUser,
-  db: Database = getDatabase(),
-): Promise<PlaylistImport> {
-  // Asked once here, so an off-air station refuses the import rather than
-  // reporting every track in it as refused.
-  await assertOnAir(stationId, db);
-  const settings = await getSettings(stationId, db);
-  const env = getEnv();
-  const parsed = parsePlaylistUrl(url);
-  const trackUrls = await listPlaylistTrackUrls(
-    parsed,
-    { youtubeApiKey: env.YOUTUBE_API_KEY },
-    MAX_QUEUE_IMPORT_TRACKS,
-  );
-  if (trackUrls.length === 0) {
-    throw new StationError('PLAYLIST_EMPTY', 'That playlist has no playable tracks.');
-  }
-
-  // Warm the cache in parallel first; the requests below then only touch the database.
-  const resolved = await lookupManyCached(trackUrls, settings.targetCountry, db);
-
-  const result: PlaylistImport = { added: 0, skipped: [] };
-  for (const trackUrl of trackUrls) {
-    const found = resolved.get(trackUrl);
-    const label = found instanceof Error || !found ? trackUrl : found.title;
-    if (found instanceof Error || !found) {
-      result.skipped.push({ title: label, reason: found?.message ?? 'Could not be read.' });
-      continue;
-    }
-    try {
-      await enqueueMedia(stationId, trackUrl, user, db);
-      result.added += 1;
-    } catch (error) {
-      result.skipped.push({
-        title: label,
-        reason: error instanceof Error ? error.message : 'Could not be queued.',
-      });
-    }
-  }
-  return result;
-}
 
 export async function voteOnCurrentTrack(
   queueItemId: string,
@@ -1730,6 +1720,7 @@ export async function getStationSnapshot(
     tunedStation: me ? await tunedStationOf(me, db) : null,
     inQueue: me ? await isInQueue(me.id, stationId, db) : false,
     queueNotice,
+    addingJob: me ? queueJobFor(me.id) : null,
     editableRuleIds: myStationRole === null ? [] : await editableRules(me, rules, db),
     current: current ? hide(current, secondsLeft <= REVEAL_REQUESTER_WITHIN_SECONDS) : null,
     currentGenres: current

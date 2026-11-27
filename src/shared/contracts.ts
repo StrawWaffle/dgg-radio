@@ -95,15 +95,6 @@ export function isPlaylistUrl(value: string): boolean {
 export const MAX_PLAYLIST_TRACKS = 500;
 
 /**
- * How many tracks one request may put in the queue, whether that is a provider
- * playlist or a saved one. Queueing walks every track through the station's own
- * checks, so this is really how long one request may run and how many provider
- * lookups it may spend. Storing a playlist is cheap; playing one is not, and
- * the two limits are separate for that reason.
- */
-export const MAX_QUEUE_IMPORT_TRACKS = 50;
-
-/**
  * How many tracks one import request resolves. A file may hold more; the rest
  * are reported rather than resolved, because one request that walks thousands
  * of tracks through the provider stops being a request and becomes a job with
@@ -398,16 +389,40 @@ export interface PlaylistSaveResult {
   skipped: { title: string; reason: string }[];
 }
 
-export interface PlaylistQueueResult {
-  attempted: number;
+/** A playlist being added to someone's queue in the background, as they see it. */
+export interface QueueJobProgress {
+  id: string;
+  /** The playlist's name, or its link for a provider playlist. */
+  label: string;
+  total: number;
+  done: number;
   added: number;
-  skipped: Array<{
-    mediaId: string;
-    title: string;
-    code: string;
-    reason: string;
-  }>;
+  /** The first of the tracks that could not go in, with why. */
+  skipped: { title: string; reason: string }[];
+  /** `stopped` is the day's allowance running out; `failed` is the job itself breaking. */
+  state: 'running' | 'done' | 'stopped' | 'failed';
+  message: string | null;
 }
+
+/**
+ * What asking to add a whole playlist did. `confirm` means it would use a
+ * large part of the day's allowance and needs a yes first (`?confirm=1`).
+ */
+export type QueueJobStart =
+  | { status: 'confirm' }
+  | { status: 'started'; total: number }
+  | { status: 'nothing'; message: string };
+
+export const queueJobConfirmSchema = z.object({ confirm: z.literal('1').optional() });
+
+/** The admin page's view of provider lookups against YouTube's daily budget. */
+export interface LookupQuotaReport {
+  budget: number;
+  today: { day: string; checks: number; youtubeUnits: number };
+  topUsers: { username: string; checks: number; youtubeUnits: number }[];
+  days: { day: string; checks: number; youtubeUnits: number }[];
+}
+
 
 export interface QueueItem {
   id: string;
@@ -956,6 +971,8 @@ export interface StationSnapshot {
   inQueue: boolean;
   /** Something to tell the signed-in user once, such as a moderator taking them out of the queue. */
   queueNotice: string | null;
+  /** The signed-in user's playlist being added in the background, or the last one to finish. */
+  addingJob: QueueJobProgress | null;
   current: QueueItem | null;
   /**
    * What the track playing now is. Null while nobody knows, which includes the

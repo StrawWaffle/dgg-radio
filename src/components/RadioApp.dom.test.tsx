@@ -68,6 +68,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     tunedStation: session.tuned ? { slug: session.tuned, name: 'DGG Radio' } : null,
     inQueue: session.inQueue,
     queueNotice: null,
+    addingJob: null,
     current,
     currentGenres: null,
     queue: [],

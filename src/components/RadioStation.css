@@ -1506,3 +1506,45 @@ a.admin-label:hover {
   width: 34px;
   height: 34px;
 }
+
+/* A playlist going into the listener's queue in the background (RadioApp's QueueJobStatus). */
+.queue-job {
+  width: min(1320px, calc(100% - 48px));
+  margin: 12px auto 0;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+}
+
+p.queue-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.queue-job p {
+  margin: 0 0 6px;
+  color: var(--text);
+}
+
+.queue-job progress {
+  flex: 1 1 160px;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.queue-job ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+@media (max-width: 620px) {
+  .queue-job {
+    width: calc(100% - 24px);
+  }
+}

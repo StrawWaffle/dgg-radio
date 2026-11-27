@@ -3,6 +3,7 @@ import type { MediaMetadata, RegionRestriction } from '../media';
 import {
   bigint,
   boolean,
+  date,
   check,
   index,
   integer,
@@ -247,6 +248,27 @@ export const mediaLookups = pgTable('media_lookups', {
   regionRestriction: jsonb('region_restriction').$type<RegionRestriction>(),
   checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * Provider lookups each listener caused, per day, for the daily allowance on
+ * adding playlists and the quota monitor on the admin page. A day is YouTube's
+ * quota day, which turns over at midnight Pacific time. `checks` are track
+ * lookups that missed the cache and went to YouTube or SoundCloud;
+ * `youtubeUnits` estimates what they and any playlist listing cost in
+ * YouTube Data API quota.
+ */
+export const lookupUsage = pgTable(
+  'lookup_usage',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    day: date('day').notNull(),
+    checks: integer('checks').notNull().default(0),
+    youtubeUnits: integer('youtube_units').notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] }), index('lookup_usage_day_index').on(table.day)],
+);
 
 /**
  * Every term counted for one person in Destiny chat, kept raw rather than only

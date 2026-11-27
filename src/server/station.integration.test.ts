@@ -21,7 +21,9 @@ const { cachedLookup, playbackIssues } = vi.hoisted(() => ({
   playbackIssues: new Map<string, Error>(),
 }));
 
-vi.mock('./media-cache', () => {
+const cachedUrls = vi.hoisted(() => new Set<string>());
+vi.mock('./media-cache', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./media-cache')>();
   const inspect = async (url: string, country: string, db: unknown) => ({
     metadata: await cachedLookup(url, country, db),
     playbackIssue: playbackIssues.get(url) ?? null,
@@ -56,6 +58,9 @@ vi.mock('./media-cache', () => {
     // Only a cost saving live: the per-track lookups below answer the same
     // either way, so the stub does nothing.
     warmYouTubeLookups: vi.fn(async () => {}),
+    lookupKey: original.lookupKey,
+    // Nothing is cached unless a test says so, so every check counts.
+    cachedLinks: vi.fn(async (urls: string[]) => new Set(urls.filter((url) => cachedUrls.has(url)))),
   };
 });
 
@@ -70,7 +75,6 @@ const {
   advanceIfExpired,
   clearUserQueue,
   dismissQueueNotice,
-  enqueueProviderPlaylist,
   reorderMyQueue,
   reorderStationQueue,
   blockMediaByUrl,
@@ -104,6 +108,8 @@ const {
   revertRuleChange,
 } = await import('./rules');
 const schema = await import('./db/schema');
+const { clearQueueJobs, needsConfirmation, providerPlaylistSource, settledQueueJob, startQueueJob } = await import('./queue-jobs');
+const { recordLookupUsage } = await import('./lookup-usage');
 const { MAIN_STATION_ID, tunedStationOf } = await import('./stations');
 const { media, moderationActions, queueItems, stationSettings, stationState, users } = schema;
 
@@ -140,6 +146,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     );
     await db.delete(schema.stations).where(sql`${schema.stations.id} <> ${MAIN_STATION_ID}`);
     cachedLookup.mockReset();
+    cachedUrls.clear();
+    clearQueueJobs();
     playbackIssues.clear();
   });
 
@@ -747,35 +755,114 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     expect(snapshot.current).not.toBeNull();
   });
 
-  it('imports a playlist, reporting what it could not take', async () => {
-    await ensureStationExists(MAIN_STATION_ID, db);
-    const nathan = await createUser('picklesnathan');
-    const good = track('aaaaaaaaaaa');
-    const alsoGood = track('bbbbbbbbbbb');
-    const tooLong = track('ccccccccccc', 9_999);
+  describe('adding a whole playlist in the background', () => {
+    const notify = vi.fn();
+    /** n tracks with eleven-character ids, as YouTube's are. */
+    const tracks = (n: number, from = 0) =>
+      Array.from({ length: n }, (_, index) => track(`t${String(from + index).padStart(10, '0')}`));
+    async function add(user: AuthenticatedUser, urls: string[], confirmed = true) {
+      vi.mocked(listPlaylistTrackUrls).mockResolvedValue(urls);
+      const source = await providerPlaylistSource('https://www.youtube.com/playlist?list=PL123');
+      const started = await startQueueJob(MAIN_STATION_ID, user, source, { confirmed, notify, db });
+      return { started, job: await settledQueueJob(user.id) };
+    }
+    const myQueue = async (user: AuthenticatedUser) =>
+      (await getStationSnapshot(MAIN_STATION_ID, user, 1, db)).myQueue.map((item) => item.media.providerMediaId);
 
-    vi.mocked(listPlaylistTrackUrls).mockResolvedValue([
-      good.canonicalUrl,
-      alsoGood.canonicalUrl,
-      tooLong.canonicalUrl,
-    ]);
-    resolveTracks(good, alsoGood, tooLong);
+    it('adds every track in order, reporting what it could not take', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [good, alsoGood] = tracks(2);
+      const tooLong = track('ccccccccccc', 9_999);
+      resolveTracks(good!, alsoGood!, tooLong);
 
-    const imported = await enqueueProviderPlaylist(
-      MAIN_STATION_ID,
-      'https://www.youtube.com/playlist?list=PL123',
-      nathan,
-      db,
-    );
+      const { started, job } = await add(nathan, [good!.canonicalUrl, tooLong.canonicalUrl, alsoGood!.canonicalUrl]);
 
-    expect(imported.added).toBe(2);
-    expect(imported.skipped).toHaveLength(1);
-    expect(imported.skipped[0]?.reason).toMatch(/minutes or shorter/);
+      expect(started).toEqual({ status: 'started', total: 3 });
+      expect(job).toMatchObject({ state: 'done', total: 3, done: 3, added: 2 });
+      expect(job!.skipped[0]?.reason).toMatch(/minutes or shorter/);
+      expect(await myQueue(nathan)).toEqual([good!.providerMediaId, alsoGood!.providerMediaId]);
+      // Into their own queue; nothing plays until they join.
+      expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current).toBeNull();
+      expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).addingJob?.state).toBe('done');
+      expect(notify).toHaveBeenCalledWith(MAIN_STATION_ID);
+    });
 
-    // Into their own queue, in order; nothing plays until they join.
-    const snapshot = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
-    expect(snapshot.current).toBeNull();
-    expect(snapshot.myQueue.map((i) => i.media.providerMediaId)).toEqual(['aaaaaaaaaaa', 'bbbbbbbbbbb']);
+    it('gets past the first fifty, and picks up where it left off when added again', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const all = tracks(120);
+      resolveTracks(...all);
+
+      // The first fifty were queued before, by an earlier add that stopped.
+      for (const item of all.slice(0, 50)) await enqueueMedia(MAIN_STATION_ID, item.canonicalUrl, nathan, db);
+
+      const { started, job } = await add(nathan, all.map((item) => item.canonicalUrl));
+      expect(started).toEqual({ status: 'started', total: 70 });
+      expect(job).toMatchObject({ state: 'done', added: 70, skipped: [] });
+      expect(await myQueue(nathan)).toEqual(all.map((item) => item.providerMediaId));
+    }, 30_000);
+
+    it('leaves out repeats and what is already queued, without counting them', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [first, second, third] = tracks(3);
+      resolveTracks(first!, second!, third!);
+      await enqueueMedia(MAIN_STATION_ID, second!.canonicalUrl, nathan, db);
+
+      const { started, job } = await add(nathan, [
+        first!.canonicalUrl,
+        second!.canonicalUrl,
+        first!.canonicalUrl,
+        third!.canonicalUrl,
+      ]);
+      expect(started).toEqual({ status: 'started', total: 2 });
+      expect(job).toMatchObject({ added: 2, skipped: [] });
+
+      const again = await add(nathan, [first!.canonicalUrl, second!.canonicalUrl]);
+      expect(again.started).toEqual({ status: 'nothing', message: 'Everything in that playlist is already in your queue.' });
+    });
+
+    it('stops when the day\'s allowance of new checks runs out, and cached tracks cost nothing', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const all = tracks(30);
+      resolveTracks(...all);
+      // Ten new checks left today. The first five tracks are cached, so free.
+      await recordLookupUsage(nathan.id, { checks: 490, youtubeUnits: 0 }, db);
+      for (const item of all.slice(0, 5)) cachedUrls.add(item.canonicalUrl);
+
+      const { job } = await add(nathan, all.map((item) => item.canonicalUrl));
+      expect(job).toMatchObject({ state: 'stopped', added: 15, message: 'Added 15. You can add the rest tomorrow.' });
+      expect(await myQueue(nathan)).toEqual(all.slice(0, 15).map((item) => item.providerMediaId));
+    });
+
+    it('asks first when the add would use a large part of what is left today', async () => {
+      expect(needsConfirmation(0, 500)).toBe(false);
+      expect(needsConfirmation(249, 500)).toBe(false);
+      expect(needsConfirmation(250, 500)).toBe(true);
+      expect(needsConfirmation(5, 0)).toBe(true);
+
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const all = tracks(60);
+      resolveTracks(...all);
+      await recordLookupUsage(nathan.id, { checks: 400, youtubeUnits: 0 }, db);
+
+      const asked = await add(nathan, all.map((item) => item.canonicalUrl), false);
+      expect(asked.started).toEqual({ status: 'confirm' });
+      expect(await myQueue(nathan)).toEqual([]);
+
+      const confirmed = await add(nathan, all.map((item) => item.canonicalUrl), true);
+      expect(confirmed.started).toEqual({ status: 'started', total: 60 });
+    });
+
+    it('refuses a playlist with nothing playable in it', async () => {
+      vi.mocked(listPlaylistTrackUrls).mockResolvedValue([]);
+      await expect(providerPlaylistSource('https://www.youtube.com/playlist?list=PL123')).rejects.toMatchObject({
+        code: 'PLAYLIST_EMPTY',
+      });
+    });
   });
 
   it('refuses a track the playback host cannot reach', async () => {
@@ -794,16 +881,6 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     await expect(requestInQueue(MAIN_STATION_ID, blocked.canonicalUrl, nathan)).rejects.toMatchObject({
       code: 'YOUTUBE_REGION_BLOCKED',
     });
-  });
-
-  it('refuses a playlist with nothing playable in it', async () => {
-    await ensureStationExists(MAIN_STATION_ID, db);
-    const nathan = await createUser('picklesnathan');
-    vi.mocked(listPlaylistTrackUrls).mockResolvedValue([]);
-
-    await expect(
-      enqueueProviderPlaylist(MAIN_STATION_ID, 'https://www.youtube.com/playlist?list=PL123', nathan, db),
-    ).rejects.toMatchObject({ code: 'PLAYLIST_EMPTY' });
   });
 
   it('refuses a vote on your own request', async () => {

@@ -22,6 +22,7 @@ import {
   streamWatchSchema,
   submitRequestSchema,
   queuePlacementSchema,
+  queueJobConfirmSchema,
   stationCreatorSchema,
   createStationSchema,
   ruleEditorGrantSchema,
@@ -89,7 +90,6 @@ import {
   clearUserQueue,
   enqueueMedia,
   dismissQueueNotice,
-  enqueueProviderPlaylist,
   reorderMyQueue,
   reorderStationQueue,
   getStationSnapshot,
@@ -124,6 +124,8 @@ import {
   setStationModerator,
   tunedStationOf,
 } from './stations';
+import { providerPlaylistSource, startQueueJob } from './queue-jobs';
+import { lookupQuotaReport } from './lookup-usage';
 import {
   addLegacyPlayToPlaylist,
   addPlaylistTrack,
@@ -134,7 +136,7 @@ import {
   importQueupPlaylists,
   listPlaylists,
   PlaylistError,
-  queuePlaylist,
+  playlistQueueSource,
   queuePlaylistTrack,
   removePlaylistTrack,
   renamePlaylist,
@@ -736,19 +738,19 @@ export function createApp(dependencies: AppDependencies) {
       '/api/stations/:slug/playlists/:id/queue',
       requireUser,
       inStation,
+      limitPerUser('playlist-import', 5),
       zValidator('param', idParamSchema.extend({ slug: z.string() })),
+      zValidator('query', queueJobConfirmSchema),
       async (context) => {
-        const result = await queuePlaylist(
-          context.get('stationId'),
-          context.req.valid('param').id,
-          context.get('user'),
-        );
-        captureServerEvent(context.get('user').id, 'personal_playlist_queued', {
-          added: result.added,
-          skipped: result.skipped.length,
+        const source = await playlistQueueSource(context.req.valid('param').id, context.get('user'));
+        const started = await startQueueJob(context.get('stationId'), context.get('user'), source, {
+          confirmed: context.req.valid('query').confirm === '1',
+          notify: dependencies.onStationChanged,
         });
-        if (result.added > 0) dependencies.onStationChanged(context.get('stationId'));
-        return context.json(result);
+        if (started.status === 'started') {
+          captureServerEvent(context.get('user').id, 'personal_playlist_queued', { tracks: started.total });
+        }
+        return context.json(started);
       },
     )
     .post(
@@ -870,18 +872,17 @@ export function createApp(dependencies: AppDependencies) {
       inStation,
       limitPerUser('playlist-import', 5),
       zValidator('json', playlistSchema),
+      zValidator('query', queueJobConfirmSchema),
       async (context) => {
-        const imported = await enqueueProviderPlaylist(
-          context.get('stationId'),
-          context.req.valid('json').url,
-          context.get('user'),
-        );
-        captureServerEvent(context.get('user').id, 'playlist_imported', {
-          added: imported.added,
-          skipped: imported.skipped.length,
+        const source = await providerPlaylistSource(context.req.valid('json').url);
+        const started = await startQueueJob(context.get('stationId'), context.get('user'), source, {
+          confirmed: context.req.valid('query').confirm === '1',
+          notify: dependencies.onStationChanged,
         });
-        dependencies.onStationChanged(context.get('stationId'));
-        return context.json(imported);
+        if (started.status === 'started') {
+          captureServerEvent(context.get('user').id, 'playlist_imported', { tracks: started.total });
+        }
+        return context.json(started);
       },
     )
     .delete(
@@ -1278,6 +1279,8 @@ export function createApp(dependencies: AppDependencies) {
       },
     )
     .get('/api/moderation', requireAdmin, async (context) => context.json(await getModerationLog()))
+    // Provider lookups against YouTube's daily budget, for the admin page's quota monitor.
+    .get('/api/quota', requireAdmin, async (context) => context.json(await lookupQuotaReport()))
     .get('/api/operations', requireAdmin, async (context) =>
       context.json({
         ...dependencies.operationsSnapshot(),

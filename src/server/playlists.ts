@@ -4,19 +4,18 @@ import {
   isPlaylistUrl,
   MAX_IMPORT_TRACKS,
   MAX_PLAYLIST_TRACKS,
-  MAX_QUEUE_IMPORT_TRACKS,
   queupImportSchema,
   type LegacySaveResult,
   type QueupImportResult,
   type PlaylistDetail,
   type PlaylistLibrary,
-  type PlaylistQueueResult,
   type PlaylistSaveResult,
   type PlaylistSummary,
   type PlaylistTrack,
   type QueuePlacement,
 } from '../shared/contracts';
 import type { AuthenticatedUser } from './auth';
+import type { QueueJobSource } from './queue-jobs';
 import { getDatabase, type Database } from './db/client';
 import { legacyPlays, media, playlistItems, playlists } from './db/schema';
 import { queupTrackUrl } from './legacy';
@@ -542,47 +541,18 @@ export async function queuePlaylistTrack(
  * queue, so anything past that limit is reported rather than attempted: the
  * caller sees exactly what is still waiting and can ask again.
  */
-export async function queuePlaylist(
-  stationId: string,
+/** A saved playlist as something to add to the queue, in its order. */
+export async function playlistQueueSource(
   playlistId: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
-): Promise<PlaylistQueueResult> {
+): Promise<QueueJobSource> {
   const playlist = await getPlaylist(playlistId, user.id, db);
-  const result: PlaylistQueueResult = {
-    attempted: playlist.tracks.length,
-    added: 0,
-    skipped: [],
+  return {
+    label: playlist.name,
+    urls: playlist.tracks.map((track) => track.media.canonicalUrl),
+    listingUnits: 0,
   };
-
-  for (const track of playlist.tracks.slice(MAX_QUEUE_IMPORT_TRACKS)) {
-    result.skipped.push({
-      mediaId: track.media.id,
-      title: track.media.title,
-      code: 'QUEUE_IMPORT_LIMIT',
-      reason: `Only ${MAX_QUEUE_IMPORT_TRACKS} tracks go in at a time. Add the playlist again for the rest.`,
-    });
-  }
-
-  for (const track of playlist.tracks.slice(0, MAX_QUEUE_IMPORT_TRACKS)) {
-    try {
-      await enqueueMedia(stationId, track.media.canonicalUrl, user, db);
-      result.added += 1;
-    } catch (error) {
-      if (error instanceof StationError || error instanceof MediaLookupError) {
-        result.skipped.push({
-          mediaId: track.media.id,
-          title: track.media.title,
-          code: error.code,
-          reason: error.message,
-        });
-        continue;
-      }
-      throw error;
-    }
-  }
-
-  return result;
 }
 
 
