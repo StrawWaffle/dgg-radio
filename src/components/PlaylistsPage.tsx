@@ -28,6 +28,7 @@ import type {
   SearchResult,
   YouTubeSearchStatus,
 } from '../shared/contracts';
+import { PLAYLIST_PAGE } from '../shared/contracts';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
@@ -82,14 +83,17 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     [apiUrl],
   );
 
+  // A long playlist is read a page at a time; a refresh asks for as many as are shown.
+  const [shown, setShown] = useState(PLAYLIST_PAGE);
+  useEffect(() => setShown(PLAYLIST_PAGE), [selectedId]);
   const refreshDetail = useCallback(async () => {
     if (!selectedId) {
       setDetail(null);
       return;
     }
-    const next = await call<PlaylistDetail>(`/api/playlists/${selectedId}`);
+    const next = await call<PlaylistDetail>(`/api/playlists/${selectedId}?limit=${shown}`);
     setDetail(next);
-  }, [call, selectedId]);
+  }, [call, selectedId, shown]);
 
   useEffect(() => {
     if (library.playlists.length === 0) {
@@ -269,23 +273,10 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     });
   }
 
-  function moveTrack(mediaId: string, destination: 'top' | 'up' | 'down' | 'bottom') {
+  function moveTrack(mediaId: string, to: 'top' | 'up' | 'down' | 'bottom') {
     if (!detail) return;
-    const orderedMediaIds = detail.tracks.map(({ media }) => media.id);
-    const from = orderedMediaIds.indexOf(mediaId);
-    if (from < 0) return;
-    const to = destination === 'top'
-      ? 0
-      : destination === 'bottom'
-        ? orderedMediaIds.length - 1
-        : destination === 'up'
-          ? from - 1
-          : from + 1;
-    if (to < 0 || to >= orderedMediaIds.length || to === from) return;
-    const [moved] = orderedMediaIds.splice(from, 1);
-    orderedMediaIds.splice(to, 0, moved!);
     void act(async () => {
-      await call(`/api/playlists/${detail.id}/tracks/order`, 'PATCH', { orderedMediaIds });
+      await call(`/api/playlists/${detail.id}/tracks/${mediaId}/move`, 'PATCH', { to });
       await refreshDetail();
     });
   }
@@ -426,7 +417,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           <span>{detail.trackCount} track{detail.trackCount === 1 ? '' : 's'}</span>
                         </div>
                         <div className="playlist-detail-actions">
-                          <button type="button" disabled={busy || detail.tracks.length === 0} onClick={queueAll}>
+                          <button type="button" disabled={busy || detail.trackCount === 0} onClick={queueAll}>
                             <Play size={15} /> Add playlist to queue
                           </button>
                           {/* Liked is built in: the heart fills it, and it stays. */}
@@ -551,8 +542,8 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                               <div className="playlist-track-move">
                                 <button type="button" disabled={busy || index === 0} onClick={() => moveTrack(track.media.id, 'top')} title="Move to top"><ArrowUpToLine size={14} /></button>
                                 <button type="button" disabled={busy || index === 0} onClick={() => moveTrack(track.media.id, 'up')} title="Move up"><ChevronUp size={14} /></button>
-                                <button type="button" disabled={busy || index === detail.tracks.length - 1} onClick={() => moveTrack(track.media.id, 'down')} title="Move down"><ChevronDown size={14} /></button>
-                                <button type="button" disabled={busy || index === detail.tracks.length - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
+                                <button type="button" disabled={busy || index === detail.trackCount - 1} onClick={() => moveTrack(track.media.id, 'down')} title="Move down"><ChevronDown size={14} /></button>
+                                <button type="button" disabled={busy || index === detail.trackCount - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
                               </div>
                               <div className="playlist-track-actions">
                                 <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue" aria-label={`Add ${track.media.title} to your queue`}><Play size={15} /></button>
@@ -568,6 +559,17 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                             </li>
                           ))}
                         </ol>
+                      )}
+                      {detail.tracks.length < detail.trackCount && (
+                        <button
+                          type="button"
+                          className="playlist-more"
+                          disabled={busy}
+                          onClick={() => setShown((count) => count + PLAYLIST_PAGE)}
+                        >
+                          Show {Math.min(PLAYLIST_PAGE, detail.trackCount - detail.tracks.length)} more of{' '}
+                          {detail.trackCount.toLocaleString()}
+                        </button>
                       )}
                     </>
                   ) : (

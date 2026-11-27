@@ -88,11 +88,20 @@ export function isPlaylistUrl(value: string): boolean {
 }
 
 /**
- * How many tracks one personal playlist holds. It was 50 while nothing had
- * been tested against real use; importing a library from QueUp is that test,
- * and a playlist someone has kept for years is routinely longer than 50.
+ * How many tracks one personal playlist holds, and how many of a provider
+ * playlist one add queues. A library kept for years is long; the playlist page
+ * reads it a page at a time (PLAYLIST_PAGE), so a full one stays quick.
  */
-export const MAX_PLAYLIST_TRACKS = 500;
+export const MAX_PLAYLIST_TRACKS = 5_000;
+
+/** How many of a playlist's tracks the playlist page asks for at a time. */
+export const PLAYLIST_PAGE = 200;
+
+/** A window onto a playlist's tracks. A refresh asks for as many as are shown. */
+export const playlistPageSchema = z.object({
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(MAX_PLAYLIST_TRACKS).default(PLAYLIST_PAGE),
+});
 
 /**
  * How many tracks one import request resolves. A file may hold more; the rest
@@ -145,12 +154,9 @@ export interface QueupImportResult {
   }>;
 }
 
-export const playlistOrderSchema = z.object({
-  orderedMediaIds: z
-    .array(z.uuid())
-    .min(1)
-    .max(MAX_PLAYLIST_TRACKS)
-    .refine((ids) => new Set(ids).size === ids.length, 'Media IDs must be unique.'),
+/** One track moved within a playlist, so a long one needn't be sent whole for a move. */
+export const playlistMoveSchema = z.object({
+  to: z.enum(['top', 'up', 'down', 'bottom']),
 });
 
 export const playlistListQuerySchema = z.object({
@@ -361,7 +367,9 @@ export interface PlaylistTrack {
   addedAt: string;
 }
 
+/** A playlist with one window of its tracks; `trackCount` is all of them. */
 export interface PlaylistDetail extends PlaylistSummary {
+  offset: number;
   tracks: PlaylistTrack[];
 }
 

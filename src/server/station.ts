@@ -9,7 +9,7 @@ import {
   sql,
 } from 'drizzle-orm';
 import {
-  MAX_PLAYLIST_TRACKS,
+  MAX_IMPORT_TRACKS,
   type MediaProvider,
   type QueueItem,
   type QueueMovePlan,
@@ -606,10 +606,11 @@ export async function resolvePlaylistForLibrary(
 ): Promise<LibraryTrack[]> {
   const settings = await getSettings(MAIN_STATION_ID, db);
   const env = getEnv();
+  // Resolved within the one request, so no more than an import file's worth.
   const trackUrls = await listPlaylistTrackUrls(
     parsePlaylistUrl(url),
     { youtubeApiKey: env.YOUTUBE_API_KEY },
-    MAX_PLAYLIST_TRACKS,
+    MAX_IMPORT_TRACKS,
   );
   if (trackUrls.length === 0) {
     throw new StationError('PLAYLIST_EMPTY', 'That playlist has no playable tracks.');

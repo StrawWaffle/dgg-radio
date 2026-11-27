@@ -152,8 +152,13 @@ export async function getPlaylist(
   playlistId: string,
   ownerId: string,
   db: Database = getDatabase(),
+  { offset = 0, limit = MAX_PLAYLIST_TRACKS }: { offset?: number; limit?: number } = {},
 ): Promise<PlaylistDetail> {
   const playlist = await ownedPlaylist(playlistId, ownerId, db);
+  const [{ trackCount }] = await db
+    .select({ trackCount: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(playlistItems)
+    .where(eq(playlistItems.playlistId, playlistId));
   const rows = await db
     .select({
       position: playlistItems.position,
@@ -171,7 +176,9 @@ export async function getPlaylist(
     .from(playlistItems)
     .innerJoin(media, eq(playlistItems.mediaId, media.id))
     .where(eq(playlistItems.playlistId, playlistId))
-    .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt));
+    .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt))
+    .offset(offset)
+    .limit(limit);
 
   const tracks: PlaylistTrack[] = rows.map((row) => ({
     position: row.position,
@@ -192,8 +199,9 @@ export async function getPlaylist(
     id: playlist.id,
     name: playlist.name,
     builtIn: playlist.kind === 'liked',
-    trackCount: tracks.length,
+    trackCount,
     updatedAt: playlist.updatedAt.toISOString(),
+    offset,
     tracks,
   };
 }
@@ -315,9 +323,15 @@ export async function addPlaylistTrack(
   });
 }
 
-export async function reorderPlaylist(
+/**
+ * Moves one track to the top or bottom of a playlist, or one place up or
+ * down. The new order is written in one statement, so even a full playlist
+ * moves in a single round trip.
+ */
+export async function movePlaylistTrack(
   playlistId: string,
-  orderedMediaIds: string[],
+  mediaId: string,
+  to: 'top' | 'up' | 'down' | 'bottom',
   ownerId: string,
   db: Database = getDatabase(),
 ): Promise<void> {
@@ -331,29 +345,25 @@ export async function reorderPlaylist(
       throw new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404);
     }
 
-    const current = await transaction
-      .select({ mediaId: playlistItems.mediaId })
-      .from(playlistItems)
-      .where(eq(playlistItems.playlistId, playlistId))
-      .orderBy(asc(playlistItems.position));
-    const currentIds = new Set(current.map(({ mediaId }) => mediaId));
-    if (
-      current.length !== orderedMediaIds.length ||
-      orderedMediaIds.some((mediaId) => !currentIds.has(mediaId))
-    ) {
-      throw new PlaylistError(
-        'PLAYLIST_CHANGED',
-        'The playlist changed. Reload it and try the move again.',
-        409,
-      );
-    }
-
-    for (const [position, mediaId] of orderedMediaIds.entries()) {
+    const ordered = (
       await transaction
-        .update(playlistItems)
-        .set({ position })
-        .where(and(eq(playlistItems.playlistId, playlistId), eq(playlistItems.mediaId, mediaId)));
+        .select({ mediaId: playlistItems.mediaId })
+        .from(playlistItems)
+        .where(eq(playlistItems.playlistId, playlistId))
+        .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt))
+    ).map((row) => row.mediaId);
+    const from = ordered.indexOf(mediaId);
+    if (from < 0) {
+      throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', 'That track is not in this playlist.', 404);
     }
+    const target = to === 'top' ? 0 : to === 'bottom' ? ordered.length - 1 : to === 'up' ? from - 1 : from + 1;
+    if (target < 0 || target >= ordered.length || target === from) return;
+    ordered.splice(target, 0, ...ordered.splice(from, 1));
+
+    await transaction.execute(sql`
+      update ${playlistItems} set position = moved.ordinality - 1
+      from unnest(${`{${ordered.join(',')}}`}::uuid[]) with ordinality as moved(media_id, ordinality)
+      where ${playlistItems.playlistId} = ${playlistId} and ${playlistItems.mediaId} = moved.media_id`);
     await transaction
       .update(playlists)
       .set({ updatedAt: new Date() })

@@ -84,7 +84,7 @@ const {
   queuePlaylistTrack,
   removePlaylistTrack,
   renamePlaylist,
-  reorderPlaylist,
+  movePlaylistTrack,
 } = await import('./playlists');
 const { enqueueMedia, getStationSnapshot } = await import('./station');
 const { clearQueueJobs, settledQueueJob, startQueueJob } = await import('./queue-jobs');
@@ -282,7 +282,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     await addPlaylistTrack(playlistId, second.id, owner.id, db);
 
     await renamePlaylist(playlistId, 'Late night', owner.id, db);
-    await reorderPlaylist(playlistId, [second.id, first.id], owner.id, db);
+    await movePlaylistTrack(playlistId, second.id, 'top', owner.id, db);
 
     const reordered = await getPlaylist(playlistId, owner.id, db);
     expect(reordered.name).toBe('Late night');
@@ -292,6 +292,28 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     await expect(getPlaylist(playlistId, owner.id, db)).rejects.toMatchObject({
       code: 'PLAYLIST_NOT_FOUND',
     });
+  });
+
+  it('reads a playlist a window at a time and moves one track without the rest being sent', async () => {
+    const owner = await createUser('owner');
+    const ids: string[] = [];
+    const playlistId = await createPlaylist('Long', owner.id, db);
+    for (const letter of 'abcde') {
+      const saved = await createMedia(letter.repeat(11));
+      ids.push(saved.id);
+      await addPlaylistTrack(playlistId, saved.id, owner.id, db);
+    }
+
+    const window = await getPlaylist(playlistId, owner.id, db, { offset: 1, limit: 2 });
+    expect(window).toMatchObject({ trackCount: 5, offset: 1 });
+    expect(window.tracks.map(({ media }) => media.id)).toEqual(ids.slice(1, 3));
+
+    await movePlaylistTrack(playlistId, ids[4]!, 'top', owner.id, db);
+    await movePlaylistTrack(playlistId, ids[1]!, 'down', owner.id, db);
+    await movePlaylistTrack(playlistId, ids[0]!, 'up', owner.id, db);
+    const order = (await getPlaylist(playlistId, owner.id, db)).tracks.map(({ media }) => media.id);
+    expect(order).toEqual([ids[0], ids[4], ids[2], ids[1], ids[3]]);
+    expect((await getPlaylist(playlistId, owner.id, db)).tracks.map(({ position }) => position)).toEqual([0, 1, 2, 3, 4]);
   });
 
   it('keeps another user out and removes membership idempotently', async () => {

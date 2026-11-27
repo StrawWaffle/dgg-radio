@@ -11,7 +11,8 @@ import {
   playlistSchema,
   personalPlaylistSchema,
   playlistListQuerySchema,
-  playlistOrderSchema,
+  playlistMoveSchema,
+  playlistPageSchema,
   queupImportSchema,
   reorderSchema,
   searchSchema,
@@ -141,7 +142,7 @@ import {
   queuePlaylistTrack,
   removePlaylistTrack,
   renamePlaylist,
-  reorderPlaylist,
+  movePlaylistTrack,
 } from './playlists';
 import { getModerationLog } from './moderation';
 import { QueupError, refreshArchive } from './queup';
@@ -581,9 +582,10 @@ export function createApp(dependencies: AppDependencies) {
       '/api/playlists/:id',
       requireUser,
       zValidator('param', idParamSchema),
+      zValidator('query', playlistPageSchema),
       async (context) =>
         context.json(
-          await getPlaylist(context.req.valid('param').id, context.get('user').id),
+          await getPlaylist(context.req.valid('param').id, context.get('user').id, undefined, context.req.valid('query')),
         ),
     )
     // A whole library moved over from QueUp, exported by
@@ -698,16 +700,13 @@ export function createApp(dependencies: AppDependencies) {
       },
     )
     .patch(
-      '/api/playlists/:id/tracks/order',
+      '/api/playlists/:id/tracks/:mediaId/move',
       requireUser,
-      zValidator('param', idParamSchema),
-      zValidator('json', playlistOrderSchema),
+      zValidator('param', playlistTrackParamSchema),
+      zValidator('json', playlistMoveSchema),
       async (context) => {
-        await reorderPlaylist(
-          context.req.valid('param').id,
-          context.req.valid('json').orderedMediaIds,
-          context.get('user').id,
-        );
+        const { id, mediaId } = context.req.valid('param');
+        await movePlaylistTrack(id, mediaId, context.req.valid('json').to, context.get('user').id);
         return context.json({ ok: true });
       },
     )

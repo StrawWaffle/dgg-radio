@@ -38,6 +38,7 @@ const recent = mediaRow('22222222-2222-4222-8222-222222222222', 'Played An Hour 
 
 const detail: PlaylistDetail = {
   ...driving,
+  offset: 0,
   tracks: [
     { media: kept, position: 0, addedAt: '2026-08-29T12:00:00.000Z' },
     { media: recent, position: 1, addedAt: '2026-08-29T12:01:00.000Z' },
@@ -47,6 +48,9 @@ const detail: PlaylistDetail = {
 /** The queue route asks first when the add would use a lot of the day's allowance. */
 let queueAnswers: unknown[] = [];
 let queueUrls: string[] = [];
+/** The playlist the page is shown, and every address it asked for it at. */
+let detailAnswer: PlaylistDetail = detail;
+let detailUrls: string[] = [];
 
 const library: PlaylistLibrary = {
   playlists: [driving],
@@ -95,7 +99,10 @@ function route(url: string, method: string, body?: BodyInit | null) {
     queueUrls.push(url);
     return { status: 200, body: queueAnswers.shift() ?? { status: 'started', total: 2 } };
   }
-  if (url.endsWith(`/api/playlists/${driving.id}`)) return { status: 200, body: detail };
+  if (url.includes(`/api/playlists/${driving.id}?`)) {
+    detailUrls.push(url);
+    return { status: 200, body: detailAnswer };
+  }
   return { status: 200, body: { ok: true } };
 }
 
@@ -103,6 +110,8 @@ beforeEach(() => {
   queueCalls = 0;
   queueAnswers = [];
   queueUrls = [];
+  detailAnswer = detail;
+  detailUrls = [];
   importedFile = null;
   savedUrl = null;
   saveResponse = importResult;
@@ -125,6 +134,17 @@ afterEach(() => {
 });
 
 describe('PlaylistsPage', () => {
+  it('reads a long playlist a page at a time', async () => {
+    detailAnswer = { ...detail, trackCount: 450 };
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+
+    const more = await screen.findByRole('button', { name: 'Show 200 more of 450' });
+    expect(detailUrls.at(-1)).toMatch(/\?limit=200$/);
+    fireEvent.click(more);
+    await waitFor(() => expect(detailUrls.at(-1)).toMatch(/\?limit=400$/));
+  });
+
+
   it('asks before an add that would use a large part of the day, and goes ahead on yes', async () => {
     queueAnswers = [{ status: 'confirm' }, { status: 'started', total: 2 }];
     const confirm = vi.fn((_message: string) => true);

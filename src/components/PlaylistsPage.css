@@ -495,3 +495,11 @@
   grid-column: 1 / -1;
   padding-bottom: 0.6rem;
 }
+
+/* Under a long playlist: the next page of it. */
+.playlist-more {
+  display: block;
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.55rem;
+}
