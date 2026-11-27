@@ -9,7 +9,7 @@ The emotes in `public/emotes/` were downloaded from the Destiny.gg CDN on 2026-0
 
 `AlienPls` is stored as `public/emotes/AlienPls.webp` because the CDN response contains WebP data even though its source URL ends in `.gif`.
 
-`public/favicon.png` is a copy of `public/emotes/TeddYEE.png` used as the frontend favicon.
+The favicon is `public/emotes/YAM.png`, and `pepeJAM.png` for a signed-in listener on team PEPE (`src/client/favicon.ts`).
 
 `public/emotes/MMMM.png` was added later, from the same manifest, as the stand-in avatar for anyone whose chat has not been counted yet. It is two 28-pixel frames in one 56-pixel file; the snapshot shows the left one by default and reserves the right for a single chat username upstream, which this site does not use.
 

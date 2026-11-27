@@ -7,6 +7,7 @@ import {
   initClientAnalytics,
   resetClientUser,
 } from '../client/analytics';
+import { showTeamFavicon } from '../client/favicon';
 import { sitePath } from '../client/paths';
 import { lastStationSlug, rememberStation, stationPath } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
@@ -75,6 +76,11 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   useEffect(() => {
     if (loadedSlug) rememberStation(loadedSlug);
   }, [loadedSlug]);
+
+  const team = station?.me?.team;
+  useEffect(() => {
+    if (station) showTeamFavicon(team);
+  }, [station === null, team]);
 
   useEffect(() => {
     if (!station) return;

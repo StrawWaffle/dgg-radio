@@ -21,7 +21,8 @@ const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
     <meta name="description" content={description} />
     <meta name="viewport" content="width=device-width" />
     <meta name="theme-color" content="#111113" />
-    <link rel="icon" type="image/png" href={`${base}/favicon.png`} />
+    <!-- YAM, swapped for pepeJAM once a PEPE listener is known (src/client/favicon.ts). -->
+    <link rel="icon" type="image/png" href={`${base}/emotes/YAM.png`} />
     <script is:inline define:vars={{ base }}>
       // The 404 page sends a path behind a shell (a profile, a track, a station) to
       // that shell with the real path in `?route=` (src/client/paths.ts). Put it
