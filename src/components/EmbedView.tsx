@@ -95,13 +95,67 @@ function QueueEmbed({ queue }: { queue: QueueItem[] }) {
   );
 }
 
-function PlayingEmbed({ current, serverTime }: { current: QueueItem | null; serverTime: string | null }) {
+/**
+ * A vote count in its colour, the arrow kept so colour is not the only cue. A
+ * count that goes up flashes briefly; the new key restarts the animation.
+ */
+function VoteCount({ kind, value }: { kind: 'up' | 'down'; value: number }) {
+  const previous = useRef(value);
+  const [pulses, setPulses] = useState(0);
+  useEffect(() => {
+    if (value > previous.current) setPulses((count) => count + 1);
+    previous.current = value;
+  }, [value]);
+
+  return (
+    <span key={pulses} className={`embed-vote embed-vote-${kind}${pulses ? ' embed-vote-pulse' : ''}`}>
+      {kind === 'up' ? '▲' : '▼'} {value}
+    </span>
+  );
+}
+
+export interface PlayingOptions {
+  /** How big the lines under the title are, as a multiple of their default size. */
+  metaScale: number;
+  progress: boolean;
+}
+
+const META_SCALES: Record<string, number> = { small: 0.8, normal: 1, large: 1.25 };
+
+/**
+ * The now-playing card's options, from its URL like every other embed's:
+ * `meta` is small, normal, large or a number from 0.5 to 2, and `progress=0`
+ * hides the progress bar.
+ */
+export function playingOptions(search: string): PlayingOptions {
+  const params = new URLSearchParams(search);
+  const meta = params.get('meta') ?? 'normal';
+  const number = Number(meta);
+  const metaScale =
+    META_SCALES[meta] ?? (meta.trim() !== '' && Number.isFinite(number) ? Math.min(2, Math.max(0.5, number)) : 1);
+  return { metaScale, progress: params.get('progress') !== '0' };
+}
+
+function PlayingEmbed({
+  current,
+  serverTime,
+  options,
+}: {
+  current: QueueItem | null;
+  serverTime: string | null;
+  options: PlayingOptions;
+}) {
   const elapsedSeconds = useElapsedSeconds(current, serverTime);
 
   if (!current) return <main className="embed-root" aria-label="Nothing playing" />;
 
+  const duration = current.media.durationSeconds;
   return (
-    <main className="embed-root embed-playing-root" aria-live="polite">
+    <main
+      className="embed-root embed-playing-root"
+      aria-live="polite"
+      style={{ '--embed-meta-scale': options.metaScale } as CSSProperties}
+    >
       {current.media.thumbnailUrl && (
         <img className="embed-playing-art" src={current.media.thumbnailUrl} alt="" />
       )}
@@ -110,9 +164,24 @@ function PlayingEmbed({ current, serverTime }: { current: QueueItem | null; serv
         <span className="embed-playing-artist">{current.media.artist}</span>
         <span className="embed-playing-meta">
           {current.requestedBy ? `Requested by ${current.requestedBy.username}` : 'Requester hidden'}
-          {' · '}▲ {current.upvotes} · ▼ {current.downvotes}
+          {' · '}
+          <VoteCount kind="up" value={current.upvotes} />
+          {' · '}
+          <VoteCount kind="down" value={current.downvotes} />
         </span>
-        <time>{formatTime(elapsedSeconds)} / {formatTime(current.media.durationSeconds)}</time>
+        <time>{formatTime(elapsedSeconds)} / {formatTime(duration)}</time>
+        {options.progress && (
+          // The same elapsed seconds the clock beside it shows, eased over the
+          // half second between ticks. Keyed by the track, so a new one starts
+          // from empty rather than sliding back.
+          <div className="embed-progress" aria-hidden="true">
+            <div
+              key={current.id}
+              className="embed-progress-fill"
+              style={{ transform: `scaleX(${duration > 0 ? Math.min(1, elapsedSeconds / duration) : 0})` }}
+            />
+          </div>
+        )}
       </div>
     </main>
   );
@@ -135,6 +204,7 @@ export default function EmbedView({ apiUrl, mode }: EmbedViewProps) {
     typeof window === 'undefined' ? MAIN_STATION_SLUG : stationSlugFromSearch(window.location.search),
   );
   const { station } = useStationSnapshot(apiUrl, embedConnectionKind(mode), stationSlug);
+  const [options] = useState(() => playingOptions(typeof window === 'undefined' ? '' : window.location.search));
   const current = station?.current ?? null;
 
   if (mode === 'player') {
@@ -152,5 +222,5 @@ export default function EmbedView({ apiUrl, mode }: EmbedViewProps) {
 
   if (mode === 'queue') return <QueueEmbed queue={station?.queue ?? []} />;
 
-  return <PlayingEmbed current={current} serverTime={station?.serverTime ?? null} />;
+  return <PlayingEmbed current={current} serverTime={station?.serverTime ?? null} options={options} />;
 }

@@ -109,10 +109,11 @@
   white-space: nowrap;
 }
 
+/* `?meta=` scales the lines under the title (playingOptions in EmbedView.tsx). */
 .embed-playing-artist {
   margin-top: clamp(3px, 0.5vw, 7px);
   color: #d8d8da;
-  font-size: clamp(18px, 2.2vw, 30px);
+  font-size: calc(clamp(22px, 2.8vw, 38px) * var(--embed-meta-scale, 1));
   line-height: 1.15;
 }
 
@@ -120,8 +121,63 @@
 .embed-playing-copy time {
   margin-top: clamp(3px, 0.4vw, 6px);
   color: #c0c1c5;
-  font-size: clamp(15px, 1.7vw, 23px);
+  font-size: calc(clamp(18px, 2.2vw, 30px) * var(--embed-meta-scale, 1));
   line-height: 1.15;
+}
+
+.embed-vote {
+  display: inline-block;
+  font-weight: 700;
+}
+
+.embed-vote-up {
+  color: var(--success);
+}
+
+.embed-vote-down {
+  color: var(--danger);
+}
+
+.embed-vote-pulse {
+  animation: embed-vote-pulse 0.9s ease-out;
+}
+
+@keyframes embed-vote-pulse {
+  0% {
+    transform: scale(1.35);
+    text-shadow: 0 0 14px currentColor, 0 2px 5px #000;
+  }
+
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Elapsed against duration, along the bottom of the text. */
+.embed-progress {
+  height: clamp(4px, 0.5vw, 7px);
+  margin-top: clamp(6px, 0.8vw, 10px);
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.embed-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+  transition: transform 0.5s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed-vote-pulse {
+    animation: none;
+  }
+
+  .embed-progress-fill {
+    transition: none;
+  }
 }
 
 .embed-playing-copy time {

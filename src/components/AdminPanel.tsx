@@ -1746,7 +1746,30 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
             },
           ]}
         />
-        <EmbedSource origin={origin} station={station} path="/embed/playing" name="Now-playing overlay" size="1200 × 240" />
+        <EmbedSource
+          origin={origin}
+          station={station}
+          path="/embed/playing"
+          name="Now-playing overlay"
+          size="1200 × 240"
+          options={[
+            {
+              kind: 'choice',
+              name: 'meta',
+              label: 'Text under the title',
+              values: ['small', 'normal', 'large'],
+              fallback: 'normal',
+              labels: { small: 'Small', normal: 'Normal', large: 'Large' },
+            },
+            {
+              kind: 'toggle',
+              name: 'progress',
+              on: '0',
+              label: 'Hide the progress bar',
+              hint: 'The bar under the text that fills as the track plays.',
+            },
+          ]}
+        />
         <EmbedSource
           origin={origin}
           station={station}

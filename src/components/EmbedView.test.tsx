@@ -118,7 +118,10 @@ describe('OBS embeds', () => {
 
     expect(html).toContain('YouTube IFrame API Demo');
     expect(html).toContain('YouTube Developers');
-    expect(html).toContain('Requested by Requester · ▲ 4 · ▼ 2');
+    expect(html).toContain('Requested by Requester · ');
+    expect(html).toContain('<span class="embed-vote embed-vote-up">▲ 4</span>');
+    expect(html).toContain('<span class="embed-vote embed-vote-down">▼ 2</span>');
+    expect(html).toContain('embed-progress-fill');
     expect(html).toContain('0:00 / 2:00');
     expect(html).toContain('hqdefault.jpg');
     expect(html).not.toContain('embed-media-provider');
