@@ -143,35 +143,49 @@ code {
 
 .site-nav > div {
   width: min(1320px, calc(100% - 48px));
-  height: 38px;
   margin: 0 auto;
   display: flex;
   align-items: stretch;
-  gap: 18px;
+  gap: 4px;
+  /* On a phone the tabs scroll sideways rather than wrapping onto two rows. */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .site-nav a {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  border-bottom: 2px solid transparent;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 14px;
+  border-bottom: 3px solid transparent;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 15px;
   text-decoration: none;
 }
 
 .site-nav a:hover {
+  background: var(--surface);
   color: var(--text);
 }
 
 .site-nav a[aria-current='page'] {
   border-bottom-color: var(--accent);
+  background: var(--surface);
   color: var(--text);
 }
 
 @media (max-width: 620px) {
   .site-nav > div {
-    width: calc(100% - 28px);
+    width: 100%;
+    padding: 0 8px;
+    gap: 0;
+  }
+
+  .site-nav a {
+    padding: 0 11px;
   }
 }
 
