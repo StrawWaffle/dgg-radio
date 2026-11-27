@@ -73,6 +73,7 @@ const {
   deletePlaylist,
   getPlaylist,
   importQueupPlaylists,
+  likedPlaylistId,
   listPlaylists,
   queuePlaylist,
   queuePlaylistTrack,
@@ -170,12 +171,36 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
 
     const library = await listPlaylists(owner.id, [saved.id], db);
     expect(library.playlists).toMatchObject([
-      { id: playlistId, name: 'Driving', trackCount: 1 },
+      { name: 'Liked', builtIn: true, trackCount: 0 },
+      { id: playlistId, name: 'Driving', builtIn: false, trackCount: 1 },
     ]);
     expect(library.memberships).toEqual({ [saved.id]: [playlistId] });
 
     const playlist = await getPlaylist(playlistId, owner.id, db);
     expect(playlist.tracks.map(({ media }) => media.id)).toEqual([saved.id]);
+  });
+
+  it('gives everyone one built-in Liked playlist that the heart fills and nothing can rename or delete', async () => {
+    const owner = await createUser('owner');
+    const saved = await createMedia('aaaaaaaaaaa');
+
+    const likedId = await likedPlaylistId(owner.id, db);
+    expect(await likedPlaylistId(owner.id, db)).toBe(likedId);
+
+    await addPlaylistTrack(likedId, saved.id, owner.id, db);
+    expect((await listPlaylists(owner.id, [saved.id], db)).memberships).toEqual({ [saved.id]: [likedId] });
+    await removePlaylistTrack(likedId, saved.id, owner.id, db);
+    expect((await listPlaylists(owner.id, [saved.id], db)).memberships).toEqual({});
+
+    await expect(renamePlaylist(likedId, 'Mine', owner.id, db)).rejects.toMatchObject({ code: 'PLAYLIST_BUILT_IN' });
+    await expect(deletePlaylist(likedId, owner.id, db)).rejects.toMatchObject({ code: 'PLAYLIST_BUILT_IN' });
+
+    // A playlist of their own called Liked is still theirs to make.
+    await createPlaylist('Liked', owner.id, db);
+    expect((await listPlaylists(owner.id, [], db)).playlists.map(({ name, builtIn }) => [name, builtIn])).toEqual([
+      ['Liked', true],
+      ['Liked', false],
+    ]);
   });
 
   it('saves a play out of the QueUp archive, asking the provider once for it', async () => {

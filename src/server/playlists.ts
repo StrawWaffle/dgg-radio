@@ -54,6 +54,7 @@ function summaryRow() {
   return {
     id: playlists.id,
     name: playlists.name,
+    kind: playlists.kind,
     trackCount: sql<number>`count(${playlistItems.mediaId})::int`.mapWith(Number),
     updatedAt: playlists.updatedAt,
   };
@@ -62,12 +63,14 @@ function summaryRow() {
 function toSummary(row: {
   id: string;
   name: string;
+  kind: 'user' | 'liked';
   trackCount: number;
   updatedAt: Date;
 }): PlaylistSummary {
   return {
     id: row.id,
     name: row.name,
+    builtIn: row.kind === 'liked',
     trackCount: row.trackCount,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -75,7 +78,7 @@ function toSummary(row: {
 
 async function ownedPlaylist(playlistId: string, ownerId: string, db: Database) {
   const [playlist] = await db
-    .select({ id: playlists.id, name: playlists.name, updatedAt: playlists.updatedAt })
+    .select({ id: playlists.id, name: playlists.name, kind: playlists.kind, updatedAt: playlists.updatedAt })
     .from(playlists)
     .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))
     .limit(1);
@@ -85,18 +88,46 @@ async function ownedPlaylist(playlistId: string, ownerId: string, db: Database) 
   return playlist;
 }
 
+export const LIKED_PLAYLIST_NAME = 'Liked';
+
+/**
+ * The listener's built-in Liked playlist, made the first time they need it.
+ * It is a playlist like any other for adding, ordering and queueing, and the
+ * heart beside a track is a shortcut into it; it cannot be renamed or deleted.
+ */
+export async function likedPlaylistId(ownerId: string, db: Database = getDatabase()): Promise<string> {
+  await db
+    .insert(playlists)
+    .values({ ownerUserId: ownerId, name: LIKED_PLAYLIST_NAME, kind: 'liked' })
+    .onConflictDoNothing();
+  const [liked] = await db
+    .select({ id: playlists.id })
+    .from(playlists)
+    .where(and(eq(playlists.ownerUserId, ownerId), eq(playlists.kind, 'liked')));
+  if (!liked) throw new PlaylistError('PLAYLIST_CREATE_FAILED', 'Your Liked playlist could not be made.', 500);
+  return liked.id;
+}
+
+function refuseBuiltIn(kind: 'user' | 'liked', action: string): void {
+  if (kind === 'liked') {
+    throw new PlaylistError('PLAYLIST_BUILT_IN', `Your Liked playlist can't be ${action}.`, 409);
+  }
+}
+
 export async function listPlaylists(
   ownerId: string,
   membershipMediaIds: string[] = [],
   db: Database = getDatabase(),
 ): Promise<PlaylistLibrary> {
+  await likedPlaylistId(ownerId, db);
   const rows = await db
     .select(summaryRow())
     .from(playlists)
     .leftJoin(playlistItems, eq(playlists.id, playlistItems.playlistId))
     .where(eq(playlists.ownerUserId, ownerId))
     .groupBy(playlists.id)
-    .orderBy(desc(playlists.updatedAt), asc(playlists.name));
+    // Liked first, then the listener's own, most recently changed first.
+    .orderBy(sql`${playlists.kind} = 'liked' desc`, desc(playlists.updatedAt), asc(playlists.name));
 
   const memberships: Record<string, string[]> = {};
   if (membershipMediaIds.length > 0) {
@@ -161,6 +192,7 @@ export async function getPlaylist(
   return {
     id: playlist.id,
     name: playlist.name,
+    builtIn: playlist.kind === 'liked',
     trackCount: tracks.length,
     updatedAt: playlist.updatedAt.toISOString(),
     tracks,
@@ -195,6 +227,7 @@ export async function renamePlaylist(
   ownerId: string,
   db: Database = getDatabase(),
 ): Promise<void> {
+  refuseBuiltIn((await ownedPlaylist(playlistId, ownerId, db)).kind, 'renamed');
   try {
     const [renamed] = await db
       .update(playlists)
@@ -217,6 +250,7 @@ export async function deletePlaylist(
   ownerId: string,
   db: Database = getDatabase(),
 ): Promise<void> {
+  refuseBuiltIn((await ownedPlaylist(playlistId, ownerId, db)).kind, 'deleted');
   const [deleted] = await db
     .delete(playlists)
     .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))

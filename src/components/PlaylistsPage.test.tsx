@@ -15,7 +15,7 @@ const API = 'http://api.test';
 
 const driving = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-  name: 'Driving',
+  name: 'Driving', builtIn: false,
   trackCount: 2,
   updatedAt: '2026-08-29T12:00:00.000Z',
 };

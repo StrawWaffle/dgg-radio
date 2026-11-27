@@ -4,6 +4,7 @@ import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
   ArrowDownToLine,
+  Heart,
   ArrowUpToLine,
   ChevronDown,
   ChevronUp,
@@ -402,7 +403,11 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                             className={selectedId === playlist.id ? 'is-selected' : ''}
                             onClick={() => setSelectedId(playlist.id)}
                           >
-                            <span>{playlist.name}</span>
+                            <span>
+                              {playlist.builtIn && <Heart size={13} fill="currentColor" aria-hidden="true" />}{' '}
+                              {playlist.name}
+                              {playlist.builtIn && <em className="playlist-built-in"> · built in</em>}
+                            </span>
                             <small>{playlist.trackCount}</small>
                           </button>
                         </li>
@@ -423,12 +428,17 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           <button type="button" disabled={busy || detail.tracks.length === 0} onClick={queueAll}>
                             <Play size={15} /> Add playlist to queue
                           </button>
-                          <button type="button" disabled={busy} onClick={rename} title="Rename playlist">
-                            <Pencil size={15} />
-                          </button>
-                          <button type="button" disabled={busy} onClick={removePlaylist} title="Delete playlist">
-                            <Trash2 size={15} />
-                          </button>
+                          {/* Liked is built in: the heart fills it, and it stays. */}
+                          {!detail.builtIn && (
+                            <>
+                              <button type="button" disabled={busy} onClick={rename} title="Rename playlist">
+                                <Pencil size={15} />
+                              </button>
+                              <button type="button" disabled={busy} onClick={removePlaylist} title="Delete playlist">
+                                <Trash2 size={15} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </header>
 

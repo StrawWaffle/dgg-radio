@@ -1,4 +1,4 @@
-import { Heart, Plus, X } from 'lucide-react';
+import { ChevronDown, Heart, Plus, X } from 'lucide-react';
 import { useId, useState, type SubmitEvent } from 'react';
 import type { PlaylistLibraryController, PlaylistSaveTarget } from './usePlaylistLibrary';
 import './SaveToPlaylistButton.css';
@@ -29,7 +29,6 @@ export default function SaveToPlaylistButton({
   const newPlaylistId = useId();
   const memberships =
     target.kind === 'media' ? library.memberships[target.mediaId] ?? [] : [];
-  const saved = memberships.length > 0;
 
   async function toggle(playlistId: string, checked: boolean) {
     setNotice(null);
@@ -57,18 +56,49 @@ export default function SaveToPlaylistButton({
     }
   }
 
+  // The heart is the Liked playlist: one click puts the track in or takes it out.
+  const liked = library.playlists.find((playlist) => playlist.builtIn);
+  const isLiked = liked !== undefined && memberships.includes(liked.id);
+
+  async function toggleLiked() {
+    if (!liked) return;
+    setNotice(null);
+    try {
+      const outcome = await library.setMembership(liked.id, target, !isLiked);
+      if (outcome.mediaId && target.kind === 'legacy') onResolved?.(outcome.mediaId);
+      await onChanged?.();
+    } catch (cause) {
+      // Said in the picker, which is where the other playlists are anyway.
+      setNotice(cause instanceof Error ? cause.message : 'The track could not be liked.');
+      setOpen(true);
+    }
+  }
+
   return (
     <>
-      <button
-        type="button"
-        className={`save-playlist-button${saved ? ' is-saved' : ''}${compact ? ' is-compact' : ''}`}
-        aria-label={`Save ${target.title} to a playlist`}
-        title="Save to playlist"
-        onClick={() => setOpen(true)}
-      >
-        <Heart size={compact ? 15 : 17} fill={saved ? 'currentColor' : 'none'} />
-        {!compact && <span>Save</span>}
-      </button>
+      <span className={`save-playlist${compact ? ' is-compact' : ''}`}>
+        <button
+          type="button"
+          className={`save-playlist-button${isLiked ? ' is-saved' : ''}`}
+          aria-pressed={isLiked}
+          aria-label={isLiked ? `Unlike ${target.title}` : `Like ${target.title}`}
+          title={isLiked ? 'In your Liked playlist. Click to take it out.' : 'Add to your Liked playlist'}
+          disabled={!liked || library.busy}
+          onClick={() => void toggleLiked()}
+        >
+          <Heart size={compact ? 15 : 17} fill={isLiked ? 'currentColor' : 'none'} />
+          {!compact && <span>{isLiked ? 'Liked' : 'Like'}</span>}
+        </button>
+        <button
+          type="button"
+          className={`save-playlist-more${memberships.some((id) => id !== liked?.id) ? ' is-saved' : ''}`}
+          aria-label={`Save ${target.title} to a playlist`}
+          title="Save to another playlist"
+          onClick={() => setOpen(true)}
+        >
+          <ChevronDown size={compact ? 13 : 15} />
+        </button>
+      </span>
 
       {open && (
         <div className="playlist-dialog-backdrop" role="presentation" onClick={() => setOpen(false)}>
@@ -103,7 +133,7 @@ export default function SaveToPlaylistButton({
                       disabled={library.busy}
                       onChange={(event) => void toggle(playlist.id, event.currentTarget.checked)}
                     />
-                    <span>{playlist.name}</span>
+                    <span>{playlist.name}{playlist.builtIn && <em> · the heart</em>}</span>
                     <small>{playlist.trackCount}</small>
                   </label>
                 ))

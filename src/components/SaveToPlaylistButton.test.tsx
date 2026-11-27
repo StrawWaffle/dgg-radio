@@ -25,8 +25,9 @@ const track: StationMedia = {
 
 const second: StationMedia = { ...track, id: '22222222-2222-4222-8222-222222222222', title: 'Another' };
 
-const driving = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Driving', trackCount: 3, updatedAt: '2026-08-29T12:00:00.000Z' };
-const memeNight = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Meme night', trackCount: 0, updatedAt: '2026-08-29T12:00:00.000Z' };
+const driving = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Driving', builtIn: false, trackCount: 3, updatedAt: '2026-08-29T12:00:00.000Z' };
+const liked = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', name: 'Liked', builtIn: true, trackCount: 0, updatedAt: '2026-08-29T12:00:00.000Z' };
+const memeNight = { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Meme night', builtIn: false, trackCount: 0, updatedAt: '2026-08-29T12:00:00.000Z' };
 
 /** Every response the fake API hands back, in call order, keyed by nothing else. */
 const responses: Array<{ status: number; body: unknown }> = [];
@@ -181,5 +182,25 @@ describe('SaveToPlaylistButton', () => {
     const listCalls = calls.filter(({ url }) => url.startsWith(`${API}/api/playlists?`));
     expect(listCalls).toHaveLength(1);
     expect(decodeURIComponent(listCalls[0]!.url)).toContain([track.id, second.id].sort().join(','));
+  });
+
+  it('puts the track in Liked with one click on the heart, and takes it out with another', async () => {
+    library({ playlists: [liked, driving], memberships: { [track.id]: [] } });
+    responses.push({ status: 200, body: { ok: true } });
+    library({ playlists: [liked, driving], memberships: { [track.id]: [liked.id] } });
+    responses.push({ status: 200, body: { ok: true } });
+    library({ playlists: [liked, driving], memberships: { [track.id]: [] } });
+
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: `Like ${track.title}` }));
+
+    const unlike = await screen.findByRole('button', { name: `Unlike ${track.title}` });
+    expect(unlike.getAttribute('aria-pressed')).toBe('true');
+    expect(calls.some(({ url, method }) => method === 'PUT' && url === `${API}/api/playlists/${liked.id}/tracks/${track.id}`)).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.click(unlike);
+    await screen.findByRole('button', { name: `Like ${track.title}` });
+    expect(calls.some(({ url, method }) => method === 'DELETE' && url === `${API}/api/playlists/${liked.id}/tracks/${track.id}`)).toBe(true);
   });
 });

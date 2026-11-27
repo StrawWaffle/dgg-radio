@@ -10,9 +10,37 @@
   color: var(--danger);
 }
 
-.save-playlist-button.is-compact {
+/* The heart and the arrow that opens the picker, one control. */
+.save-playlist {
+  display: inline-flex;
   flex: none;
+  align-items: stretch;
+}
+
+.save-playlist .save-playlist-button {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.save-playlist-more {
+  display: inline-grid;
+  place-items: center;
+  margin-left: -1px;
+  padding: 0 0.35rem;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.save-playlist-more.is-saved {
+  color: var(--danger);
+}
+
+.save-playlist.is-compact .save-playlist-button {
   padding: 0.3rem;
+}
+
+.save-playlist.is-compact .save-playlist-more {
+  padding: 0 0.2rem;
 }
 
 .playlist-dialog-backdrop {

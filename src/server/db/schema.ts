@@ -23,6 +23,8 @@ export const userRole = pgEnum('user_role', ['listener', 'admin']);
 export const stationRole = pgEnum('station_role', ['owner', 'mod']);
 export const userTeam = pgEnum('user_team', ['pepe', 'yee']);
 export const mediaProvider = pgEnum('media_provider', ['youtube', 'soundcloud']);
+/** A listener's own playlist, or the built-in Liked one everyone has, filled by the heart. */
+export const playlistKind = pgEnum('playlist_kind', ['user', 'liked']);
 /**
  * Positions in the DJ rotation. Joining the rotation or being sent to the back
  * both take the next value, so ascending order is the play order.
@@ -179,14 +181,19 @@ export const playlists = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
+    kind: playlistKind('kind').notNull().default('user'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex('playlists_owner_name_lower_unique').on(
-      table.ownerUserId,
-      sql`lower(${table.name})`,
-    ),
+    // Names are unique among a listener's own playlists; the built-in one
+    // stands apart, so nobody's own "Liked" is in its way.
+    uniqueIndex('playlists_owner_name_lower_unique')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
+      .where(sql`${table.kind} = 'user'`),
+    uniqueIndex('playlists_owner_liked_unique')
+      .on(table.ownerUserId)
+      .where(sql`${table.kind} = 'liked'`),
     index('playlists_owner_updated_index').on(table.ownerUserId, table.updatedAt),
   ],
 );

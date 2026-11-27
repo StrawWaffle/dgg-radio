@@ -73,7 +73,7 @@ const library: PlaylistLibrary = {
   playlists: [
     {
       id: '44444444-4444-4444-8444-444444444444',
-      name: 'Saved tracks',
+      name: 'Saved tracks', builtIn: false,
       trackCount: 0,
       updatedAt: '2026-08-30T12:00:00.000Z',
     },

@@ -358,6 +358,8 @@ export interface StationMedia {
 export interface PlaylistSummary {
   id: string;
   name: string;
+  /** The listener's Liked playlist, filled by the heart; it can't be renamed or deleted. */
+  builtIn: boolean;
   trackCount: number;
   updatedAt: string;
 }
