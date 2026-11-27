@@ -92,16 +92,16 @@ export const users = pgTable(
     /** Whitelisted by a site admin to create a station of their own. */
     canCreateStations: boolean('can_create_stations').notNull().default(false),
     /**
-     * The station this listener is on: where requests from a page with no
-     * station of its own go, such as a playlist, and the one their player
-     * plays. Everyone starts on the main one (MAIN_STATION_ID in stations.ts).
-     * Null means they left and are on no station; tracks they still have
-     * waiting stay in the station they left, out of its rotation, until they
-     * join one again.
+     * The station this listener is tuned to: where requests from a page with
+     * no station of its own go, such as a playlist. Null means the main one.
+     * While they have tracks waiting it is the station those tracks are in.
+     * Being in that station's rotation is separate: a seat in station_seats.
      */
-    tunedStationId: uuid('tuned_station_id')
-      .default(sql`'00000000-0000-4000-8000-000000000001'::uuid`)
-      .references((): AnyPgColumn => stations.id, { onDelete: 'set null' }),
+    tunedStationId: uuid('tuned_station_id').references((): AnyPgColumn => stations.id, {
+      onDelete: 'set null',
+    }),
+    /** Something the station owes this listener word of, such as a moderator taking them out of the queue. */
+    queueNotice: text('queue_notice'),
     team: userTeam('team'),
     /** The Destiny flair their username takes its colour from, or null for no colour. */
     flair: text('flair'),

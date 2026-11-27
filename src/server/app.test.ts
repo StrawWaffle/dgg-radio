@@ -17,6 +17,8 @@ vi.mock('./station', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./station')>()),
   stationOfQueueItem: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
   blockQueueItemMedia: vi.fn(),
+  isInQueue: vi.fn().mockResolvedValue(false),
+  kickFromQueue: vi.fn(),
   removeQueuedTrack: vi.fn(),
   reorderStationQueue: vi.fn(),
   skipCurrentTrack: vi.fn(),
@@ -82,6 +84,7 @@ const {
 } = await import('./watcher-embeds');
 const {
   blockQueueItemMedia,
+  kickFromQueue,
   removeQueuedTrack,
   reorderStationQueue,
   skipCurrentTrack,
@@ -208,6 +211,21 @@ describe('role authorization', () => {
     expect(blockQueueItemMedia).toHaveBeenCalledOnce();
     expect(skipCurrentTrack).toHaveBeenCalledOnce();
     expect(reorderStationQueue).toHaveBeenCalledOnce();
+  });
+
+  it('lets a mod take someone out of the queue, and not a listener', async () => {
+    asStationMod();
+    expect(
+      (await request(`/api/queue/${QUEUE_ID}/kick`, 'POST', { reason: 'Away from keyboard' })).status,
+    ).toBe(200);
+    expect(kickFromQueue).toHaveBeenCalledOnce();
+
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue(null);
+    expect(
+      (await request(`/api/queue/${QUEUE_ID}/kick`, 'POST', { reason: 'Away from keyboard' })).status,
+    ).toBe(403);
+    expect(kickFromQueue).toHaveBeenCalledOnce();
   });
 
   it('does not let a mod remove tracks or use admin endpoints', async () => {
@@ -346,6 +364,7 @@ describe('the header session endpoint', () => {
       },
       stations: { owned: [{ slug: 'late-night', name: 'Late Night' }], canCreate: false },
       tunedStation: { slug: 'late-night', name: 'Late Night' },
+      inQueue: false,
     });
   });
 
@@ -360,6 +379,7 @@ describe('the header session endpoint', () => {
       me: null,
       stations: { owned: [], canCreate: false },
       tunedStation: null,
+      inQueue: false,
     });
   });
 });

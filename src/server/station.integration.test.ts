@@ -78,7 +78,9 @@ const {
   enqueueMedia,
   ensureStationExists,
   getStationSnapshot,
-  leaveStation,
+  joinQueue,
+  kickFromQueue,
+  leaveQueue,
   moveQueue,
   planQueueMove,
   setOnAir,
@@ -186,6 +188,17 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     return row;
   }
 
+  /**
+   * A request from someone in the station's queue. Adding a track only puts it
+   * in their own queue; joining is what lets it play, and changes nothing for
+   * someone already in.
+   */
+  async function requestInQueue(stationId: string, url: string, user: AuthenticatedUser) {
+    const queued = await enqueueMedia(stationId, url, user, db);
+    await joinQueue(stationId, user, db);
+    return queued;
+  }
+
   function resolveTracks(...tracks: MediaMetadata[]): void {
     const byUrl = new Map(tracks.map((entry) => [entry.canonicalUrl, entry]));
     cachedLookup.mockImplementation(async (url: string) => {
@@ -210,8 +223,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const second = track('bbbbbbbbbbb');
     resolveTracks(first, second);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, nathan, db);
-    const queued = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+    const queued = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
     expect(snapshot.current?.id).toBe(started.id);
@@ -230,9 +243,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     ];
     resolveTracks(playing, nathanSecond, swagyFirst);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const nathanQueued = await enqueueMedia(MAIN_STATION_ID, nathanSecond.canonicalUrl, nathan, db);
-    const swagyQueued = await enqueueMedia(MAIN_STATION_ID, swagyFirst.canonicalUrl, swagy, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const nathanQueued = await requestInQueue(MAIN_STATION_ID, nathanSecond.canonicalUrl, nathan);
+    const swagyQueued = await requestInQueue(MAIN_STATION_ID, swagyFirst.canonicalUrl, swagy);
 
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
     expect(snapshot.queue.map((item) => item.id)).toEqual([swagyQueued.id, nathanQueued.id]);
@@ -246,7 +259,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const playing = track('aaaaaaaaaaa');
     resolveTracks(playing);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     await voteOnCurrentTrack(started.id, 1, swagy, 10, db);
     await voteOnCurrentTrack(started.id, -1, admin, 10, db);
 
@@ -265,7 +278,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const playing = track('aaaaaaaaaaa');
     resolveTracks(playing);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     await skipCurrentTrack(MAIN_STATION_ID, 'Meme song', admin, db);
 
     await expect(voteOnCurrentTrack(started.id, 1, admin, 10, db)).rejects.toThrow(StationError);
@@ -279,8 +292,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const next = track('bbbbbbbbbbb');
     resolveTracks(playing, next);
 
-    const skipped = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const promoted = await enqueueMedia(MAIN_STATION_ID, next.canonicalUrl, nathan, db);
+    const skipped = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const promoted = await requestInQueue(MAIN_STATION_ID, next.canonicalUrl, nathan);
     await skipCurrentTrack(MAIN_STATION_ID, 'Rule 1: no memes', moderator, db);
 
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
@@ -307,8 +320,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const banned = track('bbbbbbbbbbb');
     resolveTracks(playing, banned);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const queued = await enqueueMedia(MAIN_STATION_ID, banned.canonicalUrl, swagy, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const queued = await requestInQueue(MAIN_STATION_ID, banned.canonicalUrl, swagy);
     const ruleId = await createRule(
       MAIN_STATION_ID,
       { name: 'No meme songs', description: '', enforcement: 'blocklist' },
@@ -319,7 +332,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
     expect(snapshot.queue).toEqual([]);
-    await expect(enqueueMedia(MAIN_STATION_ID, banned.canonicalUrl, swagy, db)).rejects.toMatchObject({
+    await expect(requestInQueue(MAIN_STATION_ID, banned.canonicalUrl, swagy)).rejects.toMatchObject({
       code: 'MEDIA_BLOCKED',
     });
   });
@@ -334,8 +347,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const never = track('ccccccccccc');
     resolveTracks(playing, queued, never);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, swagy, db);
-    await enqueueMedia(MAIN_STATION_ID, queued.canonicalUrl, admin, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, swagy);
+    await requestInQueue(MAIN_STATION_ID, queued.canonicalUrl, admin);
     const ruleId = await createRule(
       MAIN_STATION_ID,
       { name: 'No meme songs', description: '', enforcement: 'blocklist' },
@@ -352,7 +365,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       db,
     );
     expect(blocked).toEqual({ label: 'Track ccccccccccc', removed: 0 });
-    await expect(enqueueMedia(MAIN_STATION_ID, never.canonicalUrl, swagy, db)).rejects.toMatchObject({
+    await expect(requestInQueue(MAIN_STATION_ID, never.canonicalUrl, swagy)).rejects.toMatchObject({
       code: 'MEDIA_BLOCKED',
     });
 
@@ -376,8 +389,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const playing = track('aaaaaaaaaaa');
     resolveTracks(playing);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    await expect(enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, swagy, db)).rejects.toMatchObject({
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    await expect(requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, swagy)).rejects.toMatchObject({
       code: 'ALREADY_QUEUED',
     });
   });
@@ -390,10 +403,10 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const recent = track('aaaaaaaaaaa');
     resolveTracks(recent);
 
-    await enqueueMedia(MAIN_STATION_ID, recent.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, recent.canonicalUrl, nathan);
     await skipCurrentTrack(MAIN_STATION_ID, 'Testing the repeat cooldown', moderator, db);
 
-    await expect(enqueueMedia(MAIN_STATION_ID, recent.canonicalUrl, swagy, db)).rejects.toMatchObject({
+    await expect(requestInQueue(MAIN_STATION_ID, recent.canonicalUrl, swagy)).rejects.toMatchObject({
       code: 'TRACK_RECENTLY_PLAYED',
       message: 'That track played less than a minute ago. Try again in 90 minutes.',
     });
@@ -411,15 +424,15 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     // Under a short cooldown the second request is accepted, which is the only
     // way to have one waiting when an admin raises the setting over it.
     await db.update(stationSettings).set({ repeatCooldownSeconds: 300 }).where(eq(stationSettings.stationId, MAIN_STATION_ID));
-    const first = await enqueueMedia(MAIN_STATION_ID, repeated.canonicalUrl, nathan, db);
+    const first = await requestInQueue(MAIN_STATION_ID, repeated.canonicalUrl, nathan);
     await skipCurrentTrack(MAIN_STATION_ID, 'Making room for the filler', moderator, db);
     await db
       .update(queueItems)
       .set({ startedAt: new Date(Date.now() - 600_000) })
       .where(eq(queueItems.id, first.id));
 
-    await enqueueMedia(MAIN_STATION_ID, filler.canonicalUrl, nathan, db);
-    const pending = await enqueueMedia(MAIN_STATION_ID, repeated.canonicalUrl, swagy, db);
+    await requestInQueue(MAIN_STATION_ID, filler.canonicalUrl, nathan);
+    const pending = await requestInQueue(MAIN_STATION_ID, repeated.canonicalUrl, swagy);
     await db
       .update(stationSettings)
       .set({ repeatCooldownSeconds: 5_400 })
@@ -458,7 +471,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const queued = track('aaaaaaaaaaa');
     resolveTracks(queued);
 
-    const mine = await enqueueMedia(MAIN_STATION_ID, queued.canonicalUrl, nathan, db);
+    const mine = await requestInQueue(MAIN_STATION_ID, queued.canonicalUrl, nathan);
     await db
       .update(queueItems)
       .set({ status: 'removed', listenerNotice: 'That track played moments ago.' })
@@ -477,8 +490,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const next = track('bbbbbbbbbbb', 120);
     resolveTracks(playing, next);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const promoted = await enqueueMedia(MAIN_STATION_ID, next.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const promoted = await requestInQueue(MAIN_STATION_ID, next.canonicalUrl, nathan);
 
     expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
 
@@ -502,9 +515,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [a1, a2, b1] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb'), track('ccccccccccc')];
     resolveTracks(a1, a2, b1);
 
-    const first = await enqueueMedia(MAIN_STATION_ID, a1.canonicalUrl, nathan, db);
-    const nathanSecond = await enqueueMedia(MAIN_STATION_ID, a2.canonicalUrl, nathan, db);
-    const swagyFirst = await enqueueMedia(MAIN_STATION_ID, b1.canonicalUrl, swagy, db);
+    const first = await requestInQueue(MAIN_STATION_ID, a1.canonicalUrl, nathan);
+    const nathanSecond = await requestInQueue(MAIN_STATION_ID, a2.canonicalUrl, nathan);
+    const swagyFirst = await requestInQueue(MAIN_STATION_ID, b1.canonicalUrl, swagy);
 
     // Nathan holds his seat while playing, so Swagy is genuinely next.
     expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).queue.map((i) => i.id)).toEqual([
@@ -527,7 +540,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const playing = track('aaaaaaaaaaa');
     resolveTracks(playing);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, started.id, db);
 
     const seats = await db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, nathan.id));
@@ -544,9 +557,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     ];
     resolveTracks(playing, second, third);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const b = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
-    const c = await enqueueMedia(MAIN_STATION_ID, third.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const b = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
+    const c = await requestInQueue(MAIN_STATION_ID, third.canonicalUrl, nathan);
 
     expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).myQueue.map((i) => i.id)).toEqual([b.id, c.id]);
 
@@ -563,8 +576,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, second);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const waiting = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const waiting = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
     await withdrawQueuedTrack(waiting.id, nathan, db);
 
@@ -576,8 +589,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const nathan = await createUser('picklesnathan');
     const [playing, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, second);
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const waiting = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const waiting = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
     await withdrawQueuedTrack(waiting.id, nathan, db);
 
@@ -589,8 +602,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const nathan = await createUser('picklesnathan');
     const [playing, only] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, only);
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const waiting = await enqueueMedia(MAIN_STATION_ID, only.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const waiting = await requestInQueue(MAIN_STATION_ID, only.canonicalUrl, nathan);
 
     await withdrawQueuedTrack(waiting.id, nathan, db);
 
@@ -605,8 +618,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, second);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const theirs = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const theirs = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
     await expect(withdrawQueuedTrack(theirs.id, swagy, db)).rejects.toMatchObject({
       code: 'NOT_YOUR_QUEUED_TRACK',
@@ -620,7 +633,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing] = [track('aaaaaaaaaaa')];
     resolveTracks(playing);
     // The first track enqueued into an idle station starts playing straight away.
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current?.id).toBe(started.id);
 
     await expect(withdrawQueuedTrack(started.id, nathan, db)).rejects.toMatchObject({
@@ -635,8 +648,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, second);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const theirs = await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const theirs = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
     await expect(reorderMyQueue([theirs.id], swagy, db)).rejects.toMatchObject({
       code: 'NOT_YOUR_TRACK',
@@ -657,10 +670,10 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     ];
     resolveTracks(playing, nathanNext, swagyNext, peezyNext);
 
-    const current = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const swagyItem = await enqueueMedia(MAIN_STATION_ID, swagyNext.canonicalUrl, swagy, db);
-    const peezyItem = await enqueueMedia(MAIN_STATION_ID, peezyNext.canonicalUrl, peezy, db);
-    const nathanItem = await enqueueMedia(MAIN_STATION_ID, nathanNext.canonicalUrl, nathan, db);
+    const current = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const swagyItem = await requestInQueue(MAIN_STATION_ID, swagyNext.canonicalUrl, swagy);
+    const peezyItem = await requestInQueue(MAIN_STATION_ID, peezyNext.canonicalUrl, peezy);
+    const nathanItem = await requestInQueue(MAIN_STATION_ID, nathanNext.canonicalUrl, nathan);
 
     expect((await getStationSnapshot(MAIN_STATION_ID, moderator, 4, db)).queue.map(({ id }) => id)).toEqual([
       swagyItem.id,
@@ -699,9 +712,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     ];
     resolveTracks(playing, second, third);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
-    await enqueueMedia(MAIN_STATION_ID, third.canonicalUrl, nathan, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
+    await requestInQueue(MAIN_STATION_ID, third.canonicalUrl, nathan);
 
     expect(await clearUserQueue(nathan.id, 'Queue full of memes', admin, db)).toBe(2);
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
@@ -736,9 +749,10 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     expect(imported.skipped).toHaveLength(1);
     expect(imported.skipped[0]?.reason).toMatch(/minutes or shorter/);
 
+    // Into their own queue, in order; nothing plays until they join.
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
-    expect(snapshot.current?.media.providerMediaId).toBe('aaaaaaaaaaa');
-    expect(snapshot.myQueue.map((i) => i.media.providerMediaId)).toEqual(['bbbbbbbbbbb']);
+    expect(snapshot.current).toBeNull();
+    expect(snapshot.myQueue.map((i) => i.media.providerMediaId)).toEqual(['aaaaaaaaaaa', 'bbbbbbbbbbb']);
   });
 
   it('refuses a track the playback host cannot reach', async () => {
@@ -754,7 +768,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       ),
     );
 
-    await expect(enqueueMedia(MAIN_STATION_ID, blocked.canonicalUrl, nathan, db)).rejects.toMatchObject({
+    await expect(requestInQueue(MAIN_STATION_ID, blocked.canonicalUrl, nathan)).rejects.toMatchObject({
       code: 'YOUTUBE_REGION_BLOCKED',
     });
   });
@@ -775,7 +789,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const playing = track('aaaaaaaaaaa');
     resolveTracks(playing);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     await expect(voteOnCurrentTrack(started.id, 1, nathan, 10, db)).rejects.toMatchObject({
       code: 'OWN_TRACK',
     });
@@ -787,8 +801,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, next] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, next);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    const promoted = await enqueueMedia(MAIN_STATION_ID, next.canonicalUrl, nathan, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    const promoted = await requestInQueue(MAIN_STATION_ID, next.canonicalUrl, nathan);
     await db.update(stationSettings).set({ skipDownvotes: 2 }).where(eq(stationSettings.stationId, MAIN_STATION_ID));
 
     const voters = [await createUser('one'), await createUser('two')];
@@ -807,8 +821,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, next] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, next);
 
-    const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, requester, db);
-    const promoted = await enqueueMedia(MAIN_STATION_ID, next.canonicalUrl, requester, db);
+    const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, requester);
+    const promoted = await requestInQueue(MAIN_STATION_ID, next.canonicalUrl, requester);
     await db
       .update(stationSettings)
       .set({ skipMode: 'ratio', skipRatioPercent: 50 })
@@ -827,8 +841,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const [playing, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
     resolveTracks(playing, second);
 
-    await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-    await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, swagy, db);
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, swagy);
     await db.update(stationSettings).set({ revealRequester: false }).where(eq(stationSettings.stationId, MAIN_STATION_ID));
 
     const listener = await getStationSnapshot(MAIN_STATION_ID, swagy, 2, db);
@@ -849,8 +863,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const disliked = track('bbbbbbbbbbb');
     resolveTracks(liked, disliked);
 
-    const first = await enqueueMedia(MAIN_STATION_ID, liked.canonicalUrl, nathan, db);
-    const second = await enqueueMedia(MAIN_STATION_ID, disliked.canonicalUrl, swagy, db);
+    const first = await requestInQueue(MAIN_STATION_ID, liked.canonicalUrl, nathan);
+    const second = await requestInQueue(MAIN_STATION_ID, disliked.canonicalUrl, swagy);
     await voteOnCurrentTrack(first.id, 1, swagy, 10, db);
     await voteOnCurrentTrack(first.id, 1, admin, 10, db);
     await skipCurrentTrack(MAIN_STATION_ID, 'Next', admin, db);
@@ -876,12 +890,12 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       ];
       resolveTracks(playing, waiting, refused);
 
-      const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-      const queued = await enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db);
+      const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+      const queued = await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, swagy);
       await setOnAir(MAIN_STATION_ID, false, moderator, db);
 
       await expect(
-        enqueueMedia(MAIN_STATION_ID, refused.canonicalUrl, swagy, db),
+        requestInQueue(MAIN_STATION_ID, refused.canonicalUrl, swagy),
       ).rejects.toMatchObject({ code: 'STATION_OFF_AIR' });
 
       // The track playing is left alone; when it ends, nothing takes its place.
@@ -905,8 +919,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const [playing, waiting] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
       resolveTracks(playing, waiting);
 
-      await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-      await enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db);
+      await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, swagy);
       await setOnAir(MAIN_STATION_ID, false, moderator, db);
       await skipCurrentTrack(MAIN_STATION_ID, 'Signing off for the night', moderator, db);
 
@@ -923,8 +937,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const [mainTrack, otherTrack] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
       resolveTracks(mainTrack, otherTrack);
 
-      const inMain = await enqueueMedia(MAIN_STATION_ID, mainTrack.canonicalUrl, nathan, db);
-      const inOther = await enqueueMedia(other, otherTrack.canonicalUrl, swagy, db);
+      const inMain = await requestInQueue(MAIN_STATION_ID, mainTrack.canonicalUrl, nathan);
+      const inOther = await requestInQueue(other, otherTrack.canonicalUrl, swagy);
 
       const main = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
       const elsewhere = await getStationSnapshot(other, null, 0, db);
@@ -941,14 +955,14 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
       resolveTracks(first, second);
 
-      const playing = await enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, nathan, db);
-      await expect(enqueueMedia(other, second.canonicalUrl, nathan, db)).rejects.toMatchObject({
+      const playing = await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+      await expect(requestInQueue(other, second.canonicalUrl, nathan)).rejects.toMatchObject({
         code: 'QUEUED_ELSEWHERE',
       });
 
       // Once the last track has played the seat is given up, and any station will do.
       await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
-      const moved = await enqueueMedia(other, second.canonicalUrl, nathan, db);
+      const moved = await requestInQueue(other, second.canonicalUrl, nathan);
       expect((await getStationSnapshot(other, null, 0, db)).current?.id).toBe(moved.id);
     });
 
@@ -961,13 +975,13 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const repeated = track('aaaaaaaaaaa');
       resolveTracks(repeated);
 
-      await enqueueMedia(MAIN_STATION_ID, repeated.canonicalUrl, nathan, db);
+      await requestInQueue(MAIN_STATION_ID, repeated.canonicalUrl, nathan);
       await skipCurrentTrack(MAIN_STATION_ID, 'Done with it', moderator, db);
 
       await expect(
-        enqueueMedia(MAIN_STATION_ID, repeated.canonicalUrl, swagy, db),
+        requestInQueue(MAIN_STATION_ID, repeated.canonicalUrl, swagy),
       ).rejects.toMatchObject({ code: 'TRACK_RECENTLY_PLAYED' });
-      await expect(enqueueMedia(other, repeated.canonicalUrl, swagy, db)).resolves.toBeDefined();
+      await expect(requestInQueue(other, repeated.canonicalUrl, swagy)).resolves.toBeDefined();
     });
 
     it('enforces a rule only in the station that keeps it', async () => {
@@ -985,14 +999,14 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         db,
       );
 
-      await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-      const waiting = await enqueueMedia(MAIN_STATION_ID, blocked.canonicalUrl, nathan, db);
+      await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+      const waiting = await requestInQueue(MAIN_STATION_ID, blocked.canonicalUrl, nathan);
       await blockQueueItemMedia(waiting.id, { ruleIds: [ruleId], entryType: 'track' }, moderator, db);
 
       await expect(
-        enqueueMedia(MAIN_STATION_ID, blocked.canonicalUrl, swagy, db),
+        requestInQueue(MAIN_STATION_ID, blocked.canonicalUrl, swagy),
       ).rejects.toMatchObject({ code: 'MEDIA_BLOCKED' });
-      await expect(enqueueMedia(other, blocked.canonicalUrl, swagy, db)).resolves.toBeDefined();
+      await expect(requestInQueue(other, blocked.canonicalUrl, swagy)).resolves.toBeDefined();
     });
 
     it("refuses to block under a rule the moderator cannot edit", async () => {
@@ -1043,10 +1057,10 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         .where(eq(stationSettings.stationId, other));
 
       // Somebody else is playing, so all of nathan's tracks are waiting.
-      await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, swagy, db);
-      await enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, nathan, db);
-      await enqueueMedia(MAIN_STATION_ID, refused.canonicalUrl, nathan, db);
-      await enqueueMedia(MAIN_STATION_ID, last.canonicalUrl, nathan, db);
+      await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, swagy);
+      await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, refused.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, last.canonicalUrl, nathan);
 
       const plan = await planQueueMove(other, nathan, db);
       expect(plan.from).toEqual({ slug: 'main', name: 'DGG Radio' });
@@ -1088,7 +1102,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       await tuneIn(other, nathan, db);
       expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
 
-      const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
+      const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
       expect((await tunedStationOf(nathan, db))?.slug).toBe('main');
 
       // Tracks still waiting have to move with them, so tuning in alone is refused.
@@ -1098,9 +1112,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
     });
 
-    describe('leaving a station', () => {
-      /** Main busy with someone else's track, and three of nathan's waiting behind it. */
-      async function queuedOnMain() {
+    describe('joining and leaving the queue', () => {
+      /** Main busy with swagy's track, and three of nathan's in his own queue. */
+      async function nathansQueue() {
         await ensureStationExists(MAIN_STATION_ID, db);
         const other = await createStation('other');
         const swagy = await createUser('swagy');
@@ -1108,80 +1122,111 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         const playing = track('aaaaaaaaaaa');
         const mine = [track('bbbbbbbbbbb'), track('ccccccccccc'), track('ddddddddddd')];
         resolveTracks(playing, ...mine);
-        await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, swagy, db);
+        await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, swagy);
         for (const item of mine) await enqueueMedia(MAIN_STATION_ID, item.canonicalUrl, nathan, db);
         return { other, swagy, nathan };
       }
       const titles = (items: { media: { title: string } }[]) => items.map((item) => item.media.title);
+      const ALL = ['Track bbbbbbbbbbb', 'Track ccccccccccc', 'Track ddddddddddd'];
 
-      it('keeps the queue in order but takes it out of the station', async () => {
-        const { nathan, swagy } = await queuedOnMain();
-        await leaveStation(MAIN_STATION_ID, nathan, db);
+      it('adds to a personal queue without taking a place in the rotation', async () => {
+        const { nathan, swagy } = await nathansQueue();
 
-        expect(await tunedStationOf(nathan, db)).toBeNull();
-        const seen = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+        const seen = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(seen.inQueue).toBe(false);
         expect(seen.queue).toEqual([]);
-        const mine = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
-        expect(mine.tunedStation).toBeNull();
-        expect(titles(mine.myQueue)).toEqual(['Track bbbbbbbbbbb', 'Track ccccccccccc', 'Track ddddddddddd']);
+        expect(titles(seen.myQueue)).toEqual(ALL);
 
-        // Nothing of theirs plays while they are away.
+        // Nothing of theirs plays when the station runs out.
         const current = (await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).current!;
         await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, current.id, db);
         expect((await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).current).toBeNull();
       });
 
-      it('brings the queue back on rejoining the same station', async () => {
-        const { nathan, swagy } = await queuedOnMain();
-        await leaveStation(MAIN_STATION_ID, nathan, db);
-        await tuneIn(MAIN_STATION_ID, nathan, db);
+      it('joins at the back, leaves, and joins again with the queue in order', async () => {
+        const { nathan } = await nathansQueue();
 
-        expect((await tunedStationOf(nathan, db))?.slug).toBe('main');
-        const seen = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+        await joinQueue(MAIN_STATION_ID, nathan, db);
+        let seen = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(seen.inQueue).toBe(true);
         expect(titles(seen.queue)).toEqual(['Track bbbbbbbbbbb']);
-        const mine = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
-        expect(titles(mine.myQueue)).toEqual(['Track bbbbbbbbbbb', 'Track ccccccccccc', 'Track ddddddddddd']);
+
+        await leaveQueue(MAIN_STATION_ID, nathan, db);
+        seen = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(seen.inQueue).toBe(false);
+        expect(seen.queue).toEqual([]);
+        expect(titles(seen.myQueue)).toEqual(ALL);
+        // Still listening, still tuned here.
+        expect(seen.tunedStation?.slug).toBe('main');
+
+        await joinQueue(MAIN_STATION_ID, nathan, db);
+        seen = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(titles(seen.queue)).toEqual(['Track bbbbbbbbbbb']);
+        expect(titles(seen.myQueue)).toEqual(ALL);
       });
 
-      it('takes the queue to another station through the queue move, in order', async () => {
-        const { nathan, other } = await queuedOnMain();
-        await leaveStation(MAIN_STATION_ID, nathan, db);
+      it('refuses to join with nothing queued', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const nathan = await createUser('picklesnathan');
+        await expect(joinQueue(MAIN_STATION_ID, nathan, db)).rejects.toMatchObject({ code: 'QUEUE_EMPTY' });
+      });
 
-        // Joining elsewhere has to bring the tracks, so it goes through the move.
-        await expect(tuneIn(other, nathan, db)).rejects.toMatchObject({ code: 'QUEUED_ELSEWHERE' });
-        const plan = await planQueueMove(other, nathan, db);
-        expect(plan.from).toEqual({ slug: 'main', name: 'DGG Radio' });
-        expect(plan.tracks).toHaveLength(3);
+      it('joins another station only after the queue moves there', async () => {
+        const { nathan, other } = await nathansQueue();
+        await expect(joinQueue(other, nathan, db)).rejects.toMatchObject({ code: 'QUEUED_ELSEWHERE' });
         await moveQueue(other, nathan, db);
-
-        expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
+        // Out of the queue before, so out of it after.
+        expect((await getStationSnapshot(other, nathan, 1, db)).inQueue).toBe(false);
+        await joinQueue(other, nathan, db);
         const there = await getStationSnapshot(other, nathan, 1, db);
         expect(there.current?.media.title).toBe('Track bbbbbbbbbbb');
         expect(titles(there.myQueue)).toEqual(['Track ccccccccccc', 'Track ddddddddddd']);
       });
 
-      it('lets a playing track of theirs finish there without returning it', async () => {
+      it('lets a playing track finish after its requester leaves the queue, and keeps them out', async () => {
         await ensureStationExists(MAIN_STATION_ID, db);
         const nathan = await createUser('picklesnathan');
         const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
         resolveTracks(first, second);
-        await enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, nathan, db);
+        await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
         await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
-        await leaveStation(MAIN_STATION_ID, nathan, db);
+        await leaveQueue(MAIN_STATION_ID, nathan, db);
 
         const during = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
         expect(during.current?.media.title).toBe('Track aaaaaaaaaaa');
-        expect(titles(during.myQueue)).toEqual(['Track bbbbbbbbbbb']);
+        expect(during.queue).toEqual([]);
 
         await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, during.current!.id, db);
         const after = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
         expect(after.current).toBeNull();
+        expect(after.inQueue).toBe(false);
         expect(titles(after.myQueue)).toEqual(['Track bbbbbbbbbbb']);
       });
 
-      it('refuses to leave a station someone is not on', async () => {
-        const { other, nathan } = await queuedOnMain();
-        await expect(leaveStation(other, nathan, db)).rejects.toMatchObject({ code: 'NOT_TUNED_IN' });
+      it('lets a moderator take someone out of the queue, keeping their tracks, and tells them once', async () => {
+        const { nathan, swagy } = await nathansQueue();
+        await joinQueue(MAIN_STATION_ID, nathan, db);
+        const row = (await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).queue[0]!;
+
+        await kickFromQueue(row.id, 'Asleep at the wheel', swagy, db);
+
+        expect((await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).queue).toEqual([]);
+        const told = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(told.inQueue).toBe(false);
+        expect(titles(told.myQueue)).toEqual(ALL);
+        expect(told.queueNotice).toMatch(/moderator took you out of the queue/);
+        expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).queueNotice).toBeNull();
+
+        const [logged] = await db
+          .select()
+          .from(moderationActions)
+          .where(eq(moderationActions.action, 'kick_from_queue'));
+        expect(logged).toMatchObject({ actorUserId: swagy.id, queueItemId: row.id });
+        expect(logged?.details).toMatchObject({ reason: 'Asleep at the wheel', userId: nathan.id });
+
+        await expect(kickFromQueue(row.id, 'Again', swagy, db)).rejects.toMatchObject({ code: 'NOT_IN_QUEUE' });
+        await joinQueue(MAIN_STATION_ID, nathan, db);
+        expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).inQueue).toBe(true);
       });
     });
 
@@ -1206,8 +1251,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         ]);
 
         // Waiting in the follower when the home station blocks it.
-        await enqueueMedia(other, playing.canonicalUrl, nathan, db);
-        const waiting = await enqueueMedia(other, later.canonicalUrl, swagy, db);
+        await requestInQueue(other, playing.canonicalUrl, nathan);
+        const waiting = await requestInQueue(other, later.canonicalUrl, swagy);
         await blockMediaByUrl(
           MAIN_STATION_ID,
           later.canonicalUrl,
@@ -1323,8 +1368,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const [mainTrack, otherTrack] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
       resolveTracks(mainTrack, otherTrack);
 
-      await enqueueMedia(MAIN_STATION_ID, mainTrack.canonicalUrl, nathan, db);
-      const inOther = await enqueueMedia(other, otherTrack.canonicalUrl, swagy, db);
+      await requestInQueue(MAIN_STATION_ID, mainTrack.canonicalUrl, nathan);
+      const inOther = await requestInQueue(other, otherTrack.canonicalUrl, swagy);
       await skipCurrentTrack(MAIN_STATION_ID, 'Not this one', moderator, db);
 
       expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current).toBeNull();

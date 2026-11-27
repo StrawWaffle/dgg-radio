@@ -18,7 +18,7 @@ import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader'
 import SiteNav from './SiteNav';
 import StationPage from './StationPage';
 import StationsPage from './StationsPage';
-import { ToastProvider } from './Toasts';
+import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useStationConnection, type StationConnection } from './useStationConnection';
 import type { AppRoute } from '../client/routes';
@@ -100,18 +100,17 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   };
 
   const owner = station?.myStationRole === 'owner';
-  // Off every station there is nothing shared to play, and the player stops.
-  const playing = connection.live ? station?.current ?? null : null;
-  const offStation = Boolean(station?.me) && station?.tunedStation === null;
-  const showsBar = !onStation && (playing !== null || offStation);
+  const playing = station?.current ?? null;
+  const showsBar = !onStation && playing !== null;
 
   return (
     <NavigateContext.Provider value={navigate}>
       <ToastProvider>
+      <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
         <SiteHeader>
           <SiteHeaderPresence
-            connected={connection.live ? connection.connected : undefined}
+            connected={stationSlug === null ? undefined : connection.connected}
             listenerCount={station?.listenerCount ?? 0}
           />
           {logoutFailed && <span className="header-notice" role="alert">Sign out failed</span>}
@@ -158,7 +157,6 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             genres={station?.currentGenres ?? null}
             serverTime={station?.serverTime ?? null}
             offAir={station?.onAir === false}
-            notOnStation={offStation}
             compact={!onStation}
             stationLink={
               station && (
@@ -177,13 +175,6 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
               })
             }
           />
-          {!onStation && offStation && station && (
-            <p className="off-station-bar">
-              <span>You are not on a station. Your queue is kept until you join one.</span>
-              <a href={stationPath(station.station.slug)}>Back to {station.station.name}</a>
-              <a href={sitePath('/stations')}>Stations</a>
-            </p>
-          )}
           <ViewBoundary key={viewKey}>
             <View apiUrl={apiUrl} route={route} connection={connection} />
           </ViewBoundary>
@@ -198,6 +189,19 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       </ToastProvider>
     </NavigateContext.Provider>
   );
+}
+
+/**
+ * What the station owes this listener word of, such as a moderator taking them
+ * out of the queue. The server hands it over in one snapshot and clears it, so
+ * it shows on whichever page they are on, once.
+ */
+function QueueNoticeToast({ notice, snapshot }: { notice: string | null; snapshot: unknown }) {
+  const toast = useToast();
+  useEffect(() => {
+    if (notice) toast(notice);
+  }, [notice, snapshot, toast]);
+  return null;
 }
 
 /**

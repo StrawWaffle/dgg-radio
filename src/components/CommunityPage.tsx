@@ -1,5 +1,5 @@
 import { useToast } from './Toasts';
-import { useTunedStation } from './useTunedStation';
+import { addedMessage, useTunedStation } from './useTunedStation';
 import { ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { DEFAULT_EMOTE } from '../shared/contracts';
@@ -1381,10 +1381,6 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
 
   /** Requesting a track from either history, through the station's ordinary path. */
   async function queue(id: string, title: string, request: { path: string; body?: unknown }) {
-    if (!tuned) {
-      toast('You are not on a station. Join one from its page to queue from here.');
-      return;
-    }
     setQueueing(id);
     try {
       const response = await fetch(`${apiUrl}${request.path}`, {
@@ -1397,7 +1393,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
       if (!response.ok) {
         throw new Error((payload as ApiErrorBody | null)?.error.message ?? 'The station refused that track.');
       }
-      toast(`Added "${title}" to your queue on ${tuned.name}.`, 'info');
+      toast(addedMessage(`"${title}"`, tuned), 'info');
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : 'The station refused that track.');
     } finally {
@@ -1506,7 +1502,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
                 empty={narrowed ? 'No track this station has played matches that.' : undefined}
                 onQueue={(entry) =>
                   void queue(entry.id, entry.media.title, {
-                    path: `/api/stations/${tuned?.slug}/queue`,
+                    path: `/api/stations/${tuned.station.slug}/queue`,
                     body: { url: entry.media.canonicalUrl },
                   })
                 }
@@ -1530,7 +1526,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
             onQueue={(entry) =>
               void queue(entry.id, entry.title, {
-                path: `/api/stations/${tuned?.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
+                path: `/api/stations/${tuned.station.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
               })
             }
           />

@@ -298,7 +298,10 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
 
     await queuePlaylistTrack(MAIN_STATION_ID, playlistId, saved.id, owner, db);
 
-    expect((await getStationSnapshot(MAIN_STATION_ID, owner, 1, db)).current?.media.id).toBe(saved.id);
+    // Into their own queue only: it plays once they join the station's queue.
+    const seen = await getStationSnapshot(MAIN_STATION_ID, owner, 1, db);
+    expect(seen.myQueue.map(({ media }) => media.id)).toEqual([saved.id]);
+    expect(seen.current).toBeNull();
     expect((await getPlaylist(playlistId, owner.id, db)).tracks).toHaveLength(1);
   });
 
@@ -603,7 +606,9 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       added: 1,
       skipped: [{ mediaId: duplicate.id, code: 'ALREADY_QUEUED' }],
     });
+    // The track requested first is still waiting, since nobody joined the queue to play it.
     expect((await getStationSnapshot(MAIN_STATION_ID, owner, 1, db)).myQueue.map(({ media }) => media.id)).toEqual([
+      duplicate.id,
       eligible.id,
     ]);
     expect((await getPlaylist(playlistId, owner.id, db)).tracks).toHaveLength(2);

@@ -100,7 +100,7 @@ beforeEach(() => {
       const url = String(input);
       const playlistRequest = url.includes('/api/playlists');
       const body = url.endsWith('/api/me')
-        ? { me: listener, listenerCount: 1, tunedStation: { slug: 'main', name: 'DGG Radio' } }
+        ? { me: listener, listenerCount: 1, tunedStation: { slug: 'main', name: 'DGG Radio' }, inQueue: false }
         : url.endsWith('/api/stations')
           ? { stations: [] }
         : url.includes('/api/history/legacy')
@@ -291,11 +291,12 @@ describe('the QueUp archive on the history page', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: `Add ${track.title} to your queue` }),
     );
-    await screen.findByText(`Added "${track.title}" to your queue on DGG Radio.`);
+    // Out of the station's queue, so they are told how to make it play.
+    await screen.findByText(`Added "${track.title}" to your queue. It plays once you Join queue on DGG Radio.`);
 
     fireEvent.click(screen.getByRole('tab', { name: /QueUp/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add An Archived Track to your queue' }));
-    await screen.findByText('Added "An Archived Track" to your queue on DGG Radio.');
+    await screen.findByText('Added "An Archived Track" to your queue. It plays once you Join queue on DGG Radio.');
 
     const queued = vi
       .mocked(fetch)

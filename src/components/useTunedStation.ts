@@ -3,20 +3,28 @@ import type { OwnedStation, SessionSnapshot } from '../shared/contracts';
 
 const MAIN: OwnedStation = { slug: 'main', name: 'DGG Radio' };
 
+export interface TunedStation {
+  station: OwnedStation;
+  /** Whether the listener is in a station's queue, so what they add will play. */
+  inQueue: boolean;
+}
+
 /**
- * The station the signed-in listener is on, which is where a page with no
- * station of its own sends a request. The main station until it is known, and
- * for anybody signed out; null for someone who has left every station.
+ * The station the signed-in listener is tuned to, which is where a page with
+ * no station of its own sends a request, and whether they are in its queue.
+ * The main station until it is known, and for anybody signed out.
  */
-export function useTunedStation(apiUrl: string): OwnedStation | null {
-  const [tuned, setTuned] = useState<OwnedStation | null>(MAIN);
+export function useTunedStation(apiUrl: string): TunedStation {
+  const [tuned, setTuned] = useState<TunedStation>({ station: MAIN, inQueue: false });
 
   useEffect(() => {
     let cancelled = false;
     void fetch(`${apiUrl}/api/me`, { credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((session: SessionSnapshot | null) => {
-        if (!cancelled && session?.me) setTuned(session.tunedStation);
+        if (!cancelled && session?.tunedStation) {
+          setTuned({ station: session.tunedStation, inQueue: session.inQueue });
+        }
       })
       .catch(() => undefined);
     return () => {
@@ -25,4 +33,11 @@ export function useTunedStation(apiUrl: string): OwnedStation | null {
   }, [apiUrl]);
 
   return tuned;
+}
+
+/** What to say once something has gone into the listener's own queue. */
+export function addedMessage(what: string, tuned: TunedStation): string {
+  return tuned.inQueue
+    ? `Added ${what} to your queue on ${tuned.station.name}.`
+    : `Added ${what} to your queue. It plays once you Join queue on ${tuned.station.name}.`;
 }

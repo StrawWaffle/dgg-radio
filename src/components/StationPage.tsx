@@ -13,6 +13,7 @@ import {
   ThumbsUp,
   Trash2,
   TriangleAlert,
+  UserMinus,
   UserRound,
   X,
 } from 'lucide-react';
@@ -183,8 +184,10 @@ interface QueueRowProps {
   index: number;
   canBlock: boolean;
   canRemove: boolean;
+  /** Taking the whole listener out of the rotation, not this one track. */
+  canKick?: boolean;
   busy: boolean;
-  onModerate?: (action: 'remove' | 'block', item: QueueItem) => void;
+  onModerate?: (action: 'remove' | 'block' | 'kick', item: QueueItem) => void;
   onWithdraw?: (item: QueueItem) => void;
   onMove?: (item: QueueItem, destination: MoveDestination) => void;
   canMoveUp?: boolean;
@@ -206,6 +209,15 @@ function onAirNextId(station: StationSnapshot): string | undefined {
   return station.queue.find(({ requestedBy }) => requestedBy?.id === currentRequesterId)?.id;
 }
 
+/** Where the signed-in listener stands in the rotation, in a few words. */
+function seatStatus(station: StationSnapshot): string {
+  if (!station.inQueue) return 'you are not in the queue';
+  const meId = station.me?.id;
+  if (station.current?.requestedBy?.id === meId) return 'you are playing now';
+  const index = station.queue.findIndex(({ requestedBy }) => requestedBy?.id === meId);
+  return index === -1 ? 'you are in the queue' : `you are in the queue at ${index + 1}`;
+}
+
 function canMoveStationItem(
   station: StationSnapshot,
   item: QueueItem,
@@ -225,6 +237,7 @@ function QueueRow({
   index,
   canBlock,
   canRemove,
+  canKick = false,
   busy,
   onModerate,
   onWithdraw,
@@ -305,17 +318,28 @@ function QueueRow({
             </button>
           </div>
         )}
-        {(canRemove || canBlock) && onModerate && (
+        {(canRemove || canBlock || canKick) && onModerate && (
           <div className="row-actions">
             {canRemove && (
               <button
                 type="button"
                 aria-label={`Remove ${item.media.title}`}
-                title="Remove from queue"
+                title="Remove this track from the queue"
                 disabled={busy}
                 onClick={() => onModerate('remove', item)}
               >
                 <Trash2 size={15} />
+              </button>
+            )}
+            {canKick && (
+              <button
+                type="button"
+                aria-label={`Kick ${item.requestedBy?.username ?? 'this listener'} from the queue`}
+                title="Kick from queue: take this listener out of the rotation. Their own queue stays and they can join again."
+                disabled={busy}
+                onClick={() => onModerate('kick', item)}
+              >
+                <UserMinus size={15} />
               </button>
             )}
             {canBlock && (
@@ -383,22 +407,13 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     if (!plan.from) return false;
     const coming = plan.tracks.filter((track) => track.refused === null).length;
     const leaving = plan.tracks.filter((track) => track.refused !== null);
-    const tracks = `${plan.tracks.length} track${plan.tracks.length === 1 ? '' : 's'}`;
-    const lines = station?.tunedStation === null
-      ? [
-          `You left ${plan.from.name} with ${tracks} waiting.`,
-          `Bring your queue here? ${coming} will come along.`,
-        ]
-      : [
-          `You have ${tracks} waiting in ${plan.from.name}.`,
-          `Move your queue here? ${coming} will come along and you will leave the rotation there.`,
-        ];
-    lines.push(
-
+    const lines = [
+      `You have ${plan.tracks.length} track${plan.tracks.length === 1 ? '' : 's'} waiting in ${plan.from.name}.`,
+      `Move your queue here? ${coming} will come along. If you were in the queue there, you go to the back of this one.`,
       ...(leaving.length > 0
         ? ['', 'This station will not take:', ...leaving.map((track) => `• ${track.title}: ${track.refused}`)]
         : []),
-    );
+    ];
     if (!window.confirm(lines.join('\n'))) return false;
     await apiRequest(`${stationApi}/queue/move`, { method: 'POST' });
     return true;
@@ -540,9 +555,14 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     await mutate(`/api/queue/${queueItemId}/notice`, 'DELETE');
   };
 
-  const moderateQueueItem = async (action: 'remove' | 'block', item: QueueItem) => {
+  const moderateQueueItem = async (action: 'remove' | 'block' | 'kick', item: QueueItem) => {
     if (action === 'block') {
       setBlockTarget({ item, fromPlayer: false });
+      return;
+    }
+    if (action === 'kick') {
+      const reason = askReason(`Kick ${item.requestedBy?.username ?? 'this listener'} from the queue`);
+      if (reason) await mutate(`/api/queue/${item.id}/kick`, 'POST', { reason });
       return;
     }
     const reason = askReason(`Remove ${item.media.title}`);
@@ -593,14 +613,9 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     }
   };
 
-  /** Onto no station. The queue stays theirs, out of this station's rotation. */
-  const leave = async () => {
-    const waiting = station?.myQueue.length ?? 0;
-    const question = waiting
-      ? `Leave ${station?.station.name}? Your ${waiting} waiting track${waiting === 1 ? '' : 's'} stay in your queue, but nothing plays for you until you join a station again.`
-      : `Leave ${station?.station.name}? The player stops until you join a station again.`;
-    if (!window.confirm(question)) return;
-    await mutate(`${stationApi}/tune-in`, 'DELETE');
+  /** In or out of the rotation. Either way the listener keeps listening and keeps their queue. */
+  const toggleQueue = async () => {
+    await mutate(`${stationApi}/queue/seat`, station?.inQueue ? 'DELETE' : 'PUT');
   };
 
   const setOnAir = async (onAir: boolean) => {
@@ -675,17 +690,6 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
 
         <section className="request-section">
           <h2>Request a track</h2>
-          {station?.me && station.tunedStation === null && (
-            <p className="tuned-elsewhere">
-              <span>
-                You are not on a station.
-                {station.myQueue.length > 0 && ' Your queue is kept for when you join one.'}
-              </span>
-              <button type="button" disabled={busy} onClick={() => void tuneIn()}>
-                <RadioTower size={15} /> Join this station
-              </button>
-            </p>
-          )}
           {station?.tunedStation && station.tunedStation.slug !== station.station.slug && (
             <p className="tuned-elsewhere">
               <span>
@@ -926,9 +930,31 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
         <div className="queue-heading">
           <div>
             <h2>Up next</h2>
-            <span>{station?.queue.length ?? 0} waiting · one turn each</span>
+            <span>
+              {station?.queue.length ?? 0} waiting · one turn each
+              {station?.me && ` · ${seatStatus(station)}`}
+            </span>
           </div>
-          <Clock3 size={18} />
+          {station?.me ? (
+            <button
+              type="button"
+              className="queue-toggle"
+              aria-pressed={station.inQueue}
+              disabled={busy || (!station.inQueue && station.myQueue.length === 0)}
+              title={
+                station.inQueue
+                  ? 'Step out of the rotation. You keep listening and keep your queue.'
+                  : station.myQueue.length === 0
+                    ? 'Add a track to your queue first. The queue plays from it.'
+                    : 'Take a place at the back of the rotation, so your queue plays on your turn.'
+              }
+              onClick={() => void toggleQueue()}
+            >
+              {station.inQueue ? 'Leave queue' : 'Join queue'}
+            </button>
+          ) : (
+            <Clock3 size={18} />
+          )}
         </div>
         {station?.queue.length ? (
           <ol className="queue-list">
@@ -946,6 +972,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
                     index={index}
                     canBlock={moderator}
                     canRemove={owner}
+                    canKick={moderator}
                     busy={busy}
                     onModerate={(action, selected) => void moderateQueueItem(action, selected)}
                     onMove={moderator && !onAir ? (selected, destination) => void moveStationTrack(selected, destination) : undefined}
@@ -1005,19 +1032,13 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
                 <h2>Your queue</h2>
                 <span>
                   {station.myQueue.length
-                    ? station.tunedStation === null
-                      ? `${station.myQueue.length} waiting · kept until you join a station`
-                      : `${station.myQueue.length} waiting · the top one plays on your turn`
+                    ? station.inQueue
+                      ? `${station.myQueue.length} waiting · the top one plays on your turn`
+                      : `${station.myQueue.length} waiting · plays once you join the queue`
                     : 'Nothing queued'}
                 </span>
               </div>
-              {station.tunedStation?.slug === station.station.slug ? (
-                <button type="button" className="text-button" disabled={busy} onClick={() => void leave()}>
-                  Leave station
-                </button>
-              ) : (
-                <ListMusic size={18} />
-              )}
+              <ListMusic size={18} />
             </div>
             {station.myQueue.length > 0 && (
               <ol className="queue-list">

@@ -36,7 +36,11 @@ const listener = {
   topEmote: null,
 } as const;
 /** Who the station API says is asking, and which station they are on. */
-let session: { me: typeof listener | null; tuned: string | null } = { me: null, tuned: null };
+let session: { me: typeof listener | null; tuned: string | null; inQueue: boolean } = {
+  me: null,
+  tuned: null,
+  inQueue: false,
+};
 /** Changes to the station snapshot for one test. */
 let station: Partial<StationSnapshot> = {};
 
@@ -60,6 +64,8 @@ function snapshot(slug: string, name: string): StationSnapshot {
     me: session.me,
     myStationRole: null,
     tunedStation: session.tuned ? { slug: session.tuned, name: 'DGG Radio' } : null,
+    inQueue: session.inQueue,
+    queueNotice: null,
     current,
     currentGenres: null,
     queue: [],
@@ -92,7 +98,7 @@ class FakeSocket {
 const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
 
 beforeEach(() => {
-  session = { me: null, tuned: null };
+  session = { me: null, tuned: null, inQueue: false };
   station = {};
   FakeSocket.opened = [];
   window.localStorage.clear();
@@ -100,8 +106,12 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: RequestInfo | URL) => {
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith('/queue/seat')) {
+        session = { ...session, inQueue: init?.method === 'PUT' };
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as Response);
+      }
       if (url.includes('/api/playlists')) {
         return Promise.resolve({
           ok: false,
@@ -197,28 +207,50 @@ describe('moving between the listener pages', () => {
     link.remove();
   });
 
-  it('stops the player and drops the connection for a listener who leaves, and starts again on joining', async () => {
-    session = { me: listener, tuned: 'main' };
+  it('joins and leaves the queue from one toggle while the music keeps playing', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = {
+      myQueue: [
+        { ...current, id: '88888888-8888-4888-8888-888888888888', media: { ...current.media, title: 'Mine Waiting' } } as unknown as QueueItem,
+      ],
+    };
     window.history.replaceState(null, '', '/');
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Playing Now');
-    await waitFor(() => expect(open()).toHaveLength(1));
+    const panel = player();
 
-    session = { me: listener, tuned: null };
-    await act(async () => open()[0]!.onmessage?.());
-    await screen.findByRole('button', { name: /Join this station/ });
-    expect(open()).toHaveLength(0);
-    expect(screen.queryByText('Playing Now')).toBeNull();
+    const toggle = await screen.findByRole('button', { name: 'Join queue' });
+    expect(screen.getByText(/you are not in the queue/)).toBeDefined();
+    fireEvent.click(toggle);
+    await screen.findByRole('button', { name: 'Leave queue' });
+    expect(screen.getByText(/you are in the queue/)).toBeDefined();
 
-    fireEvent.click(screen.getByRole('link', { name: 'History' }));
-    expect(screen.getByText(/Your queue is kept until you join one/)).toBeDefined();
-    fireEvent.click(screen.getByRole('link', { name: 'Back to DGG Radio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave queue' }));
+    await screen.findByRole('button', { name: 'Join queue' });
 
-    session = { me: listener, tuned: 'main' };
-    fireEvent.click(await screen.findByRole('button', { name: /Join this station/ }));
-    await screen.findByText('Playing Now');
-    await waitFor(() => expect(open()).toHaveLength(1));
-  }, 30_000);
+    // Still listening the whole time: one player, one connection.
+    expect(player()).toBe(panel);
+    expect(screen.getByText('Playing Now')).toBeDefined();
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(open()).toHaveLength(1);
+  });
+
+  it('cannot join with an empty queue', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const toggle = await screen.findByRole('button', { name: 'Join queue' });
+    expect((toggle as HTMLButtonElement).disabled).toBe(true);
+    expect(toggle.getAttribute('title')).toMatch(/Add a track to your queue first/);
+  });
+
+  it('tells a listener once that a moderator took them out of the queue', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { queueNotice: 'A moderator took you out of the queue.' };
+    window.history.replaceState(null, '', '/history');
+    render(<RadioApp apiUrl={API} pagePath="/history" />);
+    expect(await screen.findByText('A moderator took you out of the queue.')).toBeDefined();
+  });
 });
 
 describe('the queue while someone is playing', () => {

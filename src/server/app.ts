@@ -92,7 +92,10 @@ import {
   reorderMyQueue,
   reorderStationQueue,
   getStationSnapshot,
-  leaveStation,
+  isInQueue,
+  joinQueue,
+  kickFromQueue,
+  leaveQueue,
   moveQueue,
   planQueueMove,
   setOnAir,
@@ -481,6 +484,7 @@ export function createApp(dependencies: AppDependencies) {
         listenerCount: dependencies.listenerCount(),
         stations: user ? await stationAccessOf(user) : { owned: [], canCreate: false },
         tunedStation: user ? await tunedStationOf(user) : null,
+        inQueue: user ? await isInQueue(user.id) : false,
       });
     })
     .get('/api/stations', async (context) => {
@@ -815,17 +819,21 @@ export function createApp(dependencies: AppDependencies) {
     )
     // Queueing here while queued in another station asks first: this says what
     // moving would bring and leave behind, and the POST does it.
-    // Tuning in, which brings back tracks left waiting here. With tracks
-    // waiting elsewhere it is refused, and the queue move below is how to
-    // bring them along.
+    // Tuning in with nothing waiting. With tracks waiting elsewhere it is
+    // refused, and the queue move below is how to bring them along.
     .put('/api/stations/:slug/tune-in', requireUser, inStation, async (context) => {
       await tuneIn(context.get('stationId'), context.get('user'));
+      return context.json({ ok: true });
+    })
+    // Being in the rotation is its own choice, apart from listening and from
+    // adding tracks: PUT takes a seat at the back, DELETE gives it up.
+    .put('/api/stations/:slug/queue/seat', requireUser, inStation, async (context) => {
+      await joinQueue(context.get('stationId'), context.get('user'));
       dependencies.onStationChanged(context.get('stationId'));
       return context.json({ ok: true });
     })
-    // Leaving: onto no station, with the queue kept but out of this rotation.
-    .delete('/api/stations/:slug/tune-in', requireUser, inStation, async (context) => {
-      await leaveStation(context.get('stationId'), context.get('user'));
+    .delete('/api/stations/:slug/queue/seat', requireUser, inStation, async (context) => {
+      await leaveQueue(context.get('stationId'), context.get('user'));
       dependencies.onStationChanged(context.get('stationId'));
       return context.json({ ok: true });
     })
@@ -936,6 +944,22 @@ export function createApp(dependencies: AppDependencies) {
         const { reason } = context.req.valid('json');
         await removeQueuedTrack(id, reason, context.get('user'));
         captureServerEvent(context.get('user').id, 'queue_item_removed');
+        dependencies.onStationChanged(context.get('stationId'));
+        return context.json({ ok: true });
+      },
+    )
+    // Taking someone out of the rotation, not a track out of the queue: their
+    // own queue stays, and they can join again.
+    .post(
+      '/api/queue/:id/kick',
+      requireUser,
+      zValidator('param', idParamSchema),
+      requireStationRole('mod', itemStation),
+      zValidator('json', removeQueueItemSchema),
+      async (context) => {
+        const { id } = context.req.valid('param');
+        await kickFromQueue(id, context.req.valid('json').reason, context.get('user'));
+        captureServerEvent(context.get('user').id, 'listener_kicked_from_queue');
         dependencies.onStationChanged(context.get('stationId'));
         return context.json({ ok: true });
       },

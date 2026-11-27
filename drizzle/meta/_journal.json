@@ -267,6 +267,13 @@
       "when": 1795775898801,
       "tag": "0037_leave_station",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1795781630112,
+      "tag": "0038_queue_seat",
+      "breakpoints": true
     }
   ]
 }

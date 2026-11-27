@@ -888,8 +888,10 @@ export interface SessionSnapshot {
   listenerCount: number;
   /** The stations the signed-in user owns, and whether they may create one now. */
   stations: { owned: OwnedStation[]; canCreate: boolean };
-  /** The station the signed-in user is on, where their requests go. Null when signed out or on no station. */
+  /** Where the signed-in user's requests go, or null when nobody is signed in. */
   tunedStation: OwnedStation | null;
+  /** Whether the signed-in user holds a place in a station's rotation. */
+  inQueue: boolean;
 }
 
 /**
@@ -926,8 +928,16 @@ export interface StationSnapshot {
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */
   myStationRole: StationRole | null;
-  /** The station the signed-in user is on, where their requests go. Null when signed out or on no station. */
+  /** Where the signed-in user's requests go, or null when nobody is signed in. */
   tunedStation: OwnedStation | null;
+  /**
+   * Whether the signed-in user is in this station's rotation, so the top of
+   * their own queue plays on their turn. Adding tracks never puts them there;
+   * Join queue does.
+   */
+  inQueue: boolean;
+  /** Something to tell the signed-in user once, such as a moderator taking them out of the queue. */
+  queueNotice: string | null;
   current: QueueItem | null;
   /**
    * What the track playing now is. Null while nobody knows, which includes the

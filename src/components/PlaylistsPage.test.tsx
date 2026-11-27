@@ -138,7 +138,7 @@ describe('PlaylistsPage', () => {
     const queueAll = await screen.findByRole('button', { name: /Add playlist to queue/i });
     fireEvent.click(queueAll);
 
-    const summary = await screen.findByText('Added 1 of 2 tracks to your queue.');
+    const summary = await screen.findByText(/^Added 1 of 2 tracks to your queue./);
     const report = summary.closest('.playlist-report')!;
     expect(report.textContent).toContain(recent.title);
     expect(report.textContent).toContain('Try again in 42 minutes');
@@ -151,7 +151,7 @@ describe('PlaylistsPage', () => {
     render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
 
     fireEvent.click(await screen.findByRole('button', { name: /Add playlist to queue/i }));
-    await waitFor(() => expect(screen.getByText('Added 1 of 2 tracks to your queue.')).toBeDefined());
+    await waitFor(() => expect(screen.getByText(/^Added 1 of 2 tracks to your queue./)).toBeDefined());
 
     const titles = screen.getAllByRole('link').map((node) => node.textContent);
     expect(titles).toContain(kept.title);

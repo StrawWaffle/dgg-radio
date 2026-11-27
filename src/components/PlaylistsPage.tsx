@@ -1,6 +1,6 @@
 import { stationPath } from '../client/station';
 import { useToast } from './Toasts';
-import { useTunedStation } from './useTunedStation';
+import { addedMessage, useTunedStation } from './useTunedStation';
 import {
   ArrowDownToLine,
   ArrowUpToLine,
@@ -245,17 +245,17 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   }
 
   function queueTrack(mediaId: string) {
-    if (!detail || !tuned) return;
+    if (!detail) return;
     void act(async () => {
-      await call(`/api/stations/${tuned.slug}/playlists/${detail.id}/tracks/${mediaId}/queue`, 'POST');
-    }, `Added the track to your queue on ${tuned.name}.`);
+      await call(`/api/stations/${tuned.station.slug}/playlists/${detail.id}/tracks/${mediaId}/queue`, 'POST');
+    }, addedMessage('the track', tuned));
   }
 
   function queueAll() {
-    if (!detail || !tuned) return;
+    if (!detail) return;
     void act(async () => {
       const result = await call<PlaylistQueueResult>(
-        `/api/stations/${tuned.slug}/playlists/${detail.id}/queue`,
+        `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue`,
         'POST',
       );
       setQueueResult(result);
@@ -311,18 +311,12 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
             </header>
 
             <p className="playlists-tuned">
-              {tuned ? (
-                <>
-                  Tracks you queue from here go to{' '}
-                  <a href={stationPath(tuned.slug)}>{tuned.name}</a>. Tune in to another station from its
-                  page to queue there instead.
-                </>
-              ) : (
-                <>
-                  You are not on a station. Join one from <a href={sitePath('/stations')}>its page</a> to
-                  queue from here.
-                </>
-              )}
+              Tracks you queue from here go to your queue on{' '}
+              <a href={stationPath(tuned.station.slug)}>{tuned.station.name}</a>.{' '}
+              {tuned.inQueue
+                ? 'You are in its queue, so they play on your turn.'
+                : 'They play once you Join queue there.'}{' '}
+              Tune in to another station from its page to queue there instead.
             </p>
 
             <section
@@ -421,7 +415,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           <span>{detail.trackCount} track{detail.trackCount === 1 ? '' : 's'}</span>
                         </div>
                         <div className="playlist-detail-actions">
-                          <button type="button" disabled={busy || !tuned || detail.tracks.length === 0} onClick={queueAll}>
+                          <button type="button" disabled={busy || detail.tracks.length === 0} onClick={queueAll}>
                             <Play size={15} /> Add playlist to queue
                           </button>
                           <button type="button" disabled={busy} onClick={rename} title="Rename playlist">
@@ -435,7 +429,10 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
 
                       {queueResult && (
                         <div className="playlist-report">
-                          <p>Added {queueResult.added} of {queueResult.attempted} tracks to your queue.</p>
+                          <p>
+                            Added {queueResult.added} of {queueResult.attempted} tracks to your queue.
+                            {!tuned.inQueue && ` They play once you Join queue on ${tuned.station.name}.`}
+                          </p>
                           {queueResult.skipped.length > 0 && (
                             <ul>
                               {queueResult.skipped.map((item) => (
@@ -443,7 +440,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                               ))}
                             </ul>
                           )}
-                          {queueResult.added > 0 && <a href={sitePath('/player')}>Open the station</a>}
+                          {queueResult.added > 0 && <a href={stationPath(tuned.station.slug)}>Open the station</a>}
                         </div>
                       )}
 
@@ -544,7 +541,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                                 <button type="button" disabled={busy || index === detail.tracks.length - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
                               </div>
                               <div className="playlist-track-actions">
-                                <button type="button" disabled={busy || !tuned} onClick={() => queueTrack(track.media.id)} title="Add to queue"><Play size={15} /></button>
+                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue"><Play size={15} /></button>
                                 <SaveToPlaylistButton
                                   target={{ kind: 'media', mediaId: track.media.id, title: track.media.title }}
                                   library={library}

@@ -94,17 +94,20 @@ export async function findStationIdBySlug(
   return station?.id ?? null;
 }
 
-/** The station someone is on, or null when they have left every station. */
+/** The station someone is tuned to, or the main one when they have never tuned anywhere. */
 export async function tunedStationOf(
   user: Pick<AuthenticatedUser, 'id'>,
   db: Database = getDatabase(),
-): Promise<OwnedStation | null> {
+): Promise<OwnedStation> {
   const [row] = await db
     .select({ slug: stations.slug, name: stations.name })
     .from(users)
-    .innerJoin(stations, eq(stations.id, users.tunedStationId))
+    .innerJoin(
+      stations,
+      eq(stations.id, sql`coalesce(${users.tunedStationId}, ${MAIN_STATION_ID}::uuid)`),
+    )
     .where(eq(users.id, user.id));
-  return row ?? null;
+  return row ?? { slug: 'main', name: 'DGG Radio' };
 }
 
 /**
