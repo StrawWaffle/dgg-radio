@@ -246,9 +246,9 @@
 .now-controls {
   min-height: 52px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
   border: 1px solid var(--line);
   border-top: 0;
   border-radius: 0 0 9px 9px;
@@ -264,29 +264,84 @@
   gap: 7px;
 }
 
-.vote-group button,
-.admin-actions button {
-  min-height: 34px;
+/*
+ * Up, Down and Like under the player: three equal buttons with a word and a
+ * count each. The moderators' tools sit after them, smaller and quieter.
+ */
+.vote-button,
+.vote-group .save-playlist-button,
+.vote-group .save-playlist-more {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 7px;
-  padding: 0 11px;
+  font-size: 15px;
 }
 
-.vote-group > span {
-  margin-left: 4px;
+.vote-button,
+.vote-group .save-playlist-button {
+  min-width: 104px;
+  padding: 0 16px;
+}
+
+.vote-group .save-playlist-more {
+  padding: 0 9px;
+}
+
+.vote-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+}
+
+.vote-button.is-active .vote-count {
+  color: inherit;
+}
+
+.vote-up.is-active {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.vote-down.is-active {
+  border-color: var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.vote-group .save-playlist-button.is-saved,
+.vote-group .save-playlist-button.is-saved + .save-playlist-more {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-soft);
+}
+
+.vote-hint {
   color: var(--faint);
   font-size: 15px;
 }
 
-.vote-active.vote-up {
-  border-color: var(--success-line);
-  color: var(--success);
+.admin-actions {
+  margin-left: auto;
+  padding-left: 12px;
+  border-left: 1px solid var(--line);
+  flex-wrap: wrap;
 }
 
-.vote-active.vote-down {
-  border-color: var(--danger-line);
-  color: var(--danger);
+.admin-actions button {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-color: var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.admin-actions button:hover:not(:disabled) {
+  color: var(--text);
 }
 
 .request-section,
@@ -771,6 +826,43 @@
     align-items: center;
     flex-direction: row;
     flex-wrap: wrap;
+  }
+
+  /* The three fill the row; Up and Down keep their words for screen readers only. */
+  .vote-group {
+    width: 100%;
+  }
+
+  .vote-button,
+  .vote-group .save-playlist {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .vote-group .save-playlist-button {
+    flex: 1;
+    min-width: 0;
+    padding: 0 10px;
+  }
+
+  .vote-button {
+    padding: 0 10px;
+  }
+
+  .vote-button .vote-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .admin-actions {
+    width: 100%;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
   }
 
   .admin-actions {

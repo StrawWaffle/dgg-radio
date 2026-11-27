@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock3,
   ExternalLink,
+  Heart,
   ListMusic,
   RadioTower,
   SkipForward,
@@ -653,36 +654,53 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     <>
       <div className="main-column">
         <section className="now-controls">
+          {/* Up, Down and Like: three equal buttons, each active state a colour, an icon and a word. */}
           <div className="vote-group" aria-label="Vote on the current track">
             <button
-              className={station?.current?.myVote === 1 ? 'vote-active vote-up' : ''}
+              className={`vote-button vote-up${station?.current?.myVote === 1 ? ' is-active' : ''}`}
               type="button"
+              aria-pressed={station?.current?.myVote === 1}
               disabled={!station?.me || !station.current || busy}
               onClick={() => void vote(1)}
             >
-              <ThumbsUp size={17} /> {station?.current?.upvotes ?? 0}
+              <ThumbsUp size={17} fill={station?.current?.myVote === 1 ? 'currentColor' : 'none'} />
+              <span className="vote-word">Up</span>{' '}
+              <span className="vote-count">{station?.current?.upvotes ?? 0}</span>
             </button>
             <button
-              className={station?.current?.myVote === -1 ? 'vote-active vote-down' : ''}
+              className={`vote-button vote-down${station?.current?.myVote === -1 ? ' is-active' : ''}`}
               type="button"
+              aria-pressed={station?.current?.myVote === -1}
               disabled={!station?.me || !station.current || busy}
               onClick={() => void vote(-1)}
             >
-              <ThumbsDown size={17} /> {station?.current?.downvotes ?? 0}
+              <ThumbsDown size={17} fill={station?.current?.myVote === -1 ? 'currentColor' : 'none'} />
+              <span className="vote-word">Down</span>{' '}
+              <span className="vote-count">{station?.current?.downvotes ?? 0}</span>
             </button>
-            {!station?.me && <span>Sign in to vote</span>}
+            {station?.me && station.current ? (
+              <SaveToPlaylistButton
+                key={station.current.media.id}
+                target={{
+                  kind: 'media',
+                  mediaId: station.current.media.id,
+                  title: station.current.media.title,
+                }}
+                library={playlistLibrary}
+              />
+            ) : (
+              // Signed out or nothing playing: the same control, waiting.
+              <span className="save-playlist">
+                <button type="button" className="save-playlist-button" disabled>
+                  <Heart size={17} /> <span>Like</span>
+                </button>
+                <button type="button" className="save-playlist-more" disabled aria-label="Save to a playlist">
+                  <ChevronDown size={15} />
+                </button>
+              </span>
+            )}
           </div>
-          {station?.me && station.current && (
-            <SaveToPlaylistButton
-              key={station.current.media.id}
-              target={{
-                kind: 'media',
-                mediaId: station.current.media.id,
-                title: station.current.media.title,
-              }}
-              library={playlistLibrary}
-            />
-          )}
+          {!station?.me && <span className="vote-hint">Sign in to vote</span>}
           {moderator && station && (
             <div className="admin-actions">
               {station.current && (

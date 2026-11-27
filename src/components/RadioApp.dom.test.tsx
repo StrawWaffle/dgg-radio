@@ -43,6 +43,8 @@ let session: { me: typeof listener | null; tuned: string | null; inQueue: boolea
 };
 /** Changes to the station snapshot for one test. */
 let station: Partial<StationSnapshot> = {};
+/** What /api/playlists answers; signed out unless a test says otherwise. */
+let playlists: unknown = null;
 
 function snapshot(slug: string, name: string): StationSnapshot {
   return {
@@ -100,6 +102,7 @@ const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
 beforeEach(() => {
   session = { me: null, tuned: null, inQueue: false };
   station = {};
+  playlists = null;
   FakeSocket.opened = [];
   window.localStorage.clear();
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -111,6 +114,9 @@ beforeEach(() => {
       if (url.endsWith('/queue/seat')) {
         session = { ...session, inQueue: init?.method === 'PUT' };
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as Response);
+      }
+      if (url.includes('/api/playlists') && playlists) {
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(playlists) } as Response);
       }
       if (url.includes('/api/playlists')) {
         return Promise.resolve({
@@ -250,6 +256,38 @@ describe('moving between the listener pages', () => {
     window.history.replaceState(null, '', '/history');
     render(<RadioApp apiUrl={API} pagePath="/history" />);
     expect(await screen.findByText('A moderator took you out of the queue.')).toBeDefined();
+  });
+});
+
+describe('voting and liking under the player', () => {
+  const LIKED = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+  it('marks your vote and Liked as pressed, with words as well as colour', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { current: { ...current, myVote: 1, upvotes: 3, downvotes: 1 } as unknown as QueueItem };
+    playlists = {
+      playlists: [{ id: LIKED, name: 'Liked', builtIn: true, trackCount: 1, updatedAt: new Date().toISOString() }],
+      memberships: { [current.media.id]: [LIKED] },
+    };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+
+    const up = await screen.findByRole('button', { name: /^Up 3$/ });
+    expect(up.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Down 1$/ }).getAttribute('aria-pressed')).toBe('false');
+    const like = await screen.findByRole('button', { name: `Unlike ${current.media.title}` });
+    expect(like.getAttribute('aria-pressed')).toBe('true');
+    expect(like.textContent).toContain('Liked');
+    expect(screen.getByRole('button', { name: `Save ${current.media.title} to a playlist` })).toBeDefined();
+  });
+
+  it('shows the same three, disabled, to someone signed out', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Sign in to vote');
+    for (const name of [/^Up \d+$/, /^Down \d+$/, /^Like$/]) {
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    }
   });
 });
 
