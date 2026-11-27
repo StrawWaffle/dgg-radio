@@ -292,6 +292,30 @@ describe('voting and liking under the player', () => {
   });
 });
 
+describe('shuffling your queue', () => {
+  const waiting = (id: string, title: string) =>
+    ({ ...current, id, media: { ...current.media, id: `${id.slice(0, -1)}9`, title } }) as unknown as QueueItem;
+
+  it('offers the shuffle only with two or more tracks waiting', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { myQueue: [waiting('a1111111-1111-4111-8111-111111111111', 'Only One')] };
+    window.history.replaceState(null, '', '/');
+    const { unmount } = render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Only One');
+    expect(screen.queryByRole('button', { name: 'Shuffle your queue' })).toBeNull();
+    unmount();
+
+    station = {
+      myQueue: [
+        waiting('a1111111-1111-4111-8111-111111111111', 'First Waiting'),
+        waiting('b2222222-2222-4222-8222-222222222222', 'Second Waiting'),
+      ],
+    };
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    expect(await screen.findByRole('button', { name: 'Shuffle your queue' })).toBeDefined();
+  });
+});
+
 describe('arranging the station page', () => {
   it('folds the queue and sizes the video with CSS alone, and remembers both', async () => {
     window.history.replaceState(null, '', '/');

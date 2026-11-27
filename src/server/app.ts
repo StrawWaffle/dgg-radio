@@ -91,6 +91,7 @@ import {
   enqueueMedia,
   dismissQueueNotice,
   reorderMyQueue,
+  shuffleMyQueue,
   reorderStationQueue,
   getStationSnapshot,
   isInQueue,
@@ -914,6 +915,12 @@ export function createApp(dependencies: AppDependencies) {
       await reorderMyQueue(orderedIds, context.get('user'));
       // A listener queues in one station, so any of their tracks names it.
       dependencies.onStationChanged(await stationOfQueueItem(orderedIds[0]!));
+      return context.json({ ok: true });
+    })
+    // The listener's own queue in a random order; only theirs, only what waits.
+    .post('/api/queue/shuffle', requireUser, async (context) => {
+      const stationId = await shuffleMyQueue(context.get('user'));
+      if (stationId) dependencies.onStationChanged(stationId);
       return context.json({ ok: true });
     })
     .patch(

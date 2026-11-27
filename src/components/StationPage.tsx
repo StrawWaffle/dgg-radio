@@ -7,6 +7,7 @@ import {
   Clock3,
   ExternalLink,
   Heart,
+  Shuffle,
   ListMusic,
   RadioTower,
   SkipForward,
@@ -570,6 +571,10 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     [station?.current?.requestedBy?.id, station?.queue, mutate],
   );
 
+  const shuffleQueue = async () => {
+    if (await mutate('/api/queue/shuffle', 'POST')) toast('Shuffled your queue', 'info');
+  };
+
   const withdrawMyTrack = async (item: QueueItem) => {
     await mutate(`/api/queue/${item.id}`, 'DELETE');
   };
@@ -1117,12 +1122,26 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                     : 'Nothing queued'}
                 </span>
               </div>
+              <div className="queue-heading-actions">
+              {station.myQueue.length >= 2 && (
+                <button
+                  type="button"
+                  className="icon-button queue-shuffle"
+                  aria-label="Shuffle your queue"
+                  title="Shuffle your queue"
+                  disabled={busy}
+                  onClick={() => void shuffleQueue()}
+                >
+                  <Shuffle size={16} />
+                </button>
+              )}
               <FoldButton
                 folded={layout.myQueueCollapsed}
                 controls="my-queue-body"
                 name="your queue"
                 onToggle={() => layout.setMyQueueCollapsed(!layout.myQueueCollapsed)}
               />
+              </div>
             </div>
             <div id="my-queue-body" className="queue-panel-body" hidden={layout.myQueueCollapsed}>
               {station.myQueue.length > 0 && (

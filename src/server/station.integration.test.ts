@@ -88,6 +88,8 @@ const {
   moveQueue,
   planQueueMove,
   setOnAir,
+  shuffleMyQueue,
+  shuffled,
   StationError,
   skipCurrentTrack,
   tuneIn,
@@ -553,6 +555,43 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
     const seats = await db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, nathan.id));
     expect(seats).toEqual([]);
+  });
+
+  it("shuffles only the listener's own waiting tracks, keeping every one", async () => {
+    await ensureStationExists(MAIN_STATION_ID, db);
+    const nathan = await createUser('picklesnathan');
+    const swagy = await createUser('swagy');
+    const ids = Array.from({ length: 8 }, (_, index) => `n${String(index).padStart(10, '0')}`);
+    const theirs = ['s0000000000', 's0000000001', 's0000000002'];
+    const playing = track('p0000000000');
+    resolveTracks(...[...ids, ...theirs].map((id) => track(id)), playing);
+    // A track of nathan's playing now stays where it is.
+    await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    for (const id of ids) await enqueueMedia(MAIN_STATION_ID, track(id).canonicalUrl, nathan, db);
+    for (const id of theirs) await enqueueMedia(MAIN_STATION_ID, track(id).canonicalUrl, swagy, db);
+    const order = async (user: AuthenticatedUser) =>
+      (await getStationSnapshot(MAIN_STATION_ID, user, 1, db)).myQueue.map((item) => item.media.providerMediaId);
+
+    let after = await order(nathan);
+    // One in 40,320 shuffles leaves it as it was, so a few tries make that vanish.
+    for (let tries = 0; tries < 5 && after.join() === ids.join(); tries += 1) {
+      await shuffleMyQueue(nathan, db);
+      after = await order(nathan);
+    }
+    expect(after).not.toEqual(ids);
+    expect([...after].sort()).toEqual([...ids].sort());
+    expect(await order(swagy)).toEqual(theirs);
+    expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current?.media.providerMediaId).toBe(
+      playing.providerMediaId,
+    );
+  });
+
+  it('shuffles with Fisher–Yates over the random draws it is given', () => {
+    // Drawing zero every time rotates the list by one: each item swaps with the first.
+    expect(shuffled([1, 2, 3, 4], () => 0)).toEqual([2, 3, 4, 1]);
+    // Drawing the top every time leaves it as it was.
+    expect(shuffled([1, 2, 3, 4], (max) => max - 1)).toEqual([1, 2, 3, 4]);
+    expect(shuffled([])).toEqual([]);
   });
 
   it("puts an Add next request at the top of a listener's own queue", async () => {

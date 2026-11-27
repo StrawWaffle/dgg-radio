@@ -35,6 +35,7 @@ import {
 } from './db/schema';
 import { getEnv } from './env';
 import { listJammers } from './community';
+import { randomInt } from 'node:crypto';
 import { enrichTrack } from './enrichment';
 import { nowPlayingGenres } from './genre';
 import {
@@ -1148,6 +1149,36 @@ export async function reorderMyQueue(
   });
   // One station at a time, so every track of theirs is in the same one.
   if (mine[0]) await bumpRevision(mine[0].stationId, db);
+}
+
+/** Fisher–Yates over a copy, drawing from the operating system's random source. */
+export function shuffled<T>(items: readonly T[], random: (max: number) => number = randomInt): T[] {
+  const result = [...items];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const other = random(index + 1);
+    [result[index], result[other]] = [result[other]!, result[index]!];
+  }
+  return result;
+}
+
+/**
+ * Puts the listener's own waiting tracks in a random order. Only what is
+ * queued moves: a track of theirs already playing is the station's. Nothing
+ * waiting is chosen ahead of time either, since the rotation takes the top of
+ * their queue when their turn comes, so the new top is what plays next.
+ * Answers the station the queue is in, or null when there was nothing to move.
+ */
+export async function shuffleMyQueue(
+  user: AuthenticatedUser,
+  db: Database = getDatabase(),
+): Promise<string | null> {
+  const mine = await db
+    .select({ id: queueItems.id, stationId: queueItems.stationId })
+    .from(queueItems)
+    .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')));
+  if (mine.length < 2) return mine[0]?.stationId ?? null;
+  await reorderMyQueue(shuffled(mine.map(({ id }) => id)), user, db);
+  return mine[0]!.stationId;
 }
 
 function orderedStationQueueRows(activeRows: QueueRow[], currentQueueItemId: string | null): QueueRow[] {
