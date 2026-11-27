@@ -272,6 +272,26 @@
  * Up, Down and Like under the player: three equal buttons with a word and a
  * count each. The moderators' tools are in the queue column (.mod-bar).
  */
+.now-controls .vote-group {
+  width: 100%;
+  justify-content: space-evenly;
+}
+
+.now-controls .vote-button,
+.now-controls .vote-group .save-playlist {
+  flex: 1 1 0;
+  max-width: 220px;
+}
+
+.now-controls .vote-group .save-playlist-button {
+  flex: 1;
+}
+
+/* Icons keep their size however narrow the button gets. */
+.vote-group button svg {
+  flex-shrink: 0;
+}
+
 .vote-button,
 .vote-group .save-playlist-button,
 .vote-group .save-playlist-more {
@@ -322,6 +342,8 @@
 }
 
 .vote-hint {
+  width: 100%;
+  text-align: center;
   color: var(--faint);
   font-size: 15px;
 }
