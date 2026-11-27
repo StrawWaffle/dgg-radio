@@ -1025,3 +1025,13 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* A live look at a source, on a dark checkerboard so a transparent background shows as one. */
+.admin-embed-preview {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: repeating-conic-gradient(#1b1c1f 0% 25%, #121315 0% 50%) 0 0 / 16px 16px;
+}

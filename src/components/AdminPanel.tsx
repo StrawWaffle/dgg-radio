@@ -833,6 +833,7 @@ const CONNECTION_LABELS = {
   station: 'Station page',
   'embed-player': 'Synchronized video player',
   'embed-playing': 'Now-playing overlay',
+  'embed-progress': 'Progress bar',
   'embed-queue': 'Upcoming queue',
   'embed-watchers': 'Who is watching',
 } as const;
@@ -1131,10 +1132,11 @@ type SourceOption =
       fallback: string;
       labels?: Record<string, string>;
     }
-  | { kind: 'number'; name: string; label: string; fallback: number; hint?: string };
+  | { kind: 'number'; name: string; label: string; fallback: number; hint?: string }
+  | { kind: 'text'; name: string; label: string; placeholder: string; hint?: string };
 
 function optionDefault(option: SourceOption): string {
-  if (option.kind === 'toggle') return '';
+  if (option.kind === 'toggle' || option.kind === 'text') return '';
   if (option.kind === 'choice') return option.fallback;
   return String(option.fallback);
 }
@@ -1168,6 +1170,8 @@ interface EmbedSourceProps {
   size: string;
   note?: string;
   options?: SourceOption[];
+  /** Shows the source itself under its options, this many pixels high. */
+  preview?: number;
 }
 
 /**
@@ -1175,7 +1179,7 @@ interface EmbedSourceProps {
  * list of prebuilt variants. One option makes two variants and five make
  * thirty-two, which is not a list anybody reads.
  */
-function EmbedSource({ origin, station, path, name, size, note, options = [] }: EmbedSourceProps) {
+function EmbedSource({ origin, station, path, name, size, note, options = [], preview }: EmbedSourceProps) {
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const sourcePath = buildSourcePath(path, options, chosen, station);
   const url = `${origin}${sourcePath}`;
@@ -1185,7 +1189,7 @@ function EmbedSource({ origin, station, path, name, size, note, options = [] }: 
   return (
     <li>
       <div className="admin-embed-head">
-        <a className="admin-link" href={sourcePath} target="_blank" rel="noreferrer">
+        <a className="admin-link" href={`${BASE_PATH}${sourcePath}`} target="_blank" rel="noreferrer">
           {name} <ExternalLink size={13} />
         </a>
         <span className="admin-embed-detail">{size}</span>
@@ -1226,6 +1230,19 @@ function EmbedSource({ origin, station, path, name, size, note, options = [] }: 
                 </label>
               );
             }
+            if (option.kind === 'text') {
+              return (
+                <label key={option.name} title={option.hint}>
+                  {option.label}
+                  <input
+                    type="text"
+                    value={value}
+                    placeholder={option.placeholder}
+                    onChange={(event) => set(option.name, event.currentTarget.value.trim())}
+                  />
+                </label>
+              );
+            }
             return (
               <label key={option.name} title={option.hint}>
                 {option.label}
@@ -1239,6 +1256,11 @@ function EmbedSource({ origin, station, path, name, size, note, options = [] }: 
             );
           })}
         </div>
+      )}
+
+      {preview !== undefined && (
+        // Only once the origin is known, so it never loads the path without the site's base.
+        origin && <iframe className="admin-embed-preview" src={url} title={`${name} preview`} style={{ height: preview }} />
       )}
 
       <div className="admin-embed-url">
@@ -1627,7 +1649,7 @@ function PersonalWatcherSource({
     <div className="admin-personal-watcher">
       <div className="admin-embed-head">
         <h3>Your watcher source</h3>
-        <a className="admin-link" href={sourcePath} target="_blank" rel="noreferrer">
+        <a className="admin-link" href={`${BASE_PATH}${sourcePath}`} target="_blank" rel="noreferrer">
           Open <ExternalLink size={13} />
         </a>
       </div>
@@ -1858,6 +1880,47 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
               on: '0',
               label: 'Hide the progress bar',
               hint: 'The bar under the text that fills as the track plays.',
+            },
+          ]}
+        />
+        <EmbedSource
+          origin={origin}
+          station={station}
+          path="/embed/progress"
+          name="Progress bar"
+          size="Any width · 40 high"
+          preview={40}
+          options={[
+            { kind: 'number', name: 'height', label: 'Bar height (px)', fallback: 8, hint: 'From 2 to 80.' },
+            {
+              kind: 'text',
+              name: 'color',
+              label: 'Colour',
+              placeholder: 'accent, or a hex like ff0080',
+              hint: 'Left empty, the station accent.',
+            },
+            {
+              kind: 'choice',
+              name: 'time',
+              label: 'Time text',
+              values: ['none', 'left', 'right'],
+              fallback: 'none',
+              labels: { none: 'None', left: 'Left', right: 'Right' },
+            },
+            {
+              kind: 'choice',
+              name: 'track',
+              label: 'Track darkness',
+              values: ['0', '0.2', '0.35', '0.5', '0.75', '1'],
+              fallback: '0.35',
+              labels: { '0': 'Clear', '0.2': '20%', '0.35': '35%', '0.5': '50%', '0.75': '75%', '1': 'Solid' },
+            },
+            {
+              kind: 'toggle',
+              name: 'idle',
+              on: 'hide',
+              label: 'Hide while nothing plays',
+              hint: 'Otherwise an empty bar stays up.',
             },
           ]}
         />

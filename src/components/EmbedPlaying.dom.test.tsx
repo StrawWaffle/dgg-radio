@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueItem, StationSnapshot } from '../shared/contracts';
-import EmbedView, { playingOptions } from './EmbedView';
+import EmbedView, { playingOptions, progressOptions } from './EmbedView';
 
 const state = vi.hoisted(() => ({ station: null as StationSnapshot | null }));
 vi.mock('./useStationSnapshot', () => ({
@@ -101,5 +101,54 @@ describe('the now-playing card', () => {
     expect(playingOptions('?meta=9').metaScale).toBe(2);
     expect(playingOptions('?meta=huge').metaScale).toBe(1);
     expect(playingOptions('?progress=0').progress).toBe(false);
+  });
+});
+
+describe('the progress bar source', () => {
+  const bar = () => document.querySelector<HTMLElement>('.embed-progress-bar-fill');
+  const barScale = () => Number(/scaleX\(([\d.]+)\)/.exec(bar()?.style.transform ?? '')?.[1]);
+
+  it('fills from the same elapsed time as the now-playing card', () => {
+    state.station = snapshot(0, 0);
+    window.history.replaceState(null, '', '/embed/progress?time=right');
+    render(<EmbedView apiUrl="https://api.test" mode="progress" />);
+    expect(barScale()).toBeCloseTo(30 / 120, 3);
+    expect(screen.getByText('0:30 / 2:00')).toBeDefined();
+
+    act(() => vi.advanceTimersByTime(12_000));
+    expect(barScale()).toBeCloseTo(42 / 120, 2);
+    expect(screen.getByText('0:42 / 2:00')).toBeDefined();
+  });
+
+  it('shows no time unless asked, and an empty bar or nothing while idle', () => {
+    state.station = snapshot(0, 0);
+    window.history.replaceState(null, '', '/embed/progress');
+    render(<EmbedView apiUrl="https://api.test" mode="progress" />);
+    expect(document.querySelector('.embed-progress-time')).toBeNull();
+    cleanup();
+
+    state.station = { ...snapshot(0, 0), current: null } as StationSnapshot;
+    render(<EmbedView apiUrl="https://api.test" mode="progress" />);
+    expect(barScale()).toBe(0);
+    cleanup();
+
+    window.history.replaceState(null, '', '/embed/progress?idle=hide');
+    render(<EmbedView apiUrl="https://api.test" mode="progress" />);
+    expect(bar()).toBeNull();
+  });
+
+  it('reads its options from the URL', () => {
+    expect(progressOptions('')).toEqual({ height: 8, color: 'var(--accent)', time: 'none', track: 0.35, idle: 'empty' });
+    expect(progressOptions('?height=20&color=ff0080&time=left&track=0.8&idle=hide')).toEqual({
+      height: 20,
+      color: '#ff0080',
+      time: 'left',
+      track: 0.8,
+      idle: 'hide',
+    });
+    expect(progressOptions('?height=500&color=%23abc&track=7').height).toBe(80);
+    expect(progressOptions('?color=%23abc').color).toBe('#abc');
+    expect(progressOptions('?color=red;}body{').color).toBe('var(--accent)');
+    expect(progressOptions('?track=-1&time=middle')).toMatchObject({ track: 0, time: 'none' });
   });
 });

@@ -39,7 +39,7 @@ export function createStationSocketUrl(apiUrl: string, connection: StationConnec
 }
 
 export function embedConnectionKind(
-  mode: 'player' | 'playing' | 'queue' | 'watchers',
+  mode: 'player' | 'playing' | 'progress' | 'queue' | 'watchers',
 ): EmbedConnectionKind {
   return `embed-${mode}`;
 }

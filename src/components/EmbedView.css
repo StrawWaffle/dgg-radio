@@ -271,3 +271,42 @@
   font-size: clamp(11px, 1.75vw, 14px);
   line-height: 1.2;
 }
+
+/* The progress bar as its own source (/embed/progress): the width of the source, nothing behind it. */
+.embed-progress-root {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 2px;
+  color: #fff;
+  font-family: var(--font-mono);
+}
+
+.embed-progress-bar {
+  flex: 1;
+  height: var(--embed-progress-height, 8px);
+  overflow: hidden;
+  border-radius: calc(var(--embed-progress-height, 8px) / 2);
+  background: var(--embed-progress-track, rgba(0, 0, 0, 0.35));
+}
+
+.embed-progress-bar-fill {
+  height: 100%;
+  background: var(--embed-progress-colour, var(--accent));
+  transform-origin: left center;
+  transition: transform 0.5s linear;
+}
+
+.embed-progress-time {
+  flex: none;
+  font-size: max(16px, calc(var(--embed-progress-height, 8px) * 1.6));
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 5px #000, 0 0 10px #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed-progress-bar-fill {
+    transition: none;
+  }
+}

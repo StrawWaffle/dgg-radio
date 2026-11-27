@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const embedConnectionKinds = [
   'embed-player',
   'embed-playing',
+  'embed-progress',
   'embed-queue',
   'embed-watchers',
 ] as const;
