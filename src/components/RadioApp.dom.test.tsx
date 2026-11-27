@@ -285,7 +285,7 @@ describe('arranging the station page', () => {
   });
 
   it('folds "Up next" and your own queue separately', async () => {
-    session = { me: listener, tuned: 'main' };
+    session = { me: listener, tuned: 'main', inQueue: false };
     window.history.replaceState(null, '', '/');
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Playing Now');
