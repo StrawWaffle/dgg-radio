@@ -7,28 +7,33 @@ export interface StationLayout {
   /** How big the video is on the station page. Large is theatre: full width, the panels below. */
   videoSize: VideoSize;
   setVideoSize: (size: VideoSize) => void;
-  /** The queue panel folded down to its heading. */
-  queueCollapsed: boolean;
-  setQueueCollapsed: (collapsed: boolean) => void;
+  /** The station's "Up next" folded down to its heading. */
+  upNextCollapsed: boolean;
+  setUpNextCollapsed: (collapsed: boolean) => void;
+  /** The listener's own queue folded down to its heading, apart from "Up next". */
+  myQueueCollapsed: boolean;
+  setMyQueueCollapsed: (collapsed: boolean) => void;
 }
 
 const STORAGE_KEY = 'dgg-radio:station-layout';
 
 interface Stored {
   videoSize: VideoSize;
-  queueCollapsed: boolean;
+  upNextCollapsed: boolean;
+  myQueueCollapsed: boolean;
 }
 
-const DEFAULTS: Stored = { videoSize: 'normal', queueCollapsed: false };
+const DEFAULTS: Stored = { videoSize: 'normal', upNextCollapsed: false, myQueueCollapsed: false };
 
 function read(): Stored {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null');
     if (typeof parsed !== 'object' || parsed === null) return DEFAULTS;
-    const { videoSize, queueCollapsed } = parsed as Partial<Stored>;
+    const { videoSize, upNextCollapsed, myQueueCollapsed } = parsed as Partial<Stored>;
     return {
       videoSize: VIDEO_SIZES.includes(videoSize as VideoSize) ? (videoSize as VideoSize) : DEFAULTS.videoSize,
-      queueCollapsed: queueCollapsed === true,
+      upNextCollapsed: upNextCollapsed === true,
+      myQueueCollapsed: myQueueCollapsed === true,
     };
   } catch {
     return DEFAULTS;
@@ -63,7 +68,9 @@ export function useStationLayout(): StationLayout {
   return {
     videoSize: stored.videoSize,
     setVideoSize: useCallback((videoSize: VideoSize) => update({ videoSize }), [update]),
-    queueCollapsed: stored.queueCollapsed,
-    setQueueCollapsed: useCallback((queueCollapsed: boolean) => update({ queueCollapsed }), [update]),
+    upNextCollapsed: stored.upNextCollapsed,
+    setUpNextCollapsed: useCallback((upNextCollapsed: boolean) => update({ upNextCollapsed }), [update]),
+    myQueueCollapsed: stored.myQueueCollapsed,
+    setMyQueueCollapsed: useCallback((myQueueCollapsed: boolean) => update({ myQueueCollapsed }), [update]),
   };
 }

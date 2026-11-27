@@ -262,9 +262,10 @@ describe('arranging the station page', () => {
     const grid = panel.parentElement!;
     const stage = panel.querySelector('.player-embed');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fold the queue away' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fold Up next away' }));
+    // Signed out there is only "Up next", so folding it folds the whole column.
     expect(grid.classList.contains('queue-collapsed')).toBe(true);
-    expect(document.getElementById('queue-panel-body')!.hidden).toBe(true);
+    expect(document.getElementById('up-next-body')!.hidden).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'L' }));
     expect(grid.classList.contains('video-large')).toBe(true);
@@ -272,14 +273,35 @@ describe('arranging the station page', () => {
     expect(panel.querySelector('.player-embed')).toBe(stage);
     expect(JSON.parse(window.localStorage.getItem('dgg-radio:station-layout')!)).toEqual({
       videoSize: 'large',
-      queueCollapsed: true,
+      upNextCollapsed: true,
+      myQueueCollapsed: false,
     });
 
     cleanup();
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Playing Now');
     expect(player().parentElement!.className).toContain('video-large');
-    expect(screen.getByRole('button', { name: 'Show the queue' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Show Up next' })).toBeDefined();
+  });
+
+  it('folds "Up next" and your own queue separately', async () => {
+    session = { me: listener, tuned: 'main' };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    const grid = player().parentElement!;
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Fold your queue away' }));
+    expect(document.getElementById('my-queue-body')!.hidden).toBe(true);
+    expect(document.getElementById('up-next-body')!.hidden).toBe(false);
+    expect(grid.classList.contains('queue-collapsed')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fold Up next away' }));
+    expect(grid.classList.contains('queue-collapsed')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show your queue' }));
+    expect(document.getElementById('my-queue-body')!.hidden).toBe(false);
+    expect(document.getElementById('up-next-body')!.hidden).toBe(true);
+    expect(grid.classList.contains('queue-collapsed')).toBe(false);
   });
 });
 

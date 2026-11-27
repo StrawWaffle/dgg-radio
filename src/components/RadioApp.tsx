@@ -105,6 +105,10 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   const playing = station?.current ?? null;
   const showsBar = !onStation && playing !== null;
 
+  // The queue column turns into a bar above the player only when everything in
+  // it is folded: "Up next", and the listener's own queue when they have one.
+  const queueColumnFolded = layout.upNextCollapsed && (!station?.me || layout.myQueueCollapsed);
+
   return (
     <NavigateContext.Provider value={navigate}>
       <ToastProvider>
@@ -152,7 +156,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
         <div
           className={
             onStation
-              ? `station-layout video-${layout.videoSize}${layout.queueCollapsed ? ' queue-collapsed' : ''}`
+              ? `station-layout video-${layout.videoSize}${queueColumnFolded ? ' queue-collapsed' : ''}`
               : 'page-layout'
           }
           role={onStation ? 'main' : undefined}

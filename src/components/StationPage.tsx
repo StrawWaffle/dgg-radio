@@ -46,7 +46,7 @@ interface StationPageProps {
   /** The shell's connection, already pointed at this station. */
   connection: StationConnection;
   /** How the listener has arranged the page; the shell applies it to the grid. */
-  layout: Pick<StationLayout, 'queueCollapsed' | 'setQueueCollapsed'>;
+  layout: Pick<StationLayout, 'upNextCollapsed' | 'setUpNextCollapsed' | 'myQueueCollapsed' | 'setMyQueueCollapsed'>;
 }
 
 interface BlockTarget {
@@ -233,6 +233,24 @@ function canMoveStationItem(
   return destination === 'up' || destination === 'top'
     ? index > 0
     : index < lastMovableIndex;
+}
+
+/** Folds one section of the queue column down to its heading, or opens it again. */
+function FoldButton({ folded, controls, name, onToggle }: { folded: boolean; controls: string; name: string; onToggle: () => void }) {
+  const label = folded ? `Show ${name}` : `Fold ${name} away`;
+  return (
+    <button
+      type="button"
+      className="icon-button queue-collapse"
+      aria-expanded={!folded}
+      aria-controls={controls}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+    >
+      {folded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+    </button>
+  );
 }
 
 function QueueRow({
@@ -959,20 +977,15 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             ) : (
               <Clock3 size={18} />
             )}
-            <button
-              type="button"
-              className="icon-button queue-collapse"
-              aria-expanded={!layout.queueCollapsed}
-              aria-controls="queue-panel-body"
-              aria-label={layout.queueCollapsed ? 'Show the queue' : 'Fold the queue away'}
-              title={layout.queueCollapsed ? 'Show the queue' : 'Fold the queue away'}
-              onClick={() => layout.setQueueCollapsed(!layout.queueCollapsed)}
-            >
-              {layout.queueCollapsed ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-            </button>
+            <FoldButton
+              folded={layout.upNextCollapsed}
+              controls="up-next-body"
+              name="Up next"
+              onToggle={() => layout.setUpNextCollapsed(!layout.upNextCollapsed)}
+            />
           </div>
         </div>
-        <div id="queue-panel-body" className="queue-panel-body" hidden={layout.queueCollapsed}>
+        <div id="up-next-body" className="queue-panel-body" hidden={layout.upNextCollapsed}>
           {station?.queue.length ? (
             <ol className="queue-list">
               {station.queue.map((item, index) => {
@@ -1010,53 +1023,60 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
               <span>Each person gets one turn before their next track plays.</span>
             </div>
           )}
+        </div>
 
-          {station?.me && (
-            <>
-              {station.myNotices.length > 0 && (
-                <>
-                  <div className="queue-heading queue-heading-mine">
-                    <div>
-                      <h2>Dropped from your queue</h2>
-                      <span>The station could not play these when your turn came</span>
-                    </div>
-                    <TriangleAlert size={18} />
+        {station?.me && (
+          <>
+            {station.myNotices.length > 0 && (
+              <>
+                <div className="queue-heading queue-heading-mine">
+                  <div>
+                    <h2>Dropped from your queue</h2>
+                    <span>The station could not play these when your turn came</span>
                   </div>
-                  <ul className="queue-notices">
-                    {station.myNotices.map((entry) => (
-                      <li key={entry.queueItemId}>
-                        <div>
-                          <strong>{entry.title}</strong>
-                          <span>{entry.artist}</span>
-                          <p>{entry.message}</p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          aria-label={`Dismiss the notice about ${entry.title}`}
-                          onClick={() => void dismissNotice(entry.queueItemId)}
-                        >
-                          <X size={15} />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-
-              <div className="queue-heading queue-heading-mine">
-                <div>
-                  <h2>Your queue</h2>
-                  <span>
-                    {station.myQueue.length
-                      ? station.inQueue
-                        ? `${station.myQueue.length} waiting · the top one plays on your turn`
-                        : `${station.myQueue.length} waiting · plays once you join the queue`
-                      : 'Nothing queued'}
-                  </span>
+                  <TriangleAlert size={18} />
                 </div>
-                <ListMusic size={18} />
+                <ul className="queue-notices">
+                  {station.myNotices.map((entry) => (
+                    <li key={entry.queueItemId}>
+                      <div>
+                        <strong>{entry.title}</strong>
+                        <span>{entry.artist}</span>
+                        <p>{entry.message}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Dismiss the notice about ${entry.title}`}
+                        onClick={() => void dismissNotice(entry.queueItemId)}
+                      >
+                        <X size={15} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+
+            <div className="queue-heading queue-heading-mine">
+              <div>
+                <h2>Your queue</h2>
+                <span>
+                  {station.myQueue.length
+                    ? station.inQueue
+                      ? `${station.myQueue.length} waiting · the top one plays on your turn`
+                      : `${station.myQueue.length} waiting · plays once you join the queue`
+                    : 'Nothing queued'}
+                </span>
               </div>
+              <FoldButton
+                folded={layout.myQueueCollapsed}
+                controls="my-queue-body"
+                name="your queue"
+                onToggle={() => layout.setMyQueueCollapsed(!layout.myQueueCollapsed)}
+              />
+            </div>
+            <div id="my-queue-body" className="queue-panel-body" hidden={layout.myQueueCollapsed}>
               {station.myQueue.length > 0 && (
                 <ol className="queue-list">
                   {station.myQueue.map((item, index) => (
@@ -1077,14 +1097,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   ))}
                 </ol>
               )}
-            </>
-          )}
-
-          <div className="identity-note">
-            <UserRound size={17} />
-            <p>Requests and votes stay attached to your Destiny account, even if you later change your username.</p>
-          </div>
-        </div>
+              <div className="identity-note">
+                <UserRound size={17} />
+                <p>Requests and votes stay attached to your Destiny account, even if you later change your username.</p>
+              </div>
+            </div>
+          </>
+        )}
       </aside>
     </>
   );
