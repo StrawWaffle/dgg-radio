@@ -1281,7 +1281,6 @@ a.admin-label:hover {
   }
 
   .player-compact .volume,
-  .player-compact .playback-controls > svg,
   .player-station-link span {
     display: none;
   }

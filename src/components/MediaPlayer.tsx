@@ -1,4 +1,4 @@
-import { AlertTriangle, Pause, Play, Volume2 } from 'lucide-react';
+import { AlertTriangle, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import GenreTags from './TrackGenres';
@@ -120,12 +120,17 @@ const PLAYER_STATE_KEY = 'dgg-radio.player';
 /** How long to give a restored player to actually start before giving up on it. */
 const AUTOPLAY_GRACE_MS = 3_000;
 
+/** Where unmuting a slider left at zero goes back to. */
+const UNMUTED_FALLBACK_VOLUME = 50;
+
 /** Seconds to keep unloading YouTube's caption module after a track starts. */
 const CAPTION_RETRIES = 10;
 
 interface StoredPlayerState {
   listening: boolean;
+  /** The volume to play at when not muted, kept through a mute so unmuting goes back to it. */
   volume: number;
+  muted: boolean;
 }
 
 /**
@@ -139,9 +144,13 @@ function readPlayerState(): StoredPlayerState | null {
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== 'object' || parsed === null) return null;
-    const { listening, volume } = parsed as Partial<StoredPlayerState>;
+    const { listening, volume, muted } = parsed as Partial<StoredPlayerState>;
     if (typeof volume !== 'number' || Number.isNaN(volume)) return null;
-    return { listening: listening === true, volume: Math.min(100, Math.max(0, volume)) };
+    return {
+      listening: listening === true,
+      volume: Math.min(100, Math.max(0, volume)),
+      muted: muted === true,
+    };
   } catch {
     return null;
   }
@@ -172,6 +181,9 @@ export default function MediaPlayer({
   const controllerRef = useRef<PlaybackController | null>(null);
   const [listening, setListening] = useState(embedded);
   const [volume, setVolume] = useState(embedded ? 100 : 80);
+  const [muted, setMuted] = useState(false);
+  /** What the provider is told: nothing while muted, the chosen volume otherwise. */
+  const audibleVolume = muted ? 0 : volume;
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [playerError, setPlayerError] = useState<string | null>(null);
   /**
@@ -229,6 +241,7 @@ export default function MediaPlayer({
     const stored = readPlayerState();
     if (!stored) return;
     setVolume(stored.volume);
+    setMuted(stored.muted);
     if (stored.listening) {
       restoredWithoutGesture.current = true;
       setListening(true);
@@ -241,8 +254,8 @@ export default function MediaPlayer({
       skipWrite.current = false;
       return;
     }
-    writePlayerState({ listening, volume });
-  }, [embedded, listening, volume]);
+    writePlayerState({ listening, volume, muted });
+  }, [embedded, listening, volume, muted]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setElapsedSeconds(desiredPosition()), 500);
@@ -251,8 +264,23 @@ export default function MediaPlayer({
   }, [current?.id, current?.startedAt, serverOffset]);
 
   useEffect(() => {
-    controllerRef.current?.setVolume(volume);
-  }, [volume]);
+    controllerRef.current?.setVolume(audibleVolume);
+  }, [audibleVolume]);
+
+  /**
+   * Muting keeps the volume to come back to. A slider dragged all the way down
+   * counts as muted too, and unmuting that goes back to a sensible level
+   * rather than to silence.
+   */
+  const toggleMute = () => {
+    if (muted || volume === 0) {
+      setMuted(false);
+      if (volume === 0) setVolume(UNMUTED_FALLBACK_VOLUME);
+    } else {
+      setMuted(true);
+    }
+  };
+  const silent = muted || volume === 0;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -322,7 +350,7 @@ export default function MediaPlayer({
             events: {
               onReady: ({ target: readyPlayer }) => {
                 readyPlayer.getIframe().allow = 'autoplay; encrypted-media';
-                readyPlayer.setVolume(volume);
+                readyPlayer.setVolume(audibleVolume);
                 readyPlayer.unMute();
                 hideCaptions(readyPlayer);
                 keepCaptionsHidden(readyPlayer);
@@ -360,7 +388,7 @@ export default function MediaPlayer({
           const widget = window.SC.Widget(iframe);
           const events = window.SC.Widget.Events;
           widget.bind(events.READY, () => {
-            widget.setVolume(volume);
+            widget.setVolume(audibleVolume);
             widget.seekTo(desiredPosition() * 1_000);
             widget.play();
           });
@@ -483,15 +511,27 @@ export default function MediaPlayer({
               {listening ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
             </button>
           )}
-          <Volume2 size={17} aria-hidden="true" />
+          <button
+            className="icon-button mute-button"
+            type="button"
+            aria-label={silent ? 'Unmute' : 'Mute'}
+            aria-pressed={silent}
+            title={silent ? 'Unmute' : 'Mute'}
+            onClick={toggleMute}
+          >
+            {silent ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
+          </button>
           <input
             className="volume"
             type="range"
             min="0"
             max="100"
-            value={volume}
+            value={audibleVolume}
             aria-label="Volume"
-            onChange={(event) => setVolume(Number(event.target.value))}
+            onChange={(event) => {
+              setVolume(Number(event.target.value));
+              setMuted(false);
+            }}
           />
           {compact ? stationLink : controls}
         </div>
