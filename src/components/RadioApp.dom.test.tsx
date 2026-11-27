@@ -26,6 +26,18 @@ const current = {
   myVote: 0,
 } as unknown as QueueItem;
 
+const listener = {
+  id: '33333333-3333-4333-8333-333333333333',
+  username: 'Alice',
+  avatarUrl: null,
+  role: 'listener',
+  team: null,
+  flair: null,
+  topEmote: null,
+} as const;
+/** Who the station API says is asking, and which station they are on. */
+let session: { me: typeof listener | null; tuned: string | null } = { me: null, tuned: null };
+
 function snapshot(slug: string, name: string): StationSnapshot {
   return {
     station: { slug, name },
@@ -43,9 +55,9 @@ function snapshot(slug: string, name: string): StationSnapshot {
       skipRatioPercent: 50,
       revealRequester: true,
     },
-    me: null,
+    me: session.me,
     myStationRole: null,
-    tunedStation: null,
+    tunedStation: session.tuned ? { slug: session.tuned, name: 'DGG Radio' } : null,
     current,
     currentGenres: null,
     queue: [],
@@ -77,6 +89,7 @@ class FakeSocket {
 const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
 
 beforeEach(() => {
+  session = { me: null, tuned: null };
   FakeSocket.opened = [];
   window.localStorage.clear();
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -179,4 +192,27 @@ describe('moving between the listener pages', () => {
     expect(window.location.pathname).toBe('/history');
     link.remove();
   });
+
+  it('stops the player and drops the connection for a listener who leaves, and starts again on joining', async () => {
+    session = { me: listener, tuned: 'main' };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    await waitFor(() => expect(open()).toHaveLength(1));
+
+    session = { me: listener, tuned: null };
+    await act(async () => open()[0]!.onmessage?.());
+    await screen.findByRole('button', { name: /Join this station/ });
+    expect(open()).toHaveLength(0);
+    expect(screen.queryByText('Playing Now')).toBeNull();
+
+    fireEvent.click(screen.getByRole('link', { name: 'History' }));
+    expect(screen.getByText(/Your queue is kept until you join one/)).toBeDefined();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to DGG Radio' }));
+
+    session = { me: listener, tuned: 'main' };
+    fireEvent.click(await screen.findByRole('button', { name: /Join this station/ }));
+    await screen.findByText('Playing Now');
+    await waitFor(() => expect(open()).toHaveLength(1));
+  }, 30_000);
 });

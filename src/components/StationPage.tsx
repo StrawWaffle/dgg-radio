@@ -365,13 +365,22 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     if (!plan.from) return false;
     const coming = plan.tracks.filter((track) => track.refused === null).length;
     const leaving = plan.tracks.filter((track) => track.refused !== null);
-    const lines = [
-      `You have ${plan.tracks.length} track${plan.tracks.length === 1 ? '' : 's'} waiting in ${plan.from.name}.`,
-      `Move your queue here? ${coming} will come along and you will leave the rotation there.`,
+    const tracks = `${plan.tracks.length} track${plan.tracks.length === 1 ? '' : 's'}`;
+    const lines = station?.tunedStation === null
+      ? [
+          `You left ${plan.from.name} with ${tracks} waiting.`,
+          `Bring your queue here? ${coming} will come along.`,
+        ]
+      : [
+          `You have ${tracks} waiting in ${plan.from.name}.`,
+          `Move your queue here? ${coming} will come along and you will leave the rotation there.`,
+        ];
+    lines.push(
+
       ...(leaving.length > 0
         ? ['', 'This station will not take:', ...leaving.map((track) => `• ${track.title}: ${track.refused}`)]
         : []),
-    ];
+    );
     if (!window.confirm(lines.join('\n'))) return false;
     await apiRequest(`${stationApi}/queue/move`, { method: 'POST' });
     return true;
@@ -565,6 +574,16 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
     }
   };
 
+  /** Onto no station. The queue stays theirs, out of this station's rotation. */
+  const leave = async () => {
+    const waiting = station?.myQueue.length ?? 0;
+    const question = waiting
+      ? `Leave ${station?.station.name}? Your ${waiting} waiting track${waiting === 1 ? '' : 's'} stay in your queue, but nothing plays for you until you join a station again.`
+      : `Leave ${station?.station.name}? The player stops until you join a station again.`;
+    if (!window.confirm(question)) return;
+    await mutate(`${stationApi}/tune-in`, 'DELETE');
+  };
+
   const setOnAir = async (onAir: boolean) => {
     await mutate(`${stationApi}/on-air`, 'PUT', { onAir });
   };
@@ -637,6 +656,17 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
 
         <section className="request-section">
           <h2>Request a track</h2>
+          {station?.me && station.tunedStation === null && (
+            <p className="tuned-elsewhere">
+              <span>
+                You are not on a station.
+                {station.myQueue.length > 0 && ' Your queue is kept for when you join one.'}
+              </span>
+              <button type="button" disabled={busy} onClick={() => void tuneIn()}>
+                <RadioTower size={15} /> Join this station
+              </button>
+            </p>
+          )}
           {station?.tunedStation && station.tunedStation.slug !== station.station.slug && (
             <p className="tuned-elsewhere">
               <span>
@@ -941,11 +971,19 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
                 <h2>Your queue</h2>
                 <span>
                   {station.myQueue.length
-                    ? `${station.myQueue.length} waiting · the top one plays on your turn`
+                    ? station.tunedStation === null
+                      ? `${station.myQueue.length} waiting · kept until you join a station`
+                      : `${station.myQueue.length} waiting · the top one plays on your turn`
                     : 'Nothing queued'}
                 </span>
               </div>
-              <ListMusic size={18} />
+              {station.tunedStation?.slug === station.station.slug ? (
+                <button type="button" className="text-button" disabled={busy} onClick={() => void leave()}>
+                  Leave station
+                </button>
+              ) : (
+                <ListMusic size={18} />
+              )}
             </div>
             {station.myQueue.length > 0 && (
               <ol className="queue-list">

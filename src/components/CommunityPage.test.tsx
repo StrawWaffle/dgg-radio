@@ -99,7 +99,7 @@ beforeEach(() => {
       const url = String(input);
       const playlistRequest = url.includes('/api/playlists');
       const body = url.endsWith('/api/me')
-        ? { me: listener, listenerCount: 1 }
+        ? { me: listener, listenerCount: 1, tunedStation: { slug: 'main', name: 'DGG Radio' } }
         : url.endsWith('/api/stations')
           ? { stations: [] }
         : url.includes('/api/history/legacy')

@@ -20,6 +20,12 @@ export interface StationConnection {
   /** The station this is connected to; null until the browser has said which. */
   slug: string | null;
   station: StationSnapshot | null;
+  /**
+   * Whether this browser is listening: the socket is open and the player may
+   * play. False until the first snapshot, and for a signed-in listener who has
+   * left every station, who is not counted as a listener anywhere.
+   */
+  live: boolean;
   loading: boolean;
   connected: boolean;
   notice: string | null;
@@ -32,7 +38,9 @@ export interface StationConnection {
  * The listener's connection to one station: its snapshot, kept current by the
  * socket's notices and a slow poll, and the socket itself, which is what counts
  * this browser as a listener. The app shell holds one for the whole visit, so
- * it survives moving between pages; a different slug reconnects.
+ * it survives moving between pages; a different slug reconnects. The socket
+ * waits for the first snapshot, which says whether this listener is on a
+ * station at all.
  */
 export function useStationConnection(apiUrl: string, slug: string | null): StationConnection {
   // The snapshot remembers which station it came from, so a switch never shows
@@ -97,8 +105,11 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
     return () => window.clearInterval(fallbackPoll);
   }, [refresh, slug]);
 
+  const station = snapshot && snapshot.slug === slug ? snapshot.station : null;
+  const live = station !== null && !(station.me && station.tunedStation === null);
+
   useEffect(() => {
-    if (!slug) return;
+    if (!slug || !live) return;
     let stopped = false;
     let socket: WebSocket | undefined;
     const wsUrl = createStationSocketUrl(apiUrl, {
@@ -135,11 +146,12 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
       if (reconnectTimer.current) window.clearTimeout(reconnectTimer.current);
       socket?.close();
     };
-  }, [apiUrl, refresh, slug]);
+  }, [apiUrl, live, refresh, slug]);
 
   return {
     slug,
-    station: snapshot && snapshot.slug === slug ? snapshot.station : null,
+    station,
+    live,
     loading,
     connected,
     notice,

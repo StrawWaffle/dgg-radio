@@ -94,45 +94,17 @@ export async function findStationIdBySlug(
   return station?.id ?? null;
 }
 
-/** The station someone is tuned to, or the main one when they have never tuned anywhere. */
+/** The station someone is on, or null when they have left every station. */
 export async function tunedStationOf(
   user: Pick<AuthenticatedUser, 'id'>,
   db: Database = getDatabase(),
-): Promise<OwnedStation> {
+): Promise<OwnedStation | null> {
   const [row] = await db
     .select({ slug: stations.slug, name: stations.name })
     .from(users)
-    .innerJoin(
-      stations,
-      eq(stations.id, sql`coalesce(${users.tunedStationId}, ${MAIN_STATION_ID}::uuid)`),
-    )
+    .innerJoin(stations, eq(stations.id, users.tunedStationId))
     .where(eq(users.id, user.id));
-  return row ?? { slug: 'main', name: 'DGG Radio' };
-}
-
-/**
- * Tunes someone to a station without moving anything. Refused while they have
- * tracks waiting somewhere else: those have to move with them, which is the
- * queue move's job, so they are never tuned to one station and queued in
- * another.
- */
-export async function tuneIn(
-  stationId: string,
-  user: Pick<AuthenticatedUser, 'id'>,
-  db: Database = getDatabase(),
-): Promise<void> {
-  const [seat] = await db
-    .select({ stationId: stationSeats.stationId })
-    .from(stationSeats)
-    .where(eq(stationSeats.userId, user.id));
-  if (seat && seat.stationId !== stationId) {
-    throw new StationAccessError(
-      'QUEUED_ELSEWHERE',
-      'You have tracks waiting in another station. Move them to tune in here.',
-      409,
-    );
-  }
-  await db.update(users).set({ tunedStationId: stationId }).where(eq(users.id, user.id));
+  return row ?? null;
 }
 
 /**

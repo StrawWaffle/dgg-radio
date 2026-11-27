@@ -78,11 +78,13 @@ const {
   enqueueMedia,
   ensureStationExists,
   getStationSnapshot,
+  leaveStation,
   moveQueue,
   planQueueMove,
   setOnAir,
   StationError,
   skipCurrentTrack,
+  tuneIn,
   voteOnCurrentTrack,
   withdrawQueuedTrack,
 } = await import('./station');
@@ -100,7 +102,7 @@ const {
   revertRuleChange,
 } = await import('./rules');
 const schema = await import('./db/schema');
-const { MAIN_STATION_ID, tunedStationOf, tuneIn } = await import('./stations');
+const { MAIN_STATION_ID, tunedStationOf } = await import('./stations');
 const { media, moderationActions, queueItems, stationSettings, stationState, users } = schema;
 
 const connectionString = testConnectionString();
@@ -1055,7 +1057,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       ]);
 
       await moveQueue(other, nathan, db);
-      expect((await tunedStationOf(nathan, db)).slug).toBe('other');
+      expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
 
       const there = await getStationSnapshot(other, nathan, 1, db);
       // Nothing was playing there, so the first moved track starts at once.
@@ -1082,18 +1084,105 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const playing = track('aaaaaaaaaaa');
       resolveTracks(playing);
 
-      expect((await tunedStationOf(nathan, db)).slug).toBe('main');
+      expect((await tunedStationOf(nathan, db))?.slug).toBe('main');
       await tuneIn(other, nathan, db);
-      expect((await tunedStationOf(nathan, db)).slug).toBe('other');
+      expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
 
       const started = await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, nathan, db);
-      expect((await tunedStationOf(nathan, db)).slug).toBe('main');
+      expect((await tunedStationOf(nathan, db))?.slug).toBe('main');
 
       // Tracks still waiting have to move with them, so tuning in alone is refused.
       await expect(tuneIn(other, nathan, db)).rejects.toMatchObject({ code: 'QUEUED_ELSEWHERE' });
       await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, started.id, db);
       await tuneIn(other, nathan, db);
-      expect((await tunedStationOf(nathan, db)).slug).toBe('other');
+      expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
+    });
+
+    describe('leaving a station', () => {
+      /** Main busy with someone else's track, and three of nathan's waiting behind it. */
+      async function queuedOnMain() {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const other = await createStation('other');
+        const swagy = await createUser('swagy');
+        const nathan = await createUser('picklesnathan');
+        const playing = track('aaaaaaaaaaa');
+        const mine = [track('bbbbbbbbbbb'), track('ccccccccccc'), track('ddddddddddd')];
+        resolveTracks(playing, ...mine);
+        await enqueueMedia(MAIN_STATION_ID, playing.canonicalUrl, swagy, db);
+        for (const item of mine) await enqueueMedia(MAIN_STATION_ID, item.canonicalUrl, nathan, db);
+        return { other, swagy, nathan };
+      }
+      const titles = (items: { media: { title: string } }[]) => items.map((item) => item.media.title);
+
+      it('keeps the queue in order but takes it out of the station', async () => {
+        const { nathan, swagy } = await queuedOnMain();
+        await leaveStation(MAIN_STATION_ID, nathan, db);
+
+        expect(await tunedStationOf(nathan, db)).toBeNull();
+        const seen = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+        expect(seen.queue).toEqual([]);
+        const mine = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(mine.tunedStation).toBeNull();
+        expect(titles(mine.myQueue)).toEqual(['Track bbbbbbbbbbb', 'Track ccccccccccc', 'Track ddddddddddd']);
+
+        // Nothing of theirs plays while they are away.
+        const current = (await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).current!;
+        await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, current.id, db);
+        expect((await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).current).toBeNull();
+      });
+
+      it('brings the queue back on rejoining the same station', async () => {
+        const { nathan, swagy } = await queuedOnMain();
+        await leaveStation(MAIN_STATION_ID, nathan, db);
+        await tuneIn(MAIN_STATION_ID, nathan, db);
+
+        expect((await tunedStationOf(nathan, db))?.slug).toBe('main');
+        const seen = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+        expect(titles(seen.queue)).toEqual(['Track bbbbbbbbbbb']);
+        const mine = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(titles(mine.myQueue)).toEqual(['Track bbbbbbbbbbb', 'Track ccccccccccc', 'Track ddddddddddd']);
+      });
+
+      it('takes the queue to another station through the queue move, in order', async () => {
+        const { nathan, other } = await queuedOnMain();
+        await leaveStation(MAIN_STATION_ID, nathan, db);
+
+        // Joining elsewhere has to bring the tracks, so it goes through the move.
+        await expect(tuneIn(other, nathan, db)).rejects.toMatchObject({ code: 'QUEUED_ELSEWHERE' });
+        const plan = await planQueueMove(other, nathan, db);
+        expect(plan.from).toEqual({ slug: 'main', name: 'DGG Radio' });
+        expect(plan.tracks).toHaveLength(3);
+        await moveQueue(other, nathan, db);
+
+        expect((await tunedStationOf(nathan, db))?.slug).toBe('other');
+        const there = await getStationSnapshot(other, nathan, 1, db);
+        expect(there.current?.media.title).toBe('Track bbbbbbbbbbb');
+        expect(titles(there.myQueue)).toEqual(['Track ccccccccccc', 'Track ddddddddddd']);
+      });
+
+      it('lets a playing track of theirs finish there without returning it', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const nathan = await createUser('picklesnathan');
+        const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+        resolveTracks(first, second);
+        await enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, nathan, db);
+        await enqueueMedia(MAIN_STATION_ID, second.canonicalUrl, nathan, db);
+        await leaveStation(MAIN_STATION_ID, nathan, db);
+
+        const during = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(during.current?.media.title).toBe('Track aaaaaaaaaaa');
+        expect(titles(during.myQueue)).toEqual(['Track bbbbbbbbbbb']);
+
+        await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, during.current!.id, db);
+        const after = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
+        expect(after.current).toBeNull();
+        expect(titles(after.myQueue)).toEqual(['Track bbbbbbbbbbb']);
+      });
+
+      it('refuses to leave a station someone is not on', async () => {
+        const { other, nathan } = await queuedOnMain();
+        await expect(leaveStation(other, nathan, db)).rejects.toMatchObject({ code: 'NOT_TUNED_IN' });
+      });
     });
 
     describe('sharing a rule', () => {

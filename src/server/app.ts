@@ -92,6 +92,7 @@ import {
   reorderMyQueue,
   reorderStationQueue,
   getStationSnapshot,
+  leaveStation,
   moveQueue,
   planQueueMove,
   setOnAir,
@@ -100,6 +101,7 @@ import {
   StationError,
   skipCurrentTrack,
   toStationUser,
+  tuneIn,
   updateStationSettings,
   voteOnCurrentTrack,
   withdrawQueuedTrack,
@@ -117,7 +119,6 @@ import {
   stationRoleOf,
   setStationModerator,
   tunedStationOf,
-  tuneIn,
 } from './stations';
 import {
   addLegacyPlayToPlaylist,
@@ -814,10 +815,18 @@ export function createApp(dependencies: AppDependencies) {
     )
     // Queueing here while queued in another station asks first: this says what
     // moving would bring and leave behind, and the POST does it.
-    // Tuning in with nothing waiting. With tracks waiting elsewhere it is
-    // refused, and the queue move below is how to bring them along.
+    // Tuning in, which brings back tracks left waiting here. With tracks
+    // waiting elsewhere it is refused, and the queue move below is how to
+    // bring them along.
     .put('/api/stations/:slug/tune-in', requireUser, inStation, async (context) => {
       await tuneIn(context.get('stationId'), context.get('user'));
+      dependencies.onStationChanged(context.get('stationId'));
+      return context.json({ ok: true });
+    })
+    // Leaving: onto no station, with the queue kept but out of this rotation.
+    .delete('/api/stations/:slug/tune-in', requireUser, inStation, async (context) => {
+      await leaveStation(context.get('stationId'), context.get('user'));
+      dependencies.onStationChanged(context.get('stationId'));
       return context.json({ ok: true });
     })
     .get('/api/stations/:slug/queue/move', requireUser, inStation, async (context) =>

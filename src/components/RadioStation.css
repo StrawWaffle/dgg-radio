@@ -1250,3 +1250,25 @@ a.admin-label:hover {
     display: none;
   }
 }
+
+/* Off every station: in place of the player bar, the way back onto one. */
+.off-station-bar {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 12px max(12px, calc((100% - 1120px) / 2));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.off-station-bar span {
+  flex: 1 1 auto;
+}

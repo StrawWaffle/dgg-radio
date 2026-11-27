@@ -242,14 +242,14 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   }
 
   function queueTrack(mediaId: string) {
-    if (!detail) return;
+    if (!detail || !tuned) return;
     void act(async () => {
       await call(`/api/stations/${tuned.slug}/playlists/${detail.id}/tracks/${mediaId}/queue`, 'POST');
     }, `Added the track to your queue on ${tuned.name}.`);
   }
 
   function queueAll() {
-    if (!detail) return;
+    if (!detail || !tuned) return;
     void act(async () => {
       const result = await call<PlaylistQueueResult>(
         `/api/stations/${tuned.slug}/playlists/${detail.id}/queue`,
@@ -308,9 +308,18 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
             </header>
 
             <p className="playlists-tuned">
-              Tracks you queue from here go to{' '}
-              <a href={stationPath(tuned.slug)}>{tuned.name}</a>. Tune in to another station from its
-              page to queue there instead.
+              {tuned ? (
+                <>
+                  Tracks you queue from here go to{' '}
+                  <a href={stationPath(tuned.slug)}>{tuned.name}</a>. Tune in to another station from its
+                  page to queue there instead.
+                </>
+              ) : (
+                <>
+                  You are not on a station. Join one from <a href={sitePath('/stations')}>its page</a> to
+                  queue from here.
+                </>
+              )}
             </p>
 
             <section
@@ -410,7 +419,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           <span>{detail.trackCount} track{detail.trackCount === 1 ? '' : 's'}</span>
                         </div>
                         <div className="playlist-detail-actions">
-                          <button type="button" disabled={busy || detail.tracks.length === 0} onClick={queueAll}>
+                          <button type="button" disabled={busy || !tuned || detail.tracks.length === 0} onClick={queueAll}>
                             <Play size={15} /> Add playlist to queue
                           </button>
                           <button type="button" disabled={busy} onClick={rename} title="Rename playlist">
@@ -528,7 +537,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                                 <button type="button" disabled={busy || index === detail.tracks.length - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
                               </div>
                               <div className="playlist-track-actions">
-                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue"><Play size={15} /></button>
+                                <button type="button" disabled={busy || !tuned} onClick={() => queueTrack(track.media.id)} title="Add to queue"><Play size={15} /></button>
                                 <SaveToPlaylistButton
                                   target={{ kind: 'media', mediaId: track.media.id, title: track.media.title }}
                                   library={library}

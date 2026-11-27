@@ -101,6 +101,8 @@ interface MediaPlayerProps {
   captions?: boolean;
   /** Says so while nothing plays, instead of inviting the first request. */
   offAir?: boolean;
+  /** The listener has left every station, so there is nothing of theirs to play. */
+  notOnStation?: boolean;
   /**
    * A bar along the bottom of the window instead of the full panel, for the
    * pages that are not the station. Only CSS changes: the provider's iframe
@@ -160,6 +162,7 @@ export default function MediaPlayer({
   embedded = false,
   captions = true,
   offAir = false,
+  notOnStation = false,
   compact = false,
   stationLink,
   onListeningStarted,
@@ -442,7 +445,11 @@ export default function MediaPlayer({
         <div ref={mountRef} className="player-embed" aria-hidden={!listening} />
         {!current && (
           <div className="player-empty">
-            {offAir ? 'Off air.' : 'The station is quiet. Add the first track.'}
+            {notOnStation
+              ? 'You are not on a station.'
+              : offAir
+                ? 'Off air.'
+                : 'The station is quiet. Add the first track.'}
           </div>
         )}
         {current && !listening && (
@@ -459,9 +466,11 @@ export default function MediaPlayer({
           <span>
             {current
               ? `${current.media.artist} · ${current.requestedBy ? `requested by ${current.requestedBy.username}` : 'requester hidden until the track ends'}`
-              : offAir
-                ? 'Requests open again when the station is back on air'
-                : 'Queue a YouTube or SoundCloud link'}
+              : notOnStation
+                ? 'Join this station to listen and queue here'
+                : offAir
+                  ? 'Requests open again when the station is back on air'
+                  : 'Queue a YouTube or SoundCloud link'}
           </span>
           {current && genres && (
             <span className="track-genre-line">

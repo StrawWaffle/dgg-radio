@@ -224,16 +224,23 @@ async function hasQueuedTracks(userId: string, db: Executor): Promise<boolean> {
 }
 
 /**
- * The station a user holds a seat in, if any. A seat is held from the first
- * queued track until the last one has played, so this is also the one station
- * they can queue in until then.
+ * The one station someone can queue in for now, if any. A seat is held from
+ * the first queued track until the last one has played, so while they have one
+ * it is the seat's station. Someone who left a station has no seat, and their
+ * waiting tracks stay in the station they left until they join one again.
  */
-async function seatStationOf(userId: string, db: Executor): Promise<string | null> {
+async function queueStationOf(userId: string, db: Executor): Promise<string | null> {
   const [seat] = await db
     .select({ stationId: stationSeats.stationId })
     .from(stationSeats)
     .where(eq(stationSeats.userId, userId));
-  return seat?.stationId ?? null;
+  if (seat) return seat.stationId;
+  const [row] = await db
+    .select({ stationId: queueItems.stationId })
+    .from(queueItems)
+    .where(and(eq(queueItems.requestedByUserId, userId), eq(queueItems.status, 'queued')))
+    .limit(1);
+  return row?.stationId ?? null;
 }
 
 /** Joins the back of the rotation, unless already waiting somewhere in it. */
@@ -728,8 +735,8 @@ export async function enqueueMedia(
 ): Promise<{ id: string; provider: 'youtube' | 'soundcloud'; durationSeconds: number }> {
   await assertOnAir(stationId, db);
   const settings = await getSettings(stationId, db);
-  const seatStation = await seatStationOf(user.id, db);
-  if (seatStation !== null && seatStation !== stationId) {
+  const queueStation = await queueStationOf(user.id, db);
+  if (queueStation !== null && queueStation !== stationId) {
     throw new StationError(
       'QUEUED_ELSEWHERE',
       'You already have tracks waiting in another station. A listener queues in one station at a time.',
@@ -777,13 +784,13 @@ export async function planQueueMove(
   user: AuthenticatedUser,
   db: Database = getDatabase(),
 ): Promise<QueueMovePlan> {
-  const seatStation = await seatStationOf(user.id, db);
-  if (seatStation === null || seatStation === stationId) return { from: null, tracks: [] };
+  const queueStation = await queueStationOf(user.id, db);
+  if (queueStation === null || queueStation === stationId) return { from: null, tracks: [] };
 
   const [from] = await db
     .select({ slug: stations.slug, name: stations.name })
     .from(stations)
-    .where(eq(stations.id, seatStation));
+    .where(eq(stations.id, queueStation));
   const settings = await getSettings(stationId, db);
   const waiting = await db
     .select({
@@ -830,7 +837,7 @@ export async function moveQueue(
 ): Promise<QueueMovePlan> {
   await assertOnAir(stationId, db);
   const plan = await planQueueMove(stationId, user, db);
-  const fromStationId = await seatStationOf(user.id, db);
+  const fromStationId = await queueStationOf(user.id, db);
   if (plan.from === null || fromStationId === null) return plan;
 
   await db.transaction(async (transaction) => {
@@ -866,6 +873,61 @@ export async function moveQueue(
   });
   await startNextTrack(stationId, db);
   return plan;
+}
+
+/**
+ * Puts someone on this station without moving anything. With tracks waiting in
+ * this station since they left it, they take the back of its rotation again.
+ * Refused while their tracks wait in another station: those have to come
+ * along, which is the queue move's job, so nobody is on one station and queued
+ * in another.
+ */
+export async function tuneIn(
+  stationId: string,
+  user: Pick<AuthenticatedUser, 'id'>,
+  db: Database = getDatabase(),
+): Promise<void> {
+  const queueStation = await queueStationOf(user.id, db);
+  if (queueStation !== null && queueStation !== stationId) {
+    throw new StationError(
+      'QUEUED_ELSEWHERE',
+      'You have tracks waiting in another station. Move them to tune in here.',
+      409,
+    );
+  }
+  await db.transaction(async (transaction) => {
+    await lockStation(stationId, transaction);
+    await transaction.update(users).set({ tunedStationId: stationId }).where(eq(users.id, user.id));
+    if (queueStation !== null) await joinRotation(user.id, stationId, transaction);
+    await bumpRevision(stationId, transaction);
+  });
+  if (queueStation !== null) await startNextTrack(stationId, db);
+}
+
+/**
+ * Takes someone off the station they are on, onto none. Their waiting tracks
+ * stay theirs, in their order, but leave its rotation, so the station's queue
+ * no longer has them. A track of theirs already playing finishes: it is the
+ * station's by then, and other listeners are hearing it.
+ */
+export async function leaveStation(
+  stationId: string,
+  user: Pick<AuthenticatedUser, 'id'>,
+  db: Database = getDatabase(),
+): Promise<void> {
+  await db.transaction(async (transaction) => {
+    await lockStation(stationId, transaction);
+    const [row] = await transaction
+      .select({ tunedStationId: users.tunedStationId })
+      .from(users)
+      .where(eq(users.id, user.id));
+    if (row?.tunedStationId !== stationId) {
+      throw new StationError('NOT_TUNED_IN', 'You are not on this station.', 409);
+    }
+    await transaction.update(users).set({ tunedStationId: null }).where(eq(users.id, user.id));
+    await leaveRotation(user.id, transaction);
+    await bumpRevision(stationId, transaction);
+  });
 }
 
 export interface PlaylistImport {
@@ -1021,8 +1083,9 @@ function orderedStationQueueRows(activeRows: QueueRow[], currentQueueItemId: str
     row.requestedBy.id === currentRequesterId
       ? Number.MAX_SAFE_INTEGER
       : row.rotationSeq ?? Number.MAX_SAFE_INTEGER - 1;
+  // Someone who left the station keeps their tracks, but out of its rotation.
   const queuedRows = activeRows
-    .filter(({ status }) => status === 'queued')
+    .filter(({ status, rotationSeq }) => status === 'queued' && rotationSeq !== null)
     .sort(
       (left, right) =>
         seatOf(left) - seatOf(right) ||
@@ -1501,7 +1564,7 @@ export async function getStationSnapshot(
     await db.update(users).set({ lastSeenAt: new Date() }).where(eq(users.id, me.id));
   }
 
-  const [station, state, settings, activeRows, stats, rules, myNotices, myStationRole] = await Promise.all([
+  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole] = await Promise.all([
     db
       .select({ slug: stations.slug, name: stations.name })
       .from(stations)
@@ -1518,6 +1581,14 @@ export async function getStationSnapshot(
       .then(([row]) => row),
     getSettings(stationId, db),
     activeQueueRows(stationId, db),
+    // Their own queue wherever it waits: it is still theirs on a station they
+    // are only looking at, and after they have left the one it is in.
+    me
+      ? selectQueueRows(db)
+          .where(and(eq(queueItems.requestedByUserId, me.id), eq(queueItems.status, 'queued')))
+          .orderBy(asc(queueItems.position), asc(queueItems.requestedAt))
+          .then((rows) => rows.map(toQueueRow))
+      : [],
     listJammers(10, undefined, db, stationId),
     listActiveRules(stationId, db),
     me ? listMyNotices(me.id, db) : [],
@@ -1531,13 +1602,6 @@ export async function getStationSnapshot(
   // The station queue is one track per person: what each of them plays on their
   // next turn, in the order the station will reach them.
   const stationQueueRows = orderedStationQueueRows(activeRows, state.currentQueueItemId);
-  const queuedRows = activeRows
-    .filter(({ status }) => status === 'queued')
-    .sort(
-      (left, right) =>
-        left.position - right.position || left.requestedAt.getTime() - right.requestedAt.getTime(),
-    );
-  const myQueueRows = me ? queuedRows.filter(({ requestedBy }) => requestedBy.id === me.id) : [];
 
   const hydrated = await queueWithVotes(
     [...(currentRow ? [currentRow] : []), ...stationQueueRows, ...myQueueRows],

@@ -1380,6 +1380,10 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
 
   /** Requesting a track from either history, through the station's ordinary path. */
   async function queue(id: string, title: string, request: { path: string; body?: unknown }) {
+    if (!tuned) {
+      setNotice('You are not on a station. Join one from its page to queue from here.');
+      return;
+    }
     setQueueing(id);
     setNotice(null);
     try {
@@ -1503,7 +1507,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
                 empty={narrowed ? 'No track this station has played matches that.' : undefined}
                 onQueue={(entry) =>
                   void queue(entry.id, entry.media.title, {
-                    path: `/api/stations/${tuned.slug}/queue`,
+                    path: `/api/stations/${tuned?.slug}/queue`,
                     body: { url: entry.media.canonicalUrl },
                   })
                 }
@@ -1527,7 +1531,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
             onQueue={(entry) =>
               void queue(entry.id, entry.title, {
-                path: `/api/stations/${tuned.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
+                path: `/api/stations/${tuned?.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
               })
             }
           />

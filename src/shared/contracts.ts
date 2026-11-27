@@ -876,7 +876,7 @@ export interface SessionSnapshot {
   listenerCount: number;
   /** The stations the signed-in user owns, and whether they may create one now. */
   stations: { owned: OwnedStation[]; canCreate: boolean };
-  /** Where the signed-in user's requests go, or null when nobody is signed in. */
+  /** The station the signed-in user is on, where their requests go. Null when signed out or on no station. */
   tunedStation: OwnedStation | null;
 }
 
@@ -914,7 +914,7 @@ export interface StationSnapshot {
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */
   myStationRole: StationRole | null;
-  /** Where the signed-in user's requests go, or null when nobody is signed in. */
+  /** The station the signed-in user is on, where their requests go. Null when signed out or on no station. */
   tunedStation: OwnedStation | null;
   current: QueueItem | null;
   /**

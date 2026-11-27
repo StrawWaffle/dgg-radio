@@ -99,14 +99,17 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   };
 
   const owner = station?.myStationRole === 'owner';
-  const showsBar = !onStation && Boolean(station?.current);
+  // Off every station there is nothing shared to play, and the player stops.
+  const playing = connection.live ? station?.current ?? null : null;
+  const offStation = Boolean(station?.me) && station?.tunedStation === null;
+  const showsBar = !onStation && (playing !== null || offStation);
 
   return (
     <NavigateContext.Provider value={navigate}>
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
         <SiteHeader>
           <SiteHeaderPresence
-            connected={stationSlug === null ? undefined : connection.connected}
+            connected={connection.live ? connection.connected : undefined}
             listenerCount={station?.listenerCount ?? 0}
           />
           {logoutFailed && <span className="header-notice" role="alert">Sign out failed</span>}
@@ -149,10 +152,11 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           aria-busy={onStation ? connection.loading : undefined}
         >
           <MediaPlayer
-            current={station?.current ?? null}
+            current={playing}
             genres={station?.currentGenres ?? null}
             serverTime={station?.serverTime ?? null}
             offAir={station?.onAir === false}
+            notOnStation={offStation}
             compact={!onStation}
             stationLink={
               station && (
@@ -171,6 +175,13 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
               })
             }
           />
+          {!onStation && offStation && station && (
+            <p className="off-station-bar">
+              <span>You are not on a station. Your queue is kept until you join one.</span>
+              <a href={stationPath(station.station.slug)}>Back to {station.station.name}</a>
+              <a href={sitePath('/stations')}>Stations</a>
+            </p>
+          )}
           <ViewBoundary key={viewKey}>
             <View apiUrl={apiUrl} route={route} connection={connection} />
           </ViewBoundary>
