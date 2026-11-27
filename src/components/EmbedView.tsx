@@ -286,6 +286,11 @@ function captionsRequested(): boolean {
   return new URLSearchParams(window.location.search).get('captions') === 'on';
 }
 
+/** YouTube's end screens are covered unless the URL asks to see them (`?endscreens=on`). */
+export function endScreensHidden(search: string): boolean {
+  return new URLSearchParams(search).get('endscreens') !== 'on';
+}
+
 export default function EmbedView({ apiUrl, mode }: EmbedViewProps) {
   // A browser source names its station in its URL, like every other option.
   const [stationSlug] = useState(() =>
@@ -309,6 +314,7 @@ export default function EmbedView({ apiUrl, mode }: EmbedViewProps) {
           serverTime={station?.serverTime ?? null}
           embedded
           captions={captionsRequested()}
+          hideEndScreens={endScreensHidden(search)}
         />
       </main>
     );

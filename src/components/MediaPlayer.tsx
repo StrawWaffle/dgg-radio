@@ -11,6 +11,12 @@ interface YouTubePlayer {
    * `cc_load_policy` only forces them on.
    */
   unloadModule?(module: string): void;
+  /**
+   * Also undocumented but implemented. Setting the caption track to an empty
+   * object switches captions off where unloading alone does not: an uploader
+   * who forces captions, or a viewer whose YouTube settings turn them on.
+   */
+  setOption?(module: string, option: string, value: unknown): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   getCurrentTime(): number;
@@ -99,6 +105,8 @@ interface MediaPlayerProps {
   embedded?: boolean;
   /** Leave YouTube's own caption preference alone. Off hides them outright. */
   captions?: boolean;
+  /** For the overlay: cover the video with its artwork while YouTube's end screens could show. */
+  hideEndScreens?: boolean;
   /** Says so while nothing plays, instead of inviting the first request. */
   offAir?: boolean;
   /**
@@ -128,8 +136,16 @@ const AUTOPLAY_GRACE_MS = 3_000;
 /** Where unmuting a slider left at zero goes back to. */
 const UNMUTED_FALLBACK_VOLUME = 50;
 
-/** Seconds to keep unloading YouTube's caption module after a track starts. */
-const CAPTION_RETRIES = 10;
+/** How often to switch YouTube's captions off again while a track plays. */
+const CAPTION_CHECK_MS = 2_000;
+
+/**
+ * How long before the end of a YouTube track the overlay player covers the
+ * video. YouTube shows end screens in the last 5 to 20 seconds, at the
+ * uploader's choice, and has no parameter to turn them off; the artwork shows
+ * instead for that long. The audio carries on underneath.
+ */
+export const END_SCREEN_SECONDS = 20;
 
 interface StoredPlayerState {
   listening: boolean;
@@ -175,6 +191,7 @@ export default function MediaPlayer({
   serverTime,
   embedded = false,
   captions = true,
+  hideEndScreens = false,
   offAir = false,
   compact = false,
   stationLink,
@@ -306,6 +323,7 @@ export default function MediaPlayer({
     const hideCaptions = (player: YouTubePlayer) => {
       if (captions) return;
       try {
+        player.setOption?.('captions', 'track', {});
         player.unloadModule?.('captions');
         player.unloadModule?.('cc');
       } catch {
@@ -314,18 +332,16 @@ export default function MediaPlayer({
     };
 
     /**
-     * The module can appear at any point in the first seconds of playback, and
-     * onApiChange is not dependable about announcing it: OBS starts playing
-     * before the page would in an ordinary browser, and the one change event
-     * can arrive before the captions exist. So keep asking for a while.
+     * The module can appear at any point in playback, not only the first
+     * seconds, and onApiChange is not dependable about announcing it: OBS
+     * starts playing before the page would in an ordinary browser, and the one
+     * change event can arrive before the captions exist. A track tested in
+     * headless Edge had them back a minute in. So ask every few seconds for as
+     * long as the track plays; it costs nothing when they are already off.
      */
     const keepCaptionsHidden = (player: YouTubePlayer) => {
       if (captions) return;
-      let attempts = 0;
-      captionTimer = window.setInterval(() => {
-        hideCaptions(player);
-        if ((attempts += 1) >= CAPTION_RETRIES) window.clearInterval(captionTimer);
-      }, 1_000);
+      captionTimer = window.setInterval(() => hideCaptions(player), CAPTION_CHECK_MS);
     };
 
     const sync = async () => {
@@ -352,6 +368,8 @@ export default function MediaPlayer({
               disablekb: 1,
               playsinline: 1,
               rel: 0,
+              // No annotations. End screens have no switch at all (END_SCREEN_SECONDS).
+              iv_load_policy: 3,
               origin: window.location.origin,
               ...(captions ? {} : { cc_load_policy: 0 }),
             },
@@ -457,10 +475,12 @@ export default function MediaPlayer({
 
   if (embedded) {
     const provider = current?.media.provider ?? 'empty';
+    const ending =
+      hideEndScreens && provider === 'youtube' && duration > 0 && duration - elapsedSeconds <= END_SCREEN_SECONDS;
     return (
       <section className={`embed-media embed-media-${provider}`} aria-label="Synchronized player">
         <div
-          className="embed-media-stage"
+          className={`embed-media-stage${ending ? ' embed-media-ending' : ''}`}
           style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
         >
           <div ref={mountRef} className="embed-media-provider" />

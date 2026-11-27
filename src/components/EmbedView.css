@@ -310,3 +310,21 @@
     transition: none;
   }
 }
+
+/*
+ * The last seconds of a YouTube track, when end screens can show: the video
+ * fades to the track's artwork (the stage's background) and the sound plays on.
+ */
+.embed-media-provider {
+  transition: opacity 1.2s ease;
+}
+
+.embed-media-ending .embed-media-provider {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .embed-media-provider {
+    transition: none;
+  }
+}

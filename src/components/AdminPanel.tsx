@@ -1857,6 +1857,13 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
               label: 'Leave YouTube captions alone',
               hint: 'Off hides them. On leaves them to YouTube’s own setting.',
             },
+            {
+              kind: 'toggle',
+              name: 'endscreens',
+              on: 'on',
+              label: 'Show YouTube end screens',
+              hint: 'Off covers the last 20 seconds of a YouTube video with its artwork, since YouTube offers no way to switch end screens off. The sound plays on.',
+            },
           ]}
         />
         <EmbedSource
