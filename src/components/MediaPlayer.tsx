@@ -492,6 +492,14 @@ export default function MediaPlayer({
         )}
       </div>
 
+      {/* Directly under the video, edge to edge, with the times at its two ends. */}
+      <div className="progress-track" aria-hidden="true">
+        <div style={{ width: `${progress}%` }} />
+      </div>
+      <div className="time-row">
+        <span>{formatTime(Math.min(elapsedSeconds, duration))}</span>
+        <span>{formatTime(duration)}</span>
+      </div>
       <div className="player-info">
         <div className="track-copy">
           <strong>{current?.media.title ?? 'Nothing playing'}</strong>
@@ -545,13 +553,6 @@ export default function MediaPlayer({
         </div>
       </div>
 
-      <div className="progress-track" aria-hidden="true">
-        <div style={{ width: `${progress}%` }} />
-      </div>
-      <div className="time-row">
-        <span>{formatTime(Math.min(elapsedSeconds, duration))}</span>
-        <span>{formatTime(duration)}</span>
-      </div>
       {playerError && (
         <p className="player-error" role="alert">
           <AlertTriangle size={16} /> {playerError} A moderator can skip the track if the error persists.
