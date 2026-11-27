@@ -282,6 +282,28 @@ describe('voting and liking under the player', () => {
     expect(screen.getByRole('button', { name: `Save ${current.media.title} to a playlist` })).toBeDefined();
   });
 
+  it("keeps the vote row to Up, Down and Like, with the moderators' tools above the queue", async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { myStationRole: 'mod' };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+
+    const tools = await screen.findByRole('toolbar', { name: 'Moderator tools' });
+    expect(tools.closest('.queue-column')).not.toBeNull();
+    expect(tools.textContent).toContain('Block');
+    expect(tools.textContent).toContain('Skip');
+    expect(tools.textContent).toContain('Go off air');
+    expect(document.querySelector('.now-controls')!.textContent).not.toContain('Block');
+  });
+
+  it("shows no moderators' tools to a listener", async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(screen.queryByRole('toolbar', { name: 'Moderator tools' })).toBeNull();
+  });
+
   it('shows the same three, disabled, to someone signed out', async () => {
     window.history.replaceState(null, '', '/');
     render(<RadioApp apiUrl={API} pagePath="/" />);

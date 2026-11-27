@@ -708,32 +708,6 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             )}
           </div>
           {!station?.me && <span className="vote-hint">Sign in to vote</span>}
-          {moderator && station && (
-            <div className="admin-actions">
-              {station.current && (
-                <>
-                  <button type="button" disabled={busy} onClick={blockCurrent}>
-                    <Ban size={16} /> Block
-                  </button>
-                  <button type="button" disabled={busy} onClick={() => void skip()}>
-                    <SkipForward size={16} /> Skip
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                disabled={busy}
-                title={
-                  station.onAir
-                    ? 'Stop taking requests. The track playing finishes; queues wait.'
-                    : 'Take requests again, and carry on with the waiting queues.'
-                }
-                onClick={() => void setOnAir(!station.onAir)}
-              >
-                <RadioTower size={16} /> {station.onAir ? 'Go off air' : 'Go on air'}
-              </button>
-            </div>
-          )}
         </section>
 
         <section className="request-section">
@@ -1002,6 +976,33 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
       </div>
 
       <aside className="queue-column">
+        {/* The moderators' tools, quiet, above the queue they mostly act on. */}
+        {moderator && station && (
+          <div className="mod-bar" role="toolbar" aria-label="Moderator tools">
+            {station.current && (
+              <>
+                <button type="button" disabled={busy} onClick={blockCurrent}>
+                  <Ban size={16} /> Block
+                </button>
+                <button type="button" disabled={busy} onClick={() => void skip()}>
+                  <SkipForward size={16} /> Skip
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              title={
+                station.onAir
+                  ? 'Stop taking requests. The track playing finishes; queues wait.'
+                  : 'Take requests again, and carry on with the waiting queues.'
+              }
+              onClick={() => void setOnAir(!station.onAir)}
+            >
+              <RadioTower size={16} /> {station.onAir ? 'Go off air' : 'Go on air'}
+            </button>
+          </div>
+        )}
         <section className="queue-card">
           <div className="queue-heading">
             <div>

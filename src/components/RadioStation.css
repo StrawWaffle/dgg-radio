@@ -262,7 +262,6 @@
 }
 
 .vote-group,
-.admin-actions,
 .row-actions {
   display: flex;
   align-items: center;
@@ -271,7 +270,7 @@
 
 /*
  * Up, Down and Like under the player: three equal buttons with a word and a
- * count each. The moderators' tools sit after them, smaller and quieter.
+ * count each. The moderators' tools are in the queue column (.mod-bar).
  */
 .vote-button,
 .vote-group .save-playlist-button,
@@ -327,14 +326,15 @@
   font-size: 15px;
 }
 
-.admin-actions {
-  margin-left: auto;
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
+/* Block, Skip and the air switch, small and quiet at the top of the queue column. */
+.mod-bar {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
-.admin-actions button {
+.mod-bar button {
   min-height: 30px;
   display: inline-flex;
   align-items: center;
@@ -345,7 +345,7 @@
   font-size: 13px;
 }
 
-.admin-actions button:hover:not(:disabled) {
+.mod-bar button:hover:not(:disabled) {
   color: var(--text);
 }
 
@@ -882,17 +882,6 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-
-  .admin-actions {
-    width: 100%;
-    margin-left: 0;
-    padding-left: 0;
-    border-left: 0;
-  }
-
-  .admin-actions {
-    margin-left: auto;
   }
 
   .request-section { order: 3; }
@@ -1499,11 +1488,16 @@ a.admin-label:hover {
     grid-column: 1;
     grid-row: 1;
     flex-direction: row;
+    flex-wrap: wrap;
     margin-bottom: 16px;
   }
 
   .station-layout.queue-collapsed > .queue-column > .queue-card {
     flex: 1;
+  }
+
+  .station-layout.queue-collapsed > .queue-column > .mod-bar {
+    flex: 1 0 100%;
   }
 
   .station-layout.queue-collapsed > .player-panel {
