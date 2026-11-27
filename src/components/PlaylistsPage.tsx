@@ -21,12 +21,15 @@ import type {
   PlaylistQueueResult,
   PlaylistSaveResult,
   QueupImportResult,
+  SearchResponse,
   SearchResult,
+  YouTubeSearchStatus,
 } from '../shared/contracts';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
 import { sitePath } from '../client/paths';
+import { youtubeSearchNote } from '../client/search';
 
 interface PlaylistsPageProps {
   apiUrl: string;
@@ -51,6 +54,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   const [trackUrl, setTrackUrl] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
   const [searching, setSearching] = useState(false);
   const [dragging, setDragging] = useState(false);
   const library = usePlaylistLibrary(
@@ -230,10 +234,10 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     void act(async () => {
       setSearching(true);
       try {
-        const payload = await call<{ results: SearchResult[] }>(
-          `/api/search?q=${encodeURIComponent(query)}`,
-        );
+        setYoutubeStatus('ok');
+        const payload = await call<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}`);
         setResults(payload.results);
+        setYoutubeStatus(payload.youtube);
       } finally {
         setSearching(false);
       }
@@ -486,6 +490,11 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                         </form>
                       </div>
 
+                      {youtubeSearchNote(youtubeStatus, 'Paste its link in the box above instead.') && (
+                        <p className="search-note" role="status">
+                          {youtubeSearchNote(youtubeStatus, 'Paste its link in the box above instead.')}
+                        </p>
+                      )}
                       {results.length > 0 && (
                         <ul className="playlist-search-results">
                           {results.map((result) => (

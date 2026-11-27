@@ -2,7 +2,7 @@ import ytsr from '@distube/ytsr';
 import { Soundcloud } from 'soundcloud.ts';
 import { parse as parseDuration } from 'tinyduration';
 import { z } from 'zod';
-import type { MediaProvider } from '../shared/contracts';
+import type { MediaProvider, SearchResponse, YouTubeSearchStatus } from '../shared/contracts';
 
 const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
@@ -663,7 +663,7 @@ export async function searchYouTube(query: string, limit: number): Promise<Searc
   });
 }
 
-export async function searchMedia(query: string, limit: number): Promise<SearchResult[]> {
+export async function searchMedia(query: string, limit: number): Promise<SearchResponse> {
   const [youtube, soundcloud] = await Promise.allSettled([
     searchYouTube(query, limit),
     searchSoundCloud(query, limit),
@@ -674,6 +674,8 @@ export async function searchMedia(query: string, limit: number): Promise<SearchR
   }
 
   const youtubeResults = youtube.status === 'fulfilled' ? youtube.value : [];
+  const youtubeStatus: YouTubeSearchStatus =
+    youtube.status === 'rejected' ? 'failed' : youtubeResults.length === 0 ? 'empty' : 'ok';
   const soundCloudResults = soundcloud.status === 'fulfilled' ? soundcloud.value : [];
   const results: SearchResult[] = [];
   const resultCount = Math.max(youtubeResults.length, soundCloudResults.length);
@@ -681,7 +683,7 @@ export async function searchMedia(query: string, limit: number): Promise<SearchR
     if (youtubeResults[index]) results.push(youtubeResults[index]);
     if (soundCloudResults[index] && results.length < limit) results.push(soundCloudResults[index]);
   }
-  return results;
+  return { results, youtube: youtubeStatus };
 }
 
 /**

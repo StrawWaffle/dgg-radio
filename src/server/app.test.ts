@@ -47,7 +47,7 @@ vi.mock('./admins', async (importOriginal) => ({
 
 vi.mock('./media', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./media')>()),
-  searchMedia: vi.fn().mockResolvedValue([]),
+  searchMedia: vi.fn().mockResolvedValue({ results: [], youtube: 'ok' }),
 }));
 
 vi.mock('./storage', () => ({

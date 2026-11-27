@@ -166,6 +166,18 @@ export interface SearchResult {
   thumbnailUrl: string | null;
 }
 
+/**
+ * How YouTube's half of a search went. Signed-out YouTube answers words it
+ * counts as explicit with an age check and no videos, so "empty" usually means
+ * that; "failed" means its response could not be read at all.
+ */
+export type YouTubeSearchStatus = 'ok' | 'empty' | 'failed';
+
+export interface SearchResponse {
+  results: SearchResult[];
+  youtube: YouTubeSearchStatus;
+}
+
 /** Shared by the queue and rule reorder routes: the full list, in its new order. */
 export const reorderSchema = z.object({
   orderedIds: z

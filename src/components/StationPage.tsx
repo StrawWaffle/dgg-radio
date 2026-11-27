@@ -26,7 +26,9 @@ import type {
   QueueMovePlan,
   StationSnapshot,
   StationUser,
+  SearchResponse,
   SearchResult,
+  YouTubeSearchStatus,
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
 import { stationPath } from '../client/station';
@@ -35,6 +37,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
 import { sitePath } from '../client/paths';
 import { useToast } from './Toasts';
+import { youtubeSearchNote } from '../client/search';
 
 interface StationPageProps {
   apiUrl: string;
@@ -362,6 +365,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
+  const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
   const [importReport, setImportReport] = useState<PlaylistImport | null>(null);
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const playlistLibrary = usePlaylistLibrary(
@@ -471,7 +475,9 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
       status = response.status;
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(payload?.error?.message ?? 'Search failed.');
-      setResults(payload.results);
+      const answer = payload as SearchResponse;
+      setResults(answer.results);
+      setYoutubeStatus(answer.youtube);
     } catch (cause) {
       const error = cause instanceof Error ? cause : new Error('Search failed.');
       // An answer the station meant to give -- a rate limit, a query it rejected --
@@ -484,6 +490,7 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
       }
       toast(error.message);
       setResults([]);
+      setYoutubeStatus('ok');
     } finally {
       setSearching(false);
     }
@@ -761,6 +768,11 @@ export default function StationPage({ apiUrl, connection }: StationPageProps) {
                   </button>
                 </div>
               </form>
+              {youtubeSearchNote(youtubeStatus, 'Use Paste a link instead.') && (
+                <p className="search-note" role="status">
+                  {youtubeSearchNote(youtubeStatus, 'Use Paste a link instead.')}
+                </p>
+              )}
               {results.length > 0 && (
                 <ul className="search-results">
                   {results.map((result) => (

@@ -181,3 +181,12 @@ code {
   height: 24px;
   vertical-align: -6px;
 }
+
+/* Under a search, when YouTube's half came back with nothing (src/client/search.ts). */
+.search-note {
+  margin: 8px 0;
+  padding-left: 9px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 13px;
+}

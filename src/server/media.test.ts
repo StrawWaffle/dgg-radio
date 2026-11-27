@@ -172,22 +172,31 @@ describe('YouTube search', () => {
     youtubeSearch.mockResolvedValue({ query: 'track', results: 1, items: [video()] });
     searchTracks.mockResolvedValue({ collection: [soundCloudTrack] });
 
-    await expect(searchMedia('track', 15)).resolves.toMatchObject([
-      { provider: 'youtube' },
-      { provider: 'soundcloud' },
-    ]);
+    await expect(searchMedia('track', 15)).resolves.toMatchObject({
+      results: [{ provider: 'youtube' }, { provider: 'soundcloud' }],
+      youtube: 'ok',
+    });
 
     youtubeSearch.mockRejectedValueOnce(new Error('YouTube changed its response'));
-    await expect(searchMedia('track', 15)).resolves.toEqual([
-      {
-        provider: 'soundcloud',
-        url: soundCloudTrack.permalink_url,
-        title: soundCloudTrack.title,
-        artist: soundCloudTrack.user.username,
-        durationSeconds: 90,
-        thumbnailUrl: null,
-      },
-    ]);
+    await expect(searchMedia('track', 15)).resolves.toEqual({
+      results: [
+        {
+          provider: 'soundcloud',
+          url: soundCloudTrack.permalink_url,
+          title: soundCloudTrack.title,
+          artist: soundCloudTrack.user.username,
+          durationSeconds: 90,
+          thumbnailUrl: null,
+        },
+      ],
+      youtube: 'failed',
+    });
+  });
+
+  it('says when YouTube answered with no videos, as it does behind its age check', async () => {
+    youtubeSearch.mockResolvedValue({ query: 'explicit words', results: 0, items: [] });
+    searchTracks.mockResolvedValue({ collection: [] });
+    await expect(searchMedia('explicit words', 15)).resolves.toEqual({ results: [], youtube: 'empty' });
   });
 });
 
