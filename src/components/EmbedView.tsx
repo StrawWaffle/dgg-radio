@@ -286,9 +286,13 @@ function captionsRequested(): boolean {
   return new URLSearchParams(window.location.search).get('captions') === 'on';
 }
 
-/** YouTube's end screens are covered unless the URL asks to see them (`?endscreens=on`). */
+/**
+ * Experimental, opt-in with `?endcover=on`: covers the last seconds of a
+ * YouTube video with its artwork, since YouTube offers no way to switch its
+ * end screens off. Off by default, because it hides the end of every video.
+ */
 export function endScreensHidden(search: string): boolean {
-  return new URLSearchParams(search).get('endscreens') !== 'on';
+  return new URLSearchParams(search).get('endcover') === 'on';
 }
 
 export default function EmbedView({ apiUrl, mode }: EmbedViewProps) {

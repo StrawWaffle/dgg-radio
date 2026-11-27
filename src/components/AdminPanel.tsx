@@ -1859,10 +1859,10 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
             },
             {
               kind: 'toggle',
-              name: 'endscreens',
+              name: 'endcover',
               on: 'on',
-              label: 'Show YouTube end screens',
-              hint: 'Off covers the last 20 seconds of a YouTube video with its artwork, since YouTube offers no way to switch end screens off. The sound plays on.',
+              label: 'Cover YouTube end screens (experimental)',
+              hint: 'On covers the last 20 seconds of a YouTube video with its artwork, since YouTube offers no way to switch end screens off. The sound plays on, but the end of every video is hidden.',
             },
           ]}
         />

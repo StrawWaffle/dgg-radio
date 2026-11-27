@@ -94,9 +94,9 @@ describe('the overlay player near the end of a YouTube track', () => {
     expect(stage().classList.contains('embed-media-ending')).toBe(false);
   });
 
-  it('reads ?endscreens=on as the way to keep them', () => {
-    expect(endScreensHidden('')).toBe(true);
-    expect(endScreensHidden('?captions=on')).toBe(true);
-    expect(endScreensHidden('?endscreens=on')).toBe(false);
+  it('covers end screens only when the URL opts in with ?endcover=on', () => {
+    expect(endScreensHidden('')).toBe(false);
+    expect(endScreensHidden('?captions=on')).toBe(false);
+    expect(endScreensHidden('?endcover=on')).toBe(true);
   });
 });
