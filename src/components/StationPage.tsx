@@ -271,12 +271,15 @@ function QueueRow({
 }: QueueRowProps) {
   return (
     <li className={onAirNote ? 'queue-row queue-row-on-air' : 'queue-row'}>
-      <span className="queue-position">{index + 1}</span>
-      {item.media.thumbnailUrl ? (
-        <img className="queue-art" src={item.media.thumbnailUrl} alt="" loading="lazy" />
-      ) : (
-        <span className="queue-art queue-art-empty"><ListMusic size={17} /></span>
-      )}
+      {/* The place in line is a badge on the artwork, so the title keeps the width. */}
+      <span className="queue-thumb">
+        {item.media.thumbnailUrl ? (
+          <img className="queue-art" src={item.media.thumbnailUrl} alt="" loading="lazy" />
+        ) : (
+          <span className="queue-art queue-art-empty"><ListMusic size={17} /></span>
+        )}
+        <span className="queue-position">{index + 1}</span>
+      </span>
       <div className="queue-copy">
         <a href={item.media.canonicalUrl} target="_blank" rel="noreferrer">
           {item.media.title} <ExternalLink size={12} aria-hidden="true" />

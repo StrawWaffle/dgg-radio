@@ -547,6 +547,8 @@
 .queue-card {
   overflow: hidden;
   border-radius: 9px;
+  /* Rows lay themselves out by the card's width, not the window's. */
+  container-type: inline-size;
 }
 
 .queue-heading {
@@ -573,14 +575,15 @@
 }
 
 .queue-row {
-  min-height: 76px;
+  min-height: 72px;
   display: grid;
-  grid-template-columns: 22px 52px minmax(0, 1fr) auto;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 4px 10px;
+  padding: 9px 10px;
   border-bottom: 1px solid var(--line);
 }
+
 
 /* Where someone who joins now would land: just ahead of the track of whoever is
    playing, which waits for everyone else's turn. */
@@ -602,6 +605,7 @@
 }
 
 .queue-row-on-air .queue-position {
+  background: var(--surface-raised);
   color: var(--muted);
 }
 
@@ -612,9 +616,26 @@
   white-space: normal;
 }
 
+.queue-thumb {
+  position: relative;
+  width: 52px;
+  height: 52px;
+}
+
 .queue-position {
-  color: var(--faint);
-  font-size: 15px;
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--page);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 16px;
   text-align: center;
 }
 
@@ -1601,5 +1622,34 @@ p.queue-job {
 
   .stats-table td:first-child {
     font-size: 16px;
+  }
+}
+
+/* A narrow card: smaller artwork, and the row's buttons under the text, so the title gets the width. */
+@container (max-width: 460px) {
+  .queue-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: start;
+    gap: 2px 9px;
+    padding: 8px 9px;
+  }
+
+  .queue-thumb,
+  .queue-art {
+    width: 40px;
+    height: 40px;
+  }
+
+  .row-controls {
+    grid-column: 2;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    margin-left: -4px;
+  }
+
+  .row-actions,
+  .row-actions-move {
+    display: flex;
+    flex-direction: row;
   }
 }
