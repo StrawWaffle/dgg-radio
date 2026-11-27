@@ -8,6 +8,17 @@ export const submitRequestSchema = z.object({
   url: z.url({ protocol: /^https?$/, hostname: z.regexes.domain }),
 });
 
+/**
+ * Where a request lands in the listener's own queue: `?next=1` puts it at the
+ * top, to play on their next turn; without it, at the bottom.
+ */
+export const queuePlacementSchema = z.object({ next: z.literal('1').optional() });
+
+/** What a request route takes besides the track itself. */
+export interface QueuePlacement {
+  next?: boolean;
+}
+
 export const voteSchema = z.object({
   value: z.union([z.literal(-1), z.literal(0), z.literal(1)]),
 });

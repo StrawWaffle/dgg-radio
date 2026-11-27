@@ -1395,3 +1395,21 @@ a.admin-label:hover {
 .queue-collapsed > .queue-column .queue-heading {
   min-height: 52px;
 }
+
+/* Add next: the same request, to the top of the listener's own queue. Icon only, beside Add. */
+.request-form .add-next-button,
+.search-results .add-next-button {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+  border-color: var(--line-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+.search-results .add-next-button {
+  width: 34px;
+  height: 34px;
+}

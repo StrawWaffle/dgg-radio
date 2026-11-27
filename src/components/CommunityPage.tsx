@@ -1,6 +1,6 @@
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
-import { ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
+import { ArrowUpToLine, ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { DEFAULT_EMOTE } from '../shared/contracts';
 import { MAIN_STATION_SLUG, stationSlugSchema } from '../shared/stationConnection';
@@ -105,19 +105,32 @@ function QueueButton({
 }: {
   title: string;
   busy: boolean;
-  onQueue: () => void;
+  /** `next` puts it at the top of the listener's queue rather than the bottom. */
+  onQueue: (next: boolean) => void;
 }) {
   return (
-    <button
-      type="button"
-      className="history-queue-button"
-      title="Add to your queue"
-      aria-label={`Add ${title} to your queue`}
-      disabled={busy}
-      onClick={onQueue}
-    >
-      <Play size={15} />
-    </button>
+    <>
+      <button
+        type="button"
+        className="history-queue-button"
+        title="Add to your queue"
+        aria-label={`Add ${title} to your queue`}
+        disabled={busy}
+        onClick={() => onQueue(false)}
+      >
+        <Play size={15} />
+      </button>
+      <button
+        type="button"
+        className="history-queue-button"
+        title="Add next: to the top of your queue, to play on your next turn"
+        aria-label={`Add ${title} next`}
+        disabled={busy}
+        onClick={() => onQueue(true)}
+      >
+        <ArrowUpToLine size={15} />
+      </button>
+    </>
   );
 }
 
@@ -142,7 +155,7 @@ function HistoryTable({
   showRequester: boolean;
   library?: PlaylistLibraryController;
   /** Absent where requesting makes no sense, such as somebody else's profile. */
-  onQueue?: (entry: HistoryEntry) => void;
+  onQueue?: (entry: HistoryEntry, next: boolean) => void;
   queueing?: string | null;
   /** Absent on a list that cannot be narrowed, such as a profile's own plays. */
   onSelectGenre?: (genre: string) => void;
@@ -195,7 +208,7 @@ function HistoryTable({
                             <QueueButton
                               title={entry.media.title}
                               busy={queueing === entry.id}
-                              onQueue={() => onQueue(entry)}
+                              onQueue={(next) => onQueue(entry, next)}
                             />
                           )}
                         </>
@@ -1203,7 +1216,7 @@ function LegacyHistory({
 }: {
   archive: HistoryFeed<LegacyPlay>;
   library: PlaylistLibraryController;
-  onQueue: (entry: LegacyPlay) => void;
+  onQueue: (entry: LegacyPlay, next: boolean) => void;
   queueing: string | null;
   onSelectGenre: (genre: string) => void;
   empty: string;
@@ -1266,7 +1279,7 @@ function LegacyHistory({
                             <QueueButton
                               title={entry.title}
                               busy={queueing === entry.id}
-                              onQueue={() => onQueue(entry)}
+                              onQueue={(next) => onQueue(entry, next)}
                             />
                           </>
                         )}
@@ -1380,10 +1393,10 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
   }, [showing.loading, total, state.page]);
 
   /** Requesting a track from either history, through the station's ordinary path. */
-  async function queue(id: string, title: string, request: { path: string; body?: unknown }) {
+  async function queue(id: string, title: string, next: boolean, request: { path: string; body?: unknown }) {
     setQueueing(id);
     try {
-      const response = await fetch(`${apiUrl}${request.path}`, {
+      const response = await fetch(`${apiUrl}${request.path}${next ? '?next=1' : ''}`, {
         method: 'POST',
         credentials: 'include',
         headers: request.body ? { 'Content-Type': 'application/json' } : undefined,
@@ -1393,7 +1406,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
       if (!response.ok) {
         throw new Error((payload as ApiErrorBody | null)?.error.message ?? 'The station refused that track.');
       }
-      toast(addedMessage(`"${title}"`, tuned), 'info');
+      toast(addedMessage(`"${title}"`, tuned, next), 'info');
     } catch (caught) {
       toast(caught instanceof Error ? caught.message : 'The station refused that track.');
     } finally {
@@ -1500,8 +1513,8 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
                 queueing={queueing}
                 onSelectGenre={(genre) => go({ genre })}
                 empty={narrowed ? 'No track this station has played matches that.' : undefined}
-                onQueue={(entry) =>
-                  void queue(entry.id, entry.media.title, {
+                onQueue={(entry, next) =>
+                  void queue(entry.id, entry.media.title, next, {
                     path: `/api/stations/${tuned.station.slug}/queue`,
                     body: { url: entry.media.canonicalUrl },
                   })
@@ -1524,8 +1537,8 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             queueing={queueing}
             onSelectGenre={(genre) => go({ genre })}
             empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
-            onQueue={(entry) =>
-              void queue(entry.id, entry.title, {
+            onQueue={(entry, next) =>
+              void queue(entry.id, entry.title, next, {
                 path: `/api/stations/${tuned.station.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
               })
             }

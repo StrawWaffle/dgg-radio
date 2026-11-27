@@ -547,6 +547,29 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     expect(seats).toEqual([]);
   });
 
+  it("puts an Add next request at the top of a listener's own queue", async () => {
+    await ensureStationExists(MAIN_STATION_ID, db);
+    const nathan = await createUser('picklesnathan');
+    const [first, second, third, fourth] = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd'].map((id) => track(id));
+    resolveTracks(first!, second!, third!, fourth!);
+    await enqueueMedia(MAIN_STATION_ID, first!.canonicalUrl, nathan, db);
+    await enqueueMedia(MAIN_STATION_ID, second!.canonicalUrl, nathan, db);
+    await enqueueMedia(MAIN_STATION_ID, third!.canonicalUrl, nathan, db, { next: true });
+    await enqueueMedia(MAIN_STATION_ID, fourth!.canonicalUrl, nathan, db);
+
+    const mine = (await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).myQueue;
+    expect(mine.map((item) => item.media.title)).toEqual([
+      'Track ccccccccccc',
+      'Track aaaaaaaaaaa',
+      'Track bbbbbbbbbbb',
+      'Track ddddddddddd',
+    ]);
+
+    // And it is the one that plays on their turn.
+    await joinQueue(MAIN_STATION_ID, nathan, db);
+    expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current?.media.title).toBe('Track ccccccccccc');
+  });
+
   it('keeps a personal queue in the order the owner sets', async () => {
     await ensureStationExists(MAIN_STATION_ID, db);
     const nathan = await createUser('picklesnathan');

@@ -594,7 +594,24 @@ describe('personal playlist routes', () => {
       PLAYLIST_ID,
       MEDIA_ID,
       user('listener'),
+      undefined,
+      { next: false },
     );
     expect(onStationChanged).toHaveBeenCalledOnce();
+
+    // Add next asks for the top of the listener's own queue.
+    const next = await request(
+      `/api/stations/main/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}/queue?next=1`,
+      'POST',
+      {},
+    );
+    expect(next.status).toBe(201);
+    expect(vi.mocked(queuePlaylistTrack).mock.lastCall?.[5]).toEqual({ next: true });
+    const odd = await request(
+      `/api/stations/main/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}/queue?next=yes`,
+      'POST',
+      {},
+    );
+    expect(odd.status).toBe(400);
   });
 });

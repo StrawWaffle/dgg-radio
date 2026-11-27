@@ -244,11 +244,14 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     });
   }
 
-  function queueTrack(mediaId: string) {
+  function queueTrack(mediaId: string, next = false) {
     if (!detail) return;
     void act(async () => {
-      await call(`/api/stations/${tuned.station.slug}/playlists/${detail.id}/tracks/${mediaId}/queue`, 'POST');
-    }, addedMessage('the track', tuned));
+      await call(
+        `/api/stations/${tuned.station.slug}/playlists/${detail.id}/tracks/${mediaId}/queue${next ? '?next=1' : ''}`,
+        'POST',
+      );
+    }, addedMessage('the track', tuned, next));
   }
 
   function queueAll() {
@@ -541,7 +544,8 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                                 <button type="button" disabled={busy || index === detail.tracks.length - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
                               </div>
                               <div className="playlist-track-actions">
-                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue"><Play size={15} /></button>
+                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue" aria-label={`Add ${track.media.title} to your queue`}><Play size={15} /></button>
+                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id, true)} title="Add next: to the top of your queue, to play on your next turn" aria-label={`Add ${track.media.title} next`}><ArrowUpToLine size={15} /></button>
                                 <SaveToPlaylistButton
                                   target={{ kind: 'media', mediaId: track.media.id, title: track.media.title }}
                                   library={library}

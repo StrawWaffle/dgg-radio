@@ -14,6 +14,7 @@ import {
   type PlaylistSaveResult,
   type PlaylistSummary,
   type PlaylistTrack,
+  type QueuePlacement,
 } from '../shared/contracts';
 import type { AuthenticatedUser } from './auth';
 import { getDatabase, type Database } from './db/client';
@@ -482,6 +483,7 @@ export async function queuePlaylistTrack(
   mediaId: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
+  placement: QueuePlacement = {},
 ): ReturnType<typeof enqueueMedia> {
   await ownedPlaylist(playlistId, user.id, db);
   const [saved] = await db
@@ -498,7 +500,7 @@ export async function queuePlaylistTrack(
   if (!saved) {
     throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', 'That track is not in this playlist.', 404);
   }
-  return enqueueMedia(stationId, saved.canonicalUrl, user, db);
+  return enqueueMedia(stationId, saved.canonicalUrl, user, db, placement);
 }
 
 /**

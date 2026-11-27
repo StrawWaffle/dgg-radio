@@ -14,6 +14,7 @@ import {
   type MediaProvider,
   type QueueItem,
   type QueueMovePlan,
+  type QueuePlacement,
   type PublicRule,
   type QueueNotice,
   type StationMedia,
@@ -732,6 +733,7 @@ export async function enqueueMedia(
   url: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
+  { next = false }: QueuePlacement = {},
 ): Promise<{ id: string; provider: 'youtube' | 'soundcloud'; durationSeconds: number }> {
   await assertOnAir(stationId, db);
   const settings = await getSettings(stationId, db);
@@ -748,9 +750,13 @@ export async function enqueueMedia(
 
   const storedMediaId = await storeMedia(metadata, db);
 
+  // The top of their queue is one before the first; the bottom one after the last.
   const [{ nextPosition }] = await db
     .select({
-      nextPosition: sql<number>`coalesce(max(${queueItems.position}), -1) + 1`.mapWith(Number),
+      nextPosition: (next
+        ? sql<number>`coalesce(min(${queueItems.position}), 1) - 1`
+        : sql<number>`coalesce(max(${queueItems.position}), -1) + 1`
+      ).mapWith(Number),
     })
     .from(queueItems)
     .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')));

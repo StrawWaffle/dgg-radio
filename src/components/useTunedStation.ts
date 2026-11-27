@@ -36,8 +36,9 @@ export function useTunedStation(apiUrl: string): TunedStation {
 }
 
 /** What to say once something has gone into the listener's own queue. */
-export function addedMessage(what: string, tuned: TunedStation): string {
+export function addedMessage(what: string, tuned: TunedStation, next = false): string {
+  const where = next ? 'the top of your queue' : 'your queue';
   return tuned.inQueue
-    ? `Added ${what} to your queue on ${tuned.station.name}.`
-    : `Added ${what} to your queue. It plays once you Join queue on ${tuned.station.name}.`;
+    ? `Added ${what} to ${where} on ${tuned.station.name}.`
+    : `Added ${what} to ${where}. It plays once you Join queue on ${tuned.station.name}.`;
 }

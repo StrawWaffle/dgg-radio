@@ -475,8 +475,8 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     }
   };
 
-  const submitRequest = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  /** The pasted link, to the bottom of the listener's queue or, with `next`, the top. */
+  const submitRequest = async (next: boolean) => {
     const url = requestUrl.trim();
     if (!url) return;
 
@@ -489,11 +489,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
       }
       return;
     }
-    if (await mutate(`${stationApi}/queue`, 'POST', { url })) setRequestUrl('');
+    if (await mutate(`${stationApi}/queue${next ? '?next=1' : ''}`, 'POST', { url })) setRequestUrl('');
   };
 
-  const addSearchResult = async (result: SearchResult) => {
-    if (await mutate(`${stationApi}/queue`, 'POST', { url: result.url })) {
+  const addSearchResult = async (result: SearchResult, next = false) => {
+    if (await mutate(`${stationApi}/queue${next ? '?next=1' : ''}`, 'POST', { url: result.url })) {
       setResults((current) => current.filter((entry) => entry.url !== result.url));
     }
   };
@@ -750,7 +750,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
 
           {mode === 'link' ? (
             <>
-              <form className="request-form" onSubmit={(event) => void submitRequest(event)}>
+              <form
+                className="request-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitRequest(false);
+                }}
+              >
                 <label htmlFor="track-url">Track or playlist URL</label>
                 <div>
                   <input
@@ -764,6 +770,19 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   <button type="submit" disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}>
                     {isPlaylistUrl(requestUrl.trim()) ? 'Import playlist' : 'Add to queue'}
                   </button>
+                  {/* A whole playlist goes in order at the bottom; only one track can go next. */}
+                  {!isPlaylistUrl(requestUrl.trim()) && (
+                    <button
+                      type="button"
+                      className="add-next-button"
+                      title="Add next: to the top of your queue, to play on your next turn"
+                      aria-label="Add next"
+                      disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}
+                      onClick={() => void submitRequest(true)}
+                    >
+                      <ArrowUpToLine size={16} />
+                    </button>
+                  )}
                 </div>
               </form>
               <p>
@@ -825,6 +844,16 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         onClick={() => void addSearchResult(result)}
                       >
                         Add
+                      </button>
+                      <button
+                        type="button"
+                        className="add-next-button"
+                        title="Add next: to the top of your queue, to play on your next turn"
+                        aria-label={`Add ${result.title} next`}
+                        disabled={busy}
+                        onClick={() => void addSearchResult(result, true)}
+                      >
+                        <ArrowUpToLine size={16} />
                       </button>
                     </li>
                   ))}

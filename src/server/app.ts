@@ -21,6 +21,7 @@ import {
   stationSettingsSchema,
   streamWatchSchema,
   submitRequestSchema,
+  queuePlacementSchema,
   stationCreatorSchema,
   createStationSchema,
   ruleEditorGrantSchema,
@@ -712,6 +713,7 @@ export function createApp(dependencies: AppDependencies) {
       requireUser,
       inStation,
       zValidator('param', playlistTrackParamSchema.extend({ slug: z.string() })),
+      zValidator('query', queuePlacementSchema),
       async (context) => {
         const { id, mediaId } = context.req.valid('param');
         const queued = await queuePlaylistTrack(
@@ -719,6 +721,8 @@ export function createApp(dependencies: AppDependencies) {
           id,
           mediaId,
           context.get('user'),
+          undefined,
+          { next: context.req.valid('query').next === '1' },
         );
         captureServerEvent(context.get('user').id, 'saved_track_requested', {
           provider: queued.provider,
@@ -753,9 +757,12 @@ export function createApp(dependencies: AppDependencies) {
       inStation,
       limitPerUser('lookup', 20),
       zValidator('json', submitRequestSchema),
+      zValidator('query', queuePlacementSchema),
       async (context) => {
         const { url } = context.req.valid('json');
-        const queued = await enqueueMedia(context.get('stationId'), url, context.get('user'));
+        const queued = await enqueueMedia(context.get('stationId'), url, context.get('user'), undefined, {
+          next: context.req.valid('query').next === '1',
+        });
         captureServerEvent(context.get('user').id, 'track_requested', {
           provider: queued.provider,
           duration_seconds: queued.durationSeconds,
@@ -773,11 +780,14 @@ export function createApp(dependencies: AppDependencies) {
       inStation,
       limitPerUser('lookup', 20),
       zValidator('param', legacySourceParamSchema.extend({ slug: z.string() })),
+      zValidator('query', queuePlacementSchema),
       async (context) => {
         const queued = await enqueueLegacyPlay(
           context.get('stationId'),
           context.req.valid('param').sourceId,
           context.get('user'),
+          undefined,
+          { next: context.req.valid('query').next === '1' },
         );
         captureServerEvent(context.get('user').id, 'track_requested', {
           provider: queued.provider,

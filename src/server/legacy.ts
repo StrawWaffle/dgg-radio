@@ -5,6 +5,7 @@ import type {
   LegacyPlay,
   LegacyStats,
   MediaProvider,
+  QueuePlacement,
   StatsPeriod,
 } from '../shared/contracts';
 import type { AuthenticatedUser } from './auth';
@@ -114,12 +115,13 @@ export async function enqueueLegacyPlay(
   sourceId: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
+  placement: QueuePlacement = {},
 ): ReturnType<typeof enqueueMedia> {
   const play = await findLegacyPlay(sourceId, db);
   if (!play) {
     throw new MediaLookupError('LEGACY_PLAY_NOT_FOUND', 'That archived track is not there.');
   }
-  return enqueueMedia(stationId, await queupTrackUrl(play.provider, play.providerMediaId), user, db);
+  return enqueueMedia(stationId, await queupTrackUrl(play.provider, play.providerMediaId), user, db, placement);
 }
 
 /**
