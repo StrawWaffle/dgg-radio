@@ -248,6 +248,8 @@ export type StationRole = 'owner' | 'mod';
 export interface StationListing {
   slug: string;
   name: string;
+  /** Who runs it, or null for the main station, which is the site's. */
+  owner: string | null;
   onAir: boolean;
   listenerCount: number;
   nowPlaying: { title: string; artist: string } | null;
@@ -950,7 +952,7 @@ export interface QueueNotice {
 
 export interface StationSnapshot {
   /** Which station this is: its name in a URL, and what it is called. */
-  station: { slug: string; name: string };
+  station: { slug: string; name: string; owner: string | null };
   serverTime: string;
   revision: number;
   /** Off air, the station takes no requests and starts nothing new. */

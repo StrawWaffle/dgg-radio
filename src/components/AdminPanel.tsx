@@ -12,6 +12,7 @@ import {
   ExternalLink,
   History,
   ListMusic,
+  RadioTower,
   Loader2,
   MonitorPlay,
   ScrollText,
@@ -31,6 +32,7 @@ import type {
   StreamWatchStatus,
   WatchPlatform,
   StationMember,
+  StationListing,
   StationModerator,
   StationSnapshot,
   RuleChange,
@@ -64,7 +66,7 @@ import { moveItem, type MoveDestination } from './reorder';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import './AdminPanel.css';
-import { BASE_PATH } from '../client/paths';
+import { BASE_PATH, sitePath } from '../client/paths';
 
 interface AdminPanelProps {
   apiUrl: string;
@@ -79,12 +81,16 @@ const TABS = [
   { id: 'people', label: 'People', icon: Users },
   { id: 'log', label: 'Log', icon: ScrollText },
   { id: 'server', label: 'Server', icon: Activity },
+  { id: 'stations', label: 'Stations', icon: RadioTower },
   { id: 'obs', label: 'OBS', icon: MonitorPlay },
 ] as const;
 
 export type AdminTab = (typeof TABS)[number]['id'];
 
-/** What a station's owner sees. The rest is the site's, and a site admin's. */
+/**
+ * What a station's own settings page shows. The rest is the site's, so only a
+ * site admin sees it, and only on `/admin`, never under another station's name.
+ */
 const STATION_TABS = new Set<AdminTab>(['station', 'obs']);
 
 /** The open tab lives in the URL hash, so a reload or a shared link reopens it. */
@@ -156,6 +162,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
   );
   const [me, setMe] = useState<StationSnapshot['me']>(null);
   const [stationName, setStationName] = useState<string | null>(null);
+  const [stationOwner, setStationOwner] = useState<string | null>(null);
   const [stationRole, setStationRole] = useState<StationSnapshot['myStationRole']>(null);
   const [loaded, setLoaded] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -194,6 +201,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
     const snapshot: StationSnapshot = await call(`/api/stations/${station}`);
     setMe(snapshot.me);
     setStationName(snapshot.station.name);
+    setStationOwner(snapshot.station.owner);
     setStationRole(snapshot.myStationRole);
     setSettings(snapshot.settings);
     if (snapshot.myStationRole !== 'owner') return;
@@ -313,19 +321,41 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
     );
   }
 
-  // A station owner manages their station; the site's own tabs are a site admin's.
+  // `/admin` is the site's panel and the main station's settings. Any other
+  // station's page is that station's settings alone, for a site admin as well.
   const siteAdmin = me.role === 'admin';
-  const tabs = TABS.filter(({ id }) => siteAdmin || STATION_TABS.has(id));
+  const main = station === MAIN_STATION_SLUG;
+  const tabs = TABS.filter(({ id }) => (siteAdmin && main) || STATION_TABS.has(id));
   const openTab = tabs.some(({ id }) => id === tab) ? tab : 'station';
 
   return (
     <main className="admin">
       <header className="admin-header">
         <div>
-          <h1>{station === MAIN_STATION_SLUG ? 'Station admin' : stationName}</h1>
-          <p>Signed in as {me.username}</p>
+          {main ? (
+            <>
+              <h1>{siteAdmin ? 'Site admin' : 'Station admin'}</h1>
+              <p>
+                {siteAdmin ? 'The main station and the site · ' : ''}Signed in as {me.username}
+              </p>
+            </>
+          ) : (
+            <>
+              <h1>{stationName}</h1>
+              <p>
+                Station settings for /s/{station}
+                {stationOwner ? ` · owned by ${stationOwner}` : ''} · signed in as {me.username}
+                {siteAdmin && stationOwner !== me.username ? ' (site admin)' : ''}
+              </p>
+            </>
+          )}
         </div>
         <div className="admin-header-links">
+          {siteAdmin && !main && (
+            <a className="admin-link" href={sitePath('/admin#stations')}>
+              Site admin
+            </a>
+          )}
           <a
             className="admin-link"
             href="https://github.com/StrawWaffle/dgg-radio"
@@ -370,6 +400,11 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
       {openTab === 'station' && (
         <ModeratorsSection moderators={moderators} busy={busy} act={act} call={call} station={station} />
       )}
+      {openTab === 'station' && !main && stationName && (
+        <DeleteStationSection station={station} name={stationName} call={call} />
+      )}
+
+      {openTab === 'stations' && <StationsSection call={call} />}
 
       {openTab === 'people' && (
         <PeopleSection
@@ -2413,6 +2448,118 @@ function SharedRulesSection({ station, busy, act, call }: SectionProps) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Every station, with who owns it, for a site admin to find one and open its settings. */
+function StationsSection({ call }: Pick<SectionProps, 'call'>) {
+  const [list, setList] = useState<StationListing[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void call('/api/stations')
+      .then((payload: { stations: StationListing[] }) => setList(payload.stations))
+      .catch((cause: Error) => setError(cause.message));
+  }, [call]);
+
+  return (
+    <section className="admin-card">
+      <h2>
+        <RadioTower size={18} /> Stations
+      </h2>
+      <p className="admin-help">
+        Every station on the site. A station's settings, where it can also be deleted, open from
+        Settings.
+      </p>
+      {error && <p className="admin-error">{error}</p>}
+      <ul className="admin-list">
+        {list?.map((item) => (
+          <li key={item.slug}>
+            <div className="admin-row">
+              <div>
+                <strong>{item.name}</strong>
+                <span className="admin-meta">/s/{item.slug}</span>
+                <span className="admin-meta">
+                  {item.owner ? `owned by ${item.owner}` : 'the main station'}
+                </span>
+                <span className="admin-meta">{item.listenerCount} listening</span>
+              </div>
+              <div className="admin-row-actions">
+                <a className="admin-link" href={stationPath(item.slug)}>
+                  Open
+                </a>
+                {item.slug !== MAIN_STATION_SLUG && (
+                  <a className="admin-link" href={sitePath(`/admin?station=${encodeURIComponent(item.slug)}`)}>
+                    Settings
+                  </a>
+                )}
+              </div>
+            </div>
+          </li>
+        ))}
+        {list === null && !error && <li className="admin-empty">Loading…</li>}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Deleting a station, confirmed by typing its address, since nothing of it can be
+ * brought back.
+ */
+function DeleteStationSection({
+  station,
+  name,
+  call,
+}: Pick<SectionProps, 'station' | 'call'> & { name: string }) {
+  const [typed, setTyped] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault();
+    if (typed.trim().toLowerCase() !== station) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await call(`/api/stations/${station}`, 'DELETE');
+      window.location.assign(sitePath('/stations'));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The station could not be deleted.');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <section className="admin-card admin-card-danger">
+      <h2>
+        <Trash2 size={18} /> Delete this station
+      </h2>
+      <p className="admin-help">
+        Deletes {name} for good: its queue and history, settings, rules, moderators, and OBS sources.
+        Tracks people have waiting here go with it, and anyone tuned in goes back to the main station.
+      </p>
+      {error && <p className="admin-error">{error}</p>}
+      <form className="admin-form admin-form-inline" onSubmit={(event) => void submit(event)}>
+        <label>
+          Type {station} to confirm
+          <input
+            type="text"
+            value={typed}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setTyped(event.currentTarget.value)}
+          />
+        </label>
+        <button
+          type="submit"
+          className="danger"
+          disabled={deleting || typed.trim().toLowerCase() !== station}
+        >
+          {deleting ? <Loader2 className="spin" size={15} /> : <Trash2 size={15} />} Delete station
+        </button>
+      </form>
     </section>
   );
 }

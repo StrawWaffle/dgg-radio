@@ -123,8 +123,12 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
         if (stopped) return;
         setConnected(false);
         // 4404: the station does not exist, which retrying will not change.
+        // A station deleted while it is open is closed with it, and the
+        // snapshot then says so.
         if (event.code !== 4404) {
           reconnectTimer.current = window.setTimeout(connect, 2_000);
+        } else {
+          void refresh();
         }
       };
     };

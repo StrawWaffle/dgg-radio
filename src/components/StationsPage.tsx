@@ -79,7 +79,10 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
           <ul className="stations-list">
             {stations.map((station) => (
               <li key={station.slug}>
-                <a href={stationPath(station.slug)}>{station.name}</a>
+                <span className="stations-title">
+                  <a href={stationPath(station.slug)}>{station.name}</a>
+                  {station.owner && <span className="stations-owner">by {station.owner}</span>}
+                </span>
                 <span className="stations-playing">
                   {station.nowPlaying
                     ? `${station.nowPlaying.title}${station.nowPlaying.artist ? ` · ${station.nowPlaying.artist}` : ''}`

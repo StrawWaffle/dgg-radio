@@ -119,7 +119,24 @@ export const MAX_STATIONS_PER_OWNER = 1;
 /** Taken by the station at `/`, so nobody else can claim it. */
 const RESERVED_SLUGS = new Set(['main']);
 
-/** Every station, the main one first and the rest by age, with what each is playing. */
+/**
+ * The username of whoever owns a station, for a listing or a header to name them:
+ * the first owner when there are several, null for the main station, which has none.
+ */
+export function stationOwnerName() {
+  // Spelled out with table names: drizzle leaves columns bare in a select from
+  // one table, where `id` and `role` would bind to the wrong table. For a select
+  // whose rows are `stations`.
+  return sql<string | null>`(
+    select owner_user.username from station_members owner_member
+    join users owner_user on owner_user.id = owner_member.user_id
+    where owner_member.station_id = stations.id and owner_member.role = 'owner'
+    order by owner_member.created_at
+    limit 1
+  )`;
+}
+
+/** Every station, the main one first and the rest by age, with who runs it and what it is playing. */
 export async function listStations(
   db: Database = getDatabase(),
 ): Promise<(Omit<StationListing, 'listenerCount'> & { id: string })[]> {
@@ -128,6 +145,7 @@ export async function listStations(
       id: stations.id,
       slug: stations.slug,
       name: stations.name,
+      owner: stationOwnerName(),
       onAir: stationState.onAir,
       title: media.title,
       artist: media.artist,
@@ -141,6 +159,7 @@ export async function listStations(
     id: row.id,
     slug: row.slug,
     name: row.name,
+    owner: row.owner,
     // A station whose state row is not written yet has never been taken off air.
     onAir: row.onAir ?? true,
     nowPlaying: row.title === null ? null : { title: row.title, artist: row.artist ?? '' },
@@ -237,6 +256,19 @@ export async function createStation(
     }
     return { slug: station.slug, name: station.name };
   });
+}
+
+/**
+ * Deletes a station and everything that is only its own: its queue and history,
+ * settings, rules, moderators, seats, and OBS sources. Listeners tuned to it fall
+ * back to the main station, and the moderation log keeps its rows. The main
+ * station is the site itself and cannot go.
+ */
+export async function deleteStation(stationId: string, db: Database = getDatabase()): Promise<void> {
+  if (stationId === MAIN_STATION_ID) {
+    throw new StationAccessError('MAIN_STATION', 'The main station cannot be deleted.', 409);
+  }
+  await db.delete(stations).where(eq(stations.id, stationId));
 }
 
 /** Who runs a station, owners first. */

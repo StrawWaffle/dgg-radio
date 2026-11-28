@@ -15,6 +15,7 @@ process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 
 const {
   createStation: createOwnedStation,
+  deleteStation,
   findStationIdBySlug,
   listStationModerators,
   listStations,
@@ -25,7 +26,7 @@ const {
   setStationModerator,
 } = await import('./stations');
 const schema = await import('./db/schema');
-const { stationMembers, stations, users } = schema;
+const { media, moderationActions, queueItems, stationMembers, stations, users } = schema;
 
 const connectionString = testConnectionString();
 
@@ -42,7 +43,7 @@ describe.skipIf(!connectionString)('station roles', () => {
   });
 
   afterEach(async () => {
-    await db.execute(sql`truncate table ${stationMembers}, ${users} cascade`);
+    await db.execute(sql`truncate table ${moderationActions}, ${queueItems}, ${media}, ${stationMembers}, ${users} cascade`);
     await db.delete(stations).where(sql`${stations.id} <> ${MAIN_STATION_ID}`);
   });
 
@@ -135,7 +136,50 @@ describe.skipIf(!connectionString)('station roles', () => {
       expect(await listStationModerators(stationId!, db)).toEqual([
         { id: creator.id, username: 'station_maker', role: 'owner' },
       ]);
-      expect((await listStations(db)).map(({ slug }) => slug)).toEqual(['main', 'late-night']);
+      expect((await listStations(db)).map(({ slug, owner }) => [slug, owner])).toEqual([
+        ['main', null],
+        ['late-night', 'station_maker'],
+      ]);
+    });
+
+    it('deletes a station with its queue, sends its listeners home, and keeps the moderation log', async () => {
+      const creator = await createUser('station_maker');
+      await db.update(users).set({ canCreateStations: true }).where(sql`${users.id} = ${creator.id}`);
+      await createOwnedStation({ slug: 'late-night', name: 'Late Night' }, creator, db);
+      const stationId = (await findStationIdBySlug('late-night', db))!;
+      const [track] = await db
+        .insert(media)
+        .values({
+          provider: 'youtube',
+          providerMediaId: 'abc123',
+          providerArtistId: 'channel-1',
+          canonicalUrl: 'https://www.youtube.com/watch?v=abc123',
+          title: 'A Track',
+          artist: 'An Artist',
+          durationSeconds: 200,
+        })
+        .returning({ id: media.id });
+      const [item] = await db
+        .insert(queueItems)
+        .values({ stationId, mediaId: track!.id, requestedByUserId: creator.id })
+        .returning({ id: queueItems.id });
+      await db
+        .insert(moderationActions)
+        .values({ actorUserId: creator.id, action: 'skip', queueItemId: item!.id, mediaId: track!.id });
+
+      await deleteStation(stationId, db);
+
+      expect(await findStationIdBySlug('late-night', db)).toBeNull();
+      expect(await db.select().from(queueItems)).toEqual([]);
+      expect((await tunedStationOf(creator, db)).slug).toBe('main');
+      expect((await stationAccessOf(creator, db)).canCreate).toBe(true);
+      const [logged] = await db.select().from(moderationActions);
+      expect(logged).toMatchObject({ queueItemId: null, mediaId: track!.id });
+    });
+
+    it('never deletes the main station', async () => {
+      await expect(deleteStation(MAIN_STATION_ID, db)).rejects.toMatchObject({ code: 'MAIN_STATION' });
+      expect(await findStationIdBySlug('main', db)).toBe(MAIN_STATION_ID);
     });
 
     it('lets an owner have one station, and says so before they try for another', async () => {

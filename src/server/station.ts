@@ -46,7 +46,7 @@ import {
   lookupMediaCached,
 } from './media-cache';
 import { recordLookupUsage } from './lookup-usage';
-import { MAIN_STATION_ID, stationRoleOf, tunedStationOf } from './stations';
+import { MAIN_STATION_ID, stationOwnerName, stationRoleOf, tunedStationOf } from './stations';
 import { queueJobFor } from './queue-job-registry';
 import {
   addRuleEntry,
@@ -1680,7 +1680,7 @@ export async function getStationSnapshot(
 
   const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole] = await Promise.all([
     db
-      .select({ slug: stations.slug, name: stations.name })
+      .select({ slug: stations.slug, name: stations.name, owner: stationOwnerName() })
       .from(stations)
       .where(eq(stations.id, stationId))
       .then(([row]) => row),

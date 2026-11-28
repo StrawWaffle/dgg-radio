@@ -154,6 +154,11 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
         {onStation && station && station.station.slug !== MAIN_STATION_SLUG && (
           <div className="station-name">
             <h1>{station.station.name}</h1>
+            {station.station.owner && (
+              <span className="station-owner">
+                by <a href={sitePath(`/profile/${encodeURIComponent(station.station.owner)}`)}>{station.station.owner}</a>
+              </span>
+            )}
             {owner && (
               <a href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}`)}>
                 <Settings size={14} /> Manage

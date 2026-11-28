@@ -36,6 +36,7 @@ vi.mock('./stations', async (importOriginal) => ({
   stationRoleOf: vi.fn(),
   stationAccessOf: vi.fn().mockResolvedValue({ owned: [{ slug: 'late-night', name: 'Late Night' }], canCreate: false }),
   setStationModerator: vi.fn(),
+  deleteStation: vi.fn(),
   tunedStationOf: vi.fn().mockResolvedValue({ slug: 'late-night', name: 'Late Night' }),
   findStationIdBySlug: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
 }));
@@ -75,7 +76,7 @@ const { reorderRules } = await import('./rules');
 const { getStorageSnapshot } = await import('./storage');
 const { resetRateLimits } = await import('./rate-limit');
 const { addPlaylistTrackByUrl, createPlaylist, queuePlaylistTrack } = await import('./playlists');
-const { findStationIdBySlug, MAIN_STATION_ID, stationRoleOf, setStationModerator } = await import('./stations');
+const { findStationIdBySlug, MAIN_STATION_ID, stationRoleOf, setStationModerator, deleteStation } = await import('./stations');
 const { setStationCreator } = await import('./admins');
 const {
   findWatcherEmbedSettings,
@@ -131,11 +132,11 @@ function user(role: AuthenticatedUser['role']): AuthenticatedUser {
   };
 }
 
-function request(path: string, method: 'POST' | 'PATCH' | 'PUT', body: unknown) {
+function request(path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', body: unknown) {
   return app.request(path, {
     method,
     headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:4321' },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
@@ -156,6 +157,7 @@ const storageSnapshot = {
 vi.mocked(getStorageSnapshot).mockResolvedValue(storageSnapshot);
 
 const onStationChanged = vi.fn();
+const onStationDeleted = vi.fn();
 const operationsSnapshot = vi.fn(() => ({
   capturedAt: '2026-08-30T03:01:00.000Z',
   processStartedAt: '2026-08-30T03:00:00.000Z',
@@ -175,6 +177,7 @@ const app = createApp({
   eligibleVoterCount: () => 3,
   operationsSnapshot,
   onStationChanged,
+  onStationDeleted,
 });
 
 describe('role authorization', () => {
@@ -298,6 +301,22 @@ describe('role authorization', () => {
     asStationMod();
     expect((await request(path, 'PUT', { moderator: true })).status).toBe(403);
     expect(setStationModerator).toHaveBeenCalledOnce();
+  });
+
+  it('lets only a station owner or a site admin delete a station', async () => {
+    const path = '/api/stations/late-night';
+    asStationMod();
+    expect((await request(path, 'DELETE', undefined)).status).toBe(403);
+    expect(deleteStation).not.toHaveBeenCalled();
+
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue('owner');
+    expect((await request(path, 'DELETE', undefined)).status).toBe(200);
+
+    vi.mocked(getSessionUser).mockResolvedValue(user('admin'));
+    expect((await request(path, 'DELETE', undefined)).status).toBe(200);
+    expect(deleteStation).toHaveBeenCalledTimes(2);
+    expect(onStationDeleted).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the station creator whitelist to site admins', async () => {

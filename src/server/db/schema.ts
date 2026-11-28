@@ -701,7 +701,8 @@ export const moderationActions = pgTable(
       .notNull()
       .references(() => users.id),
     action: text('action').notNull(),
-    queueItemId: uuid('queue_item_id').references(() => queueItems.id),
+    /** Null once the track's station is deleted; `details` still says what it was. */
+    queueItemId: uuid('queue_item_id').references(() => queueItems.id, { onDelete: 'set null' }),
     mediaId: uuid('media_id').references(() => media.id),
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

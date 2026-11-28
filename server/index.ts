@@ -98,6 +98,11 @@ const app = createApp({
   eligibleVoterCount: (stationId) => connections.eligibleVoterCount(stationId),
   operationsSnapshot,
   onStationChanged: broadcastStationChanged,
+  // 4404 is what a socket to a missing station gets on connecting, so the page
+  // stops retrying and shows the station as gone.
+  onStationDeleted: (stationId) => {
+    for (const client of [...connections.clientsInStation(stationId)]) client.close(4404, 'That station was deleted.');
+  },
 });
 
 // Apply pending migrations before serving. Deploys are automated from `main`,

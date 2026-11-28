@@ -22,7 +22,7 @@ function stationSnapshot(): StationSnapshot {
     topEmote: null,
   };
   return {
-    station: { slug: 'main', name: 'DGG Radio' },
+    station: { slug: 'main', name: 'DGG Radio', owner: null },
     serverTime: new Date('2026-08-28T12:00:30.000Z').toISOString(),
     revision: 1,
     onAir: true,

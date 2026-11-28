@@ -743,6 +743,15 @@
   color: var(--danger);
 }
 
+.admin-card-danger {
+  border-color: var(--danger-line);
+}
+
+.admin-card-danger button.danger:not(:disabled) {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
 .admin-list {
   list-style: none;
   margin: 0;

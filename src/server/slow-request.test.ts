@@ -34,6 +34,7 @@ const app = createApp({
   eligibleVoterCount: () => 0,
   operationsSnapshot: () => ({}) as never,
   onStationChanged: () => {},
+  onStationDeleted: () => {},
 });
 
 describe('slow request reporting', () => {

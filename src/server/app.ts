@@ -120,6 +120,7 @@ import {
   findStationIdBySlug,
   listStationModerators,
   listStations,
+  deleteStation,
   StationAccessError,
   stationAccessOf,
   stationRoleOf,
@@ -166,6 +167,8 @@ interface AppDependencies {
   operationsSnapshot: () => ProcessSnapshot;
   /** Tells one station's sockets it changed, or every station's when none is named. */
   onStationChanged: (stationId?: string) => void;
+  /** Closes the sockets on a station that no longer exists. */
+  onStationDeleted: (stationId: string) => void;
 }
 
 type Variables = {
@@ -505,6 +508,13 @@ export function createApp(dependencies: AppDependencies) {
       const station = await createStation(context.req.valid('json'), context.get('user'));
       captureServerEvent(context.get('user').id, 'station_created', { slug: station.slug });
       return context.json(station, 201);
+    })
+    .delete('/api/stations/:slug', requireStationOwner, async (context) => {
+      const stationId = context.get('stationId');
+      await deleteStation(stationId);
+      dependencies.onStationDeleted(stationId);
+      captureServerEvent(context.get('user').id, 'station_deleted', { slug: context.req.param('slug') });
+      return context.json({ ok: true });
     })
     .get(
       '/api/history',

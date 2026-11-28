@@ -48,7 +48,7 @@ let playlists: unknown = null;
 
 function snapshot(slug: string, name: string): StationSnapshot {
   return {
-    station: { slug, name },
+    station: { slug, name, owner: null },
     serverTime: new Date().toISOString(),
     revision: 1,
     onAir: true,
