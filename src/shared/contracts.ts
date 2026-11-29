@@ -191,7 +191,25 @@ export interface SearchResponse {
   youtube: YouTubeSearchStatus;
 }
 
-/** Shared by the queue and rule reorder routes: the full list, in its new order. */
+/**
+ * The listener's own tracks to take back at once. A selection can be the whole
+ * queue, which several playlist adds can grow past one playlist's cap.
+ */
+export const withdrawTracksSchema = z.object({
+  ids: z
+    .array(z.uuid())
+    .min(1)
+    .max(MAX_PLAYLIST_TRACKS * 4)
+    .refine((ids) => new Set(ids).size === ids.length, 'Ids must be unique.'),
+});
+
+/** One of the listener's own tracks and the place it goes, counted from the top of their queue. */
+export const moveMyTrackSchema = z.object({
+  id: z.uuid(),
+  to: z.number().int().min(0),
+});
+
+/** Shared by the station queue and rule reorder routes: the full list, in its new order. */
 export const reorderSchema = z.object({
   orderedIds: z
     .array(z.uuid())

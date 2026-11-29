@@ -1,11 +1,9 @@
 import {
-  ArrowDownToLine,
   ArrowUpToLine,
   Ban,
   ChevronDown,
   ChevronUp,
   Clock3,
-  ExternalLink,
   Heart,
   Shuffle,
   ListMusic,
@@ -13,9 +11,7 @@ import {
   SkipForward,
   ThumbsDown,
   ThumbsUp,
-  Trash2,
   TriangleAlert,
-  UserMinus,
   UserRound,
   X,
 } from 'lucide-react';
@@ -36,6 +32,8 @@ import type {
   YouTubeSearchStatus,
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
+import QueueRow, { formatDuration } from './QueueRow';
+import MyQueue from './MyQueue';
 import { stationPath } from '../client/station';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
@@ -165,12 +163,6 @@ function BlockDialog({ target, rules, busy, onCancel, onConfirm }: BlockDialogPr
   );
 }
 
-/** YouTube carries the playlist in `list`, SoundCloud puts `/sets/` in the path. */
-function formatDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
-}
-
 function UserAvatar({ user }: { user: StationUser }) {
   return (
     <span className={userClass(user, 'avatar avatar-frame')} aria-hidden="true">
@@ -181,25 +173,6 @@ function UserAvatar({ user }: { user: StationUser }) {
       )}
     </span>
   );
-}
-
-interface QueueRowProps {
-  item: QueueItem;
-  index: number;
-  canBlock: boolean;
-  canRemove: boolean;
-  /** Taking the whole listener out of the rotation, not this one track. */
-  canKick?: boolean;
-  busy: boolean;
-  onModerate?: (action: 'remove' | 'block' | 'kick', item: QueueItem) => void;
-  onWithdraw?: (item: QueueItem) => void;
-  onMove?: (item: QueueItem, destination: MoveDestination) => void;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  canMoveTop?: boolean;
-  canMoveBottom?: boolean;
-  /** Set on the track of whoever is playing now, which waits at the back. */
-  onAirNote?: string;
 }
 
 /**
@@ -251,150 +224,6 @@ function FoldButton({ folded, controls, name, onToggle }: { folded: boolean; con
     >
       {folded ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
     </button>
-  );
-}
-
-function QueueRow({
-  item,
-  index,
-  canBlock,
-  canRemove,
-  canKick = false,
-  busy,
-  onModerate,
-  onWithdraw,
-  onMove,
-  canMoveUp,
-  canMoveDown,
-  canMoveTop,
-  canMoveBottom,
-  onAirNote,
-}: QueueRowProps) {
-  return (
-    <li className={onAirNote ? 'queue-row queue-row-on-air' : 'queue-row'}>
-      {/* The place in line is a badge on the artwork, so the title keeps the width. */}
-      <span className="queue-thumb">
-        {item.media.thumbnailUrl ? (
-          <img className="queue-art" src={item.media.thumbnailUrl} alt="" loading="lazy" />
-        ) : (
-          <span className="queue-art queue-art-empty"><ListMusic size={17} /></span>
-        )}
-        <span className="queue-position">{index + 1}</span>
-      </span>
-      <div className="queue-copy">
-        <a href={item.media.canonicalUrl} target="_blank" rel="noreferrer">
-          {item.media.title} <ExternalLink size={12} aria-hidden="true" />
-        </a>
-        <span>
-          {item.media.artist} · {formatDuration(item.media.durationSeconds)}
-        </span>
-        <span className="requester">
-          {item.requestedBy ? (
-            <a
-              className={userClass(item.requestedBy, 'profile-link')}
-              href={sitePath(`/profile/${encodeURIComponent(item.requestedBy.username)}`)}
-            >
-              {item.requestedBy.username}
-            </a>
-          ) : (
-            <em>requester hidden</em>
-          )}
-        </span>
-        {onAirNote && <span className="queue-on-air-note">{onAirNote}</span>}
-      </div>
-      <div className="row-controls">
-        {onMove && (
-          <div className="row-actions row-actions-move">
-            <button
-              type="button"
-              disabled={busy || !canMoveTop}
-              onClick={() => onMove(item, 'top')}
-              title="Move to top"
-              aria-label={`Move ${item.media.title} to the top`}
-            >
-              <ArrowUpToLine size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={busy || !canMoveUp}
-              onClick={() => onMove(item, 'up')}
-              title="Move up"
-              aria-label={`Move ${item.media.title} up`}
-            >
-              <ChevronUp size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={busy || !canMoveDown}
-              onClick={() => onMove(item, 'down')}
-              title="Move down"
-              aria-label={`Move ${item.media.title} down`}
-            >
-              <ChevronDown size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={busy || !canMoveBottom}
-              onClick={() => onMove(item, 'bottom')}
-              title="Move to bottom"
-              aria-label={`Move ${item.media.title} to the bottom`}
-            >
-              <ArrowDownToLine size={15} />
-            </button>
-          </div>
-        )}
-        {(canRemove || canBlock || canKick) && onModerate && (
-          <div className="row-actions">
-            {canRemove && (
-              <button
-                type="button"
-                aria-label={`Remove ${item.media.title}`}
-                title="Remove this track from the queue"
-                disabled={busy}
-                onClick={() => onModerate('remove', item)}
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
-            {canKick && (
-              <button
-                type="button"
-                aria-label={`Kick ${item.requestedBy?.username ?? 'this listener'} from the queue`}
-                title="Kick from queue: take this listener out of the rotation. Their own queue stays and they can join again."
-                disabled={busy}
-                onClick={() => onModerate('kick', item)}
-              >
-                <UserMinus size={15} />
-              </button>
-            )}
-            {canBlock && (
-              <button
-                type="button"
-                aria-label={`Block ${item.media.title}`}
-                title="Block this track"
-                disabled={busy}
-                onClick={() => onModerate('block', item)}
-              >
-                <Ban size={15} />
-              </button>
-            )}
-          </div>
-        )}
-        {onWithdraw && (
-          <div className="row-actions">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => onWithdraw(item)}
-              title="Take this out of your queue"
-              aria-label={`Take ${item.media.title} out of your queue`}
-            >
-              <Trash2 size={15} />
-            </button>
-          </div>
-        )}
-      </div>
-    </li>
   );
 }
 
@@ -554,13 +383,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     return reason;
   };
 
-  const moveMyTrack = useCallback(
-    async (item: QueueItem, destination: MoveDestination) => {
-      const orderedIds = moveItem(station?.myQueue ?? [], item.id, destination);
-      if (orderedIds) await mutate('/api/queue/order', 'PATCH', { orderedIds });
-    },
-    [station?.myQueue, mutate],
-  );
+  const moveMyTrack = (item: QueueItem, to: number) => mutate('/api/queue/order', 'PATCH', { id: item.id, to });
 
   const moveStationTrack = useCallback(
     async (item: QueueItem, destination: MoveDestination) => {
@@ -578,9 +401,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     if (await mutate('/api/queue/shuffle', 'POST')) toast('Shuffled your queue', 'info');
   };
 
-  const withdrawMyTrack = async (item: QueueItem) => {
-    await mutate(`/api/queue/${item.id}`, 'DELETE');
-  };
+  const withdrawMyTracks = async (ids: string[]) => (await mutate('/api/queue/withdraw', 'POST', { ids })) !== null;
 
   const dismissNotice = async (queueItemId: string) => {
     await mutate(`/api/queue/${queueItemId}/notice`, 'DELETE');
@@ -1162,24 +983,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             </div>
             <div id="my-queue-body" className="queue-panel-body" hidden={layout.myQueueCollapsed}>
               {station.myQueue.length > 0 && (
-                <ol className="queue-list">
-                  {station.myQueue.map((item, index) => (
-                    <QueueRow
-                      key={item.id}
-                      item={item}
-                      index={index}
-                      canBlock={false}
-                      canRemove={false}
-                      busy={busy}
-                      onWithdraw={(selected) => void withdrawMyTrack(selected)}
-                      onMove={(selected, destination) => void moveMyTrack(selected, destination)}
-                      canMoveUp={index > 0}
-                      canMoveDown={index < station.myQueue.length - 1}
-                      canMoveTop={index > 0}
-                      canMoveBottom={index < station.myQueue.length - 1}
-                    />
-                  ))}
-                </ol>
+                <MyQueue items={station.myQueue} busy={busy} onMove={moveMyTrack} onWithdraw={withdrawMyTracks} />
               )}
               <div className="identity-note">
                 <UserRound size={17} />

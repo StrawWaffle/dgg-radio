@@ -15,6 +15,8 @@ import {
   playlistPageSchema,
   queupImportSchema,
   reorderSchema,
+  moveMyTrackSchema,
+  withdrawTracksSchema,
   searchSchema,
   removeQueueItemSchema,
   ruleSchema,
@@ -91,7 +93,7 @@ import {
   clearUserQueue,
   enqueueMedia,
   dismissQueueNotice,
-  reorderMyQueue,
+  moveMyTrack,
   shuffleMyQueue,
   reorderStationQueue,
   getStationSnapshot,
@@ -111,7 +113,7 @@ import {
   tuneIn,
   updateStationSettings,
   voteOnCurrentTrack,
-  withdrawQueuedTrack,
+  withdrawQueuedTracks,
 } from './station';
 import {
   canManageStation,
@@ -896,19 +898,15 @@ export function createApp(dependencies: AppDependencies) {
         return context.json(started);
       },
     )
-    .delete(
-      '/api/queue/:id',
-      requireUser,
-      zValidator('param', idParamSchema),
-      async (context) => {
-        const { id } = context.req.valid('param');
-        const stationId = await stationOfQueueItem(id);
-        await withdrawQueuedTrack(id, context.get('user'));
-        captureServerEvent(context.get('user').id, 'queue_track_withdrawn');
-        dependencies.onStationChanged(stationId);
-        return context.json({ ok: true });
-      },
-    )
+    // Taking back one's own waiting tracks, one or a selection: all of them or
+    // none, and one broadcast either way.
+    .post('/api/queue/withdraw', requireUser, zValidator('json', withdrawTracksSchema), async (context) => {
+      const { ids } = context.req.valid('json');
+      const stationId = await withdrawQueuedTracks(ids, context.get('user'));
+      captureServerEvent(context.get('user').id, 'queue_track_withdrawn', { tracks: ids.length });
+      dependencies.onStationChanged(stationId);
+      return context.json({ ok: true });
+    })
     // The requester's own skip. Anyone signed in may ask; the station checks
     // that the track is theirs and still playing.
     .post(
@@ -943,11 +941,10 @@ export function createApp(dependencies: AppDependencies) {
         return context.json({ ok: true });
       },
     )
-    .patch('/api/queue/order', requireUser, zValidator('json', reorderSchema), async (context) => {
-      const { orderedIds } = context.req.valid('json');
-      await reorderMyQueue(orderedIds, context.get('user'));
-      // A listener queues in one station, so any of their tracks names it.
-      dependencies.onStationChanged(await stationOfQueueItem(orderedIds[0]!));
+    // One of the listener's own tracks to a new place in their queue.
+    .patch('/api/queue/order', requireUser, zValidator('json', moveMyTrackSchema), async (context) => {
+      const { id, to } = context.req.valid('json');
+      dependencies.onStationChanged(await moveMyTrack(id, to, context.get('user')));
       return context.json({ ok: true });
     })
     // The listener's own queue in a random order; only theirs, only what waits.

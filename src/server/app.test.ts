@@ -25,7 +25,8 @@ vi.mock('./station', async (importOriginal) => ({
   skipOwnTrack: vi.fn(),
   updateStationSettings: vi.fn(),
   voteOnCurrentTrack: vi.fn(),
-  withdrawQueuedTrack: vi.fn(),
+  withdrawQueuedTracks: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+  moveMyTrack: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
 }));
 
 vi.mock('./rules', async (importOriginal) => ({
@@ -101,7 +102,8 @@ const {
   StationError,
   updateStationSettings,
   voteOnCurrentTrack,
-  withdrawQueuedTrack,
+  withdrawQueuedTracks,
+  moveMyTrack,
 } = await import('./station');
 const { createApp } = await import('./app');
 
@@ -263,16 +265,52 @@ describe('role authorization', () => {
     expect(reorderStationQueue).not.toHaveBeenCalled();
   });
 
-  it('lets any signed-in listener take back their own queued track', async () => {
-    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+  it('lets a signed-in listener take back a selection of their own tracks, with one broadcast', async () => {
+    const listener = user('listener');
+    vi.mocked(getSessionUser).mockResolvedValue(listener);
+    const ids = [QUEUE_ID, RULE_ID, MEDIA_ID];
 
-    const response = await app.request(`/api/queue/${QUEUE_ID}`, {
-      method: 'DELETE',
-      headers: { Origin: 'http://localhost:4321' },
-    });
+    const response = await request('/api/queue/withdraw', 'POST', { ids });
 
     expect(response.status).toBe(200);
-    expect(withdrawQueuedTrack).toHaveBeenCalledOnce();
+    // Whose tracks they must be comes from the session; the station checks each one.
+    expect(withdrawQueuedTracks).toHaveBeenCalledWith(ids, listener);
+    expect(onStationChanged).toHaveBeenCalledTimes(1);
+    expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+  });
+
+  it('refuses a withdrawal signed out, malformed, or turned down by the station, and broadcasts none', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request('/api/queue/withdraw', 'POST', { ids: [QUEUE_ID] })).status).toBe(401);
+
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    expect((await request('/api/queue/withdraw', 'POST', { ids: [] })).status).toBe(400);
+    expect((await request('/api/queue/withdraw', 'POST', { ids: [QUEUE_ID, QUEUE_ID] })).status).toBe(400);
+    expect(withdrawQueuedTracks).not.toHaveBeenCalled();
+
+    vi.mocked(withdrawQueuedTracks).mockRejectedValueOnce(
+      new StationError('NOT_YOUR_QUEUED_TRACK', 'Some of those tracks are not yours waiting to play any more.', 404),
+    );
+    const response = await request('/api/queue/withdraw', 'POST', { ids: [QUEUE_ID, RULE_ID] });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: 'NOT_YOUR_QUEUED_TRACK' } });
+    expect(onStationChanged).not.toHaveBeenCalled();
+  });
+
+  it("moves one of the listener's own tracks and tells the station", async () => {
+    const listener = user('listener');
+    vi.mocked(getSessionUser).mockResolvedValue(listener);
+
+    const response = await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: 3 });
+
+    expect(response.status).toBe(200);
+    expect(moveMyTrack).toHaveBeenCalledWith(QUEUE_ID, 3, listener);
+    expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+
+    expect((await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: -1 })).status).toBe(400);
+    vi.mocked(moveMyTrack).mockRejectedValueOnce(new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.', 404));
+    expect((await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: 0 })).status).toBe(404);
+    expect(onStationChanged).toHaveBeenCalledOnce();
   });
 
   it('lets a signed-in requester skip their own track and tells the station', async () => {

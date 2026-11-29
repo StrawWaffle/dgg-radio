@@ -1133,32 +1133,51 @@ async function downvotesForceSkip(
 }
 
 /**
- * Rewrites the caller's own ordering. Ids not given keep their relative order
- * behind the ones that were, so a partial list cannot lose tracks.
+ * Gives each listed queue item the position of its place in the list, in one
+ * statement however long the queue is. The ids are the caller's own, checked
+ * before this is reached.
  */
-export async function reorderMyQueue(
-  orderedIds: string[],
+async function renumberQueue(orderedIds: string[], db: Executor): Promise<void> {
+  await db.execute(sql`
+    update ${queueItems} set position = (placed.ordinality - 1)::integer
+    from unnest(${`{${orderedIds.join(',')}}`}::uuid[]) with ordinality as placed(id, ordinality)
+    where ${queueItems.id} = placed.id`);
+}
+
+/**
+ * Moves one of the caller's own waiting tracks to a place in their queue,
+ * counted from the top, the way a drag or the move buttons put it. A place past
+ * the end is the end. Only their own queue moves: the rotation is seats, not
+ * positions, so their turn stays where it was, and the top track is what plays
+ * when it comes. Answers the station the queue is in.
+ */
+export async function moveMyTrack(
+  queueItemId: string,
+  to: number,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
-): Promise<void> {
-  const mine = await db
-    .select({ id: queueItems.id, stationId: queueItems.stationId })
-    .from(queueItems)
-    .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')))
-    .orderBy(asc(queueItems.position));
-
-  const owned = new Set(mine.map(({ id }) => id));
-  const unknown = orderedIds.find((id) => !owned.has(id));
-  if (unknown) throw new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.');
-
-  const ordered = [...orderedIds, ...mine.map(({ id }) => id).filter((id) => !orderedIds.includes(id))];
-  await db.transaction(async (transaction) => {
-    for (const [position, id] of ordered.entries()) {
-      await transaction.update(queueItems).set({ position }).where(eq(queueItems.id, id));
+): Promise<string> {
+  return db.transaction(async (transaction) => {
+    // Locked, so two moves at once each see the other's result.
+    const mine = await transaction
+      .select({ id: queueItems.id, stationId: queueItems.stationId })
+      .from(queueItems)
+      .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')))
+      .orderBy(asc(queueItems.position), asc(queueItems.requestedAt))
+      .for('update');
+    const ordered = mine.map(({ id }) => id);
+    const from = ordered.indexOf(queueItemId);
+    if (from < 0) throw new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.', 404);
+    const target = Math.min(to, ordered.length - 1);
+    if (target !== from) {
+      ordered.splice(target, 0, ...ordered.splice(from, 1));
+      await renumberQueue(ordered, transaction);
     }
+    // One station at a time, so every track of theirs is in the same one.
+    const stationId = mine[0]!.stationId;
+    await bumpRevision(stationId, transaction);
+    return stationId;
   });
-  // One station at a time, so every track of theirs is in the same one.
-  if (mine[0]) await bumpRevision(mine[0].stationId, db);
 }
 
 /** Fisher–Yates over a copy, drawing from the operating system's random source. */
@@ -1187,7 +1206,8 @@ export async function shuffleMyQueue(
     .from(queueItems)
     .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')));
   if (mine.length < 2) return mine[0]?.stationId ?? null;
-  await reorderMyQueue(shuffled(mine.map(({ id }) => id)), user, db);
+  await renumberQueue(shuffled(mine.map(({ id }) => id)), db);
+  await bumpRevision(mine[0]!.stationId, db);
   return mine[0]!.stationId;
 }
 
@@ -1369,11 +1389,6 @@ export async function removeQueuedTrack(
 }
 
 /**
- * A listener taking back one of their own tracks before it plays. Unlike a
- * moderator removal this records no moderation action: there is nothing to
- * answer for. The track they are currently playing is not theirs to pull.
- */
-/**
  * Clearing the notice is how it is marked read: the station only ever needs to
  * know whether it still owes this person an explanation.
  */
@@ -1421,31 +1436,49 @@ async function listMyNotices(userId: string, db: Database): Promise<QueueNotice[
   }));
 }
 
-export async function withdrawQueuedTrack(
-  queueItemId: string,
+/**
+ * A listener taking back their own tracks before they play, one or a whole
+ * selection at once. Unlike a moderator removal this records no moderation
+ * action: there is nothing to answer for. The track they are currently playing
+ * is not theirs to pull.
+ *
+ * All or nothing, in one transaction: if any id is not one of theirs still
+ * waiting, nothing is taken out, so a stale selection never half-applies.
+ * Answers the station the tracks were in, for its one broadcast.
+ */
+export async function withdrawQueuedTracks(
+  queueItemIds: string[],
   owner: AuthenticatedUser,
   db: Database = getDatabase(),
-): Promise<void> {
-  const [withdrawn] = await db
-    .update(queueItems)
-    .set({ status: 'removed', finishedAt: new Date() })
-    .where(
-      and(
-        eq(queueItems.id, queueItemId),
-        eq(queueItems.status, 'queued'),
-        eq(queueItems.requestedByUserId, owner.id),
-      ),
-    )
-    .returning({ id: queueItems.id, stationId: queueItems.stationId });
-  if (!withdrawn) {
-    throw new StationError(
-      'NOT_YOUR_QUEUED_TRACK',
-      'That track is not one of yours waiting to play.',
-      404,
-    );
-  }
-  await leaveRotationIfEmpty(owner.id, db);
-  await bumpRevision(withdrawn.stationId, db);
+): Promise<string> {
+  const ids = [...new Set(queueItemIds)];
+  return db.transaction(async (transaction) => {
+    const withdrawn = await transaction
+      .update(queueItems)
+      .set({ status: 'removed', finishedAt: new Date() })
+      .where(
+        and(
+          inArray(queueItems.id, ids),
+          eq(queueItems.status, 'queued'),
+          eq(queueItems.requestedByUserId, owner.id),
+        ),
+      )
+      .returning({ stationId: queueItems.stationId });
+    if (ids.length === 0 || withdrawn.length !== ids.length) {
+      throw new StationError(
+        'NOT_YOUR_QUEUED_TRACK',
+        ids.length === 1
+          ? 'That track is not one of yours waiting to play.'
+          : 'Some of those tracks are not yours waiting to play any more. Nothing was taken out.',
+        404,
+      );
+    }
+    await leaveRotationIfEmpty(owner.id, transaction);
+    // A listener queues in one station, so every track of theirs is in the same one.
+    const stationId = withdrawn[0]!.stationId;
+    await bumpRevision(stationId, transaction);
+    return stationId;
+  });
 }
 
 /** What is being blocked, however somebody arrived at it. */
