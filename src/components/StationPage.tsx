@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useState } from 'react';
+import { Fragment, useCallback, useRef, useState } from 'react';
 import { captureClientException } from '../client/analytics';
 import { DEFAULT_EMOTE, isPlaylistUrl } from '../shared/contracts';
 import { userClass } from './flair';
@@ -42,6 +42,7 @@ import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
 import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './SearchTools';
 import { useRequestPreferences } from './useRequestPreferences';
+import { useRoomBelow } from './useRoomBelow';
 import { useToast } from './Toasts';
 import { searchPath, youtubeSearchNote } from '../client/search';
 
@@ -241,6 +242,8 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const [requestUrl, setRequestUrl] = useState('');
   const { mode, setMode, provider, setProvider } = useRequestPreferences();
   const [searchQuery, setSearchQuery] = useState('');
+  const queueColumn = useRef<HTMLElement>(null);
+  useRoomBelow(queueColumn);
   /** The station's length limit, shown by the request box and checked against search results. */
   const maxDuration = station?.settings.maxDurationSeconds ?? null;
   const limit = maxDuration === null ? null : formatDuration(maxDuration);
@@ -825,7 +828,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
         )}
       </div>
 
-      <aside className="queue-column">
+      <aside className="queue-column" ref={queueColumn}>
         {/* The moderators' tools, quiet, above the queue they mostly act on. */}
         {moderator && station && (
           <div className="mod-bar" role="toolbar" aria-label="Moderator tools">
@@ -853,7 +856,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             </button>
           </div>
         )}
-        <section className="queue-card">
+        <section className="queue-card up-next-card">
           <div className="queue-heading">
             <div>
               <h2>Up next</h2>

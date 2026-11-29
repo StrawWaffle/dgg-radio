@@ -606,7 +606,6 @@
 }
 
 .queue-list {
-  max-height: calc(100vh - 270px);
   overflow-y: auto;
   margin: 0;
   padding: 0;
@@ -1619,6 +1618,62 @@ p.queue-job {
 @media (max-width: 620px) {
   .queue-job {
     width: calc(100% - 24px);
+  }
+}
+
+/*
+ * Beside the player, the queue column ends inside the window wherever the page
+ * is scrolled: no taller than the room below its top (useRoomBelow sets --room).
+ * Up next and your own queue share that height, each list scrolling inside its
+ * card. If even the headings and one
+ * row of each do not fit, the column scrolls as a whole.
+ */
+@media (min-width: 901px) {
+  .station-layout:not(.queue-collapsed) > .queue-column {
+    max-height: var(--room, calc(100vh - 40px));
+    overflow-y: auto;
+  }
+
+  .station-layout:not(.queue-collapsed) > .queue-column > * {
+    flex-shrink: 0;
+  }
+
+  /* Only the lists shrink; the rest of a card keeps its height. A card squeezed
+     below that scrolls itself rather than letting rows spill over its foot. */
+  .station-layout:not(.queue-collapsed) > .queue-column > .queue-card {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  /* A card gives up height in proportion to its length, so a long queue of
+     your own would squeeze the station's few rows out; Up next gives less. */
+  .station-layout:not(.queue-collapsed) > .queue-column > .up-next-card {
+    flex-shrink: 0.5;
+  }
+
+  .station-layout:not(.queue-collapsed) .queue-panel-body:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Its selection bar, list and hint share the card's body directly. */
+  .station-layout:not(.queue-collapsed) .my-queue {
+    display: contents;
+  }
+
+  .station-layout:not(.queue-collapsed) .queue-panel-body > *,
+  .station-layout:not(.queue-collapsed) .my-queue > * {
+    flex-shrink: 0;
+  }
+
+  .station-layout:not(.queue-collapsed) .queue-list {
+    flex-shrink: 1;
+    /* One row stays in view however little room there is. */
+    min-height: 72px;
   }
 }
 
