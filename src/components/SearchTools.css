@@ -63,3 +63,23 @@
 .search-preview-soundcloud iframe {
   height: 120px;
 }
+
+/* A result's picture or stream quality, beside its length. */
+.search-quality {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 15px;
+  text-decoration: none;
+  vertical-align: 1px;
+  cursor: help;
+}
+
+.search-quality-low {
+  border-color: var(--danger-line);
+  color: var(--danger);
+}

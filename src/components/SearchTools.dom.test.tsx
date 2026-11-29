@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchPath } from '../client/search';
 import type { SearchResult } from '../shared/contracts';
-import { PreviewButton, PreviewPlayer, PreviewProvider, previewSource } from './SearchTools';
+import { PreviewButton, PreviewPlayer, PreviewProvider, previewSource, QualityMark } from './SearchTools';
 
 const result = (id: string, provider: SearchResult['provider'] = 'youtube'): SearchResult => ({
   provider,
@@ -12,6 +12,7 @@ const result = (id: string, provider: SearchResult['provider'] = 'youtube'): Sea
   artist: 'Artist',
   durationSeconds: 100,
   thumbnailUrl: null,
+  quality: null,
 });
 
 function Results({ results, onChange }: { results: SearchResult[]; onChange: (previewing: boolean) => void }) {
@@ -68,5 +69,22 @@ describe('the search route', () => {
   it('names a provider only when one was chosen', () => {
     expect(searchPath('boards of canada', 'all')).toBe('/api/search?q=boards+of+canada');
     expect(searchPath('boc', 'soundcloud')).toBe('/api/search?q=boc&provider=soundcloud');
+  });
+});
+
+describe('the quality mark on a result', () => {
+  it('shows the mark with its meaning, picks out SD, and shows nothing when unknown', () => {
+    render(<QualityMark result={{ ...result('a'), quality: { label: 'SD', detail: 'Standard definition' } }} />);
+    const mark = screen.getByText('SD');
+    expect(mark.getAttribute('title')).toBe('Standard definition');
+    expect(mark.classList.contains('search-quality-low')).toBe(true);
+    cleanup();
+
+    render(<QualityMark result={{ ...result('b', 'soundcloud'), quality: { label: '160k', detail: 'Streams at up to 160 kbps' } }} />);
+    expect(screen.getByText('160k').classList.contains('search-quality-low')).toBe(false);
+    cleanup();
+
+    const { container } = render(<QualityMark result={result('c')} />);
+    expect(container.textContent).toBe('');
   });
 });

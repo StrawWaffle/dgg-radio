@@ -26,7 +26,11 @@ import {
   parsePlaylistUrl,
   searchMedia,
   searchYouTube,
+  soundCloudQuality,
+  withYouTubeDefinitions,
+  YOUTUBE_QUALITY,
 } from './media';
+import type { SearchResult } from '../shared/contracts';
 
 describe('parseMediaUrl', () => {
   it.each([
@@ -151,6 +155,7 @@ describe('YouTube search', () => {
         artist: 'Rick Astley',
         durationSeconds: 212,
         thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+        quality: null,
       },
     ]);
     expect(youtubeSearch).toHaveBeenCalledWith(
@@ -187,6 +192,7 @@ describe('YouTube search', () => {
           artist: soundCloudTrack.user.username,
           durationSeconds: 90,
           thumbnailUrl: null,
+          quality: null,
         },
       ],
       youtube: 'failed',
@@ -401,5 +407,83 @@ describe('inspectYouTubeVideos', () => {
       metadata: { providerMediaId: 'blockedVid1' },
       playbackIssue: { code: 'YOUTUBE_NOT_EMBEDDABLE' },
     });
+  });
+});
+
+describe('search result quality', () => {
+  const result = (id: string, quality: SearchResult['quality'] = null): SearchResult => ({
+    provider: 'youtube',
+    url: `https://www.youtube.com/watch?v=${id}`,
+    title: `Video ${id}`,
+    artist: 'Made-up Channel',
+    durationSeconds: 200,
+    thumbnailUrl: null,
+    quality,
+  });
+  const soundCloud: SearchResult = { ...result('x'), provider: 'soundcloud', url: 'https://soundcloud.com/a/b' };
+  const answer = (items: { id: string; definition: 'hd' | 'sd' }[]) =>
+    vi.fn(async (_url: URL | RequestInfo) =>
+      Response.json({ items: items.map(({ id, definition }) => ({ id, contentDetails: { definition } })) }),
+    );
+
+  it('marks 4K and 8K from the search page itself', async () => {
+    youtubeSearch.mockResolvedValue({
+      items: [
+        { type: 'video', id: 'aaaaaaaaaaa', name: 'A', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: ['4K'], duration: '3:00' },
+        { type: 'video', id: 'bbbbbbbbbbb', name: 'B', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: ['8K', 'CC'], duration: '3:00' },
+        { type: 'video', id: 'ccccccccccc', name: 'C', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: [], duration: '3:00' },
+      ],
+    });
+    const found = await searchYouTube('q', 5);
+    expect(found.map((entry) => entry.quality?.label ?? null)).toEqual(['4K', '8K', null]);
+  });
+
+  it('asks videos.list once for every unmarked YouTube result, for one unit', async () => {
+    const fetcher = answer([
+      { id: 'aaaaaaaaaaa', definition: 'sd' },
+      { id: 'bbbbbbbbbbb', definition: 'hd' },
+    ]);
+    const { results, youtubeUnits } = await withYouTubeDefinitions(
+      [result('aaaaaaaaaaa'), soundCloud, result('bbbbbbbbbbb'), result('ccccccccccc', YOUTUBE_QUALITY.uhd4), result('ddddddddddd')],
+      'key',
+      fetcher as unknown as typeof fetch,
+    );
+
+    expect(fetcher).toHaveBeenCalledOnce();
+    const asked = new URL(String(fetcher.mock.calls[0]![0]));
+    expect(asked.searchParams.get('part')).toBe('contentDetails');
+    expect(asked.searchParams.get('id')).toBe('aaaaaaaaaaa,bbbbbbbbbbb,ddddddddddd');
+    expect(youtubeUnits).toBe(1);
+    expect(results.map((entry) => entry.quality?.label ?? null)).toEqual(['SD', null, 'HD', '4K', null]);
+  });
+
+  it('spends nothing when there is nothing to ask, and leaves results alone when YouTube fails', async () => {
+    const fetcher = vi.fn();
+    expect(await withYouTubeDefinitions([soundCloud, result('a', YOUTUBE_QUALITY.uhd8)], 'key', fetcher)).toEqual({
+      results: [soundCloud, result('a', YOUTUBE_QUALITY.uhd8)],
+      youtubeUnits: 0,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const refused = vi.fn(async () => new Response('quota', { status: 403 }));
+    const after = await withYouTubeDefinitions([result('aaaaaaaaaaa')], 'key', refused as unknown as typeof fetch);
+    expect(after.results[0]!.quality).toBeNull();
+    const down = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    expect((await withYouTubeDefinitions([result('aaaaaaaaaaa')], 'key', down as unknown as typeof fetch)).youtubeUnits).toBe(0);
+  });
+
+  it("reads SoundCloud's best stream from its presets", () => {
+    expect(
+      soundCloudQuality([
+        { preset: 'aac_160k', quality: 'sq' },
+        { preset: 'aac_96k', quality: 'lq' },
+        { preset: 'abr_sq', quality: 'sq' },
+      ]),
+    ).toEqual({ label: '160k', detail: 'Streams at up to 160 kbps' });
+    expect(soundCloudQuality([{ preset: 'aac_96k', quality: 'lq' }, { preset: 'abr_sq', quality: 'sq' }])?.label).toBe('96k');
+    expect(soundCloudQuality([{ preset: 'aac_256k', quality: 'hq' }])?.label).toBe('HQ');
+    expect(soundCloudQuality([{ preset: 'abr_sq' }])).toBeNull();
   });
 });

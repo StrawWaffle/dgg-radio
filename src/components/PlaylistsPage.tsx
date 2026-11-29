@@ -1,5 +1,5 @@
 import { stationPath } from '../client/station';
-import { PreviewButton, PreviewPlayer, ProviderFilter } from './SearchTools';
+import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './SearchTools';
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
@@ -507,7 +507,8 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                               <div className="playlist-track-copy">
                                 <a href={result.url} target="_blank" rel="noreferrer">{result.title}</a>
                                 <span>
-                                  {result.provider === 'youtube' ? 'YouTube' : 'SoundCloud'} · {result.artist} · {formatDuration(result.durationSeconds)}
+                                  {result.provider === 'youtube' ? 'YouTube' : 'SoundCloud'} · {result.artist} · {formatDuration(result.durationSeconds)}{' '}
+                                  <QualityMark result={result} />
                                 </span>
                               </div>
                               <div className="playlist-track-actions">

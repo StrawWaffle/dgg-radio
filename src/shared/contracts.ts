@@ -170,6 +170,12 @@ export const playlistListQuerySchema = z.object({
   ),
 });
 
+/** A short mark for a search result's quality, and what it means in words. */
+export interface SearchQuality {
+  label: string;
+  detail: string;
+}
+
 export interface SearchResult {
   provider: MediaProvider;
   url: string;
@@ -177,6 +183,8 @@ export interface SearchResult {
   artist: string;
   durationSeconds: number;
   thumbnailUrl: string | null;
+  /** SD, HD, 4K or 8K on YouTube; the best stream's bitrate on SoundCloud. Null when unknown. */
+  quality: SearchQuality | null;
 }
 
 /**

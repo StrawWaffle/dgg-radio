@@ -86,7 +86,7 @@ import {
 } from './community';
 import { getEnv } from './env';
 import { enqueueLegacyPlay, listLegacyHistory } from './legacy';
-import { MediaLookupError, searchMedia } from './media';
+import { MediaLookupError, searchMedia, withYouTubeDefinitions } from './media';
 import {
   blockMediaByUrl,
   blockQueueItemMedia,
@@ -131,7 +131,7 @@ import {
   tunedStationOf,
 } from './stations';
 import { dismissQueueJob, providerPlaylistSource, startQueueJob } from './queue-jobs';
-import { lookupQuotaReport } from './lookup-usage';
+import { lookupQuotaReport, recordLookupUsage } from './lookup-usage';
 import {
   addLegacyPlayToPlaylist,
   addPlaylistTrack,
@@ -842,7 +842,11 @@ export function createApp(dependencies: AppDependencies) {
       zValidator('query', searchSchema),
       async (context) => {
         const { q, provider } = context.req.valid('query');
-        return context.json(await searchMedia(q, 15, provider));
+        const found = await searchMedia(q, 15, provider);
+        // HD or SD for every YouTube result at once: one quota unit a search.
+        const { results, youtubeUnits } = await withYouTubeDefinitions(found.results, getEnv().YOUTUBE_API_KEY);
+        await recordLookupUsage(context.get('user').id, { checks: 0, youtubeUnits });
+        return context.json({ ...found, results });
       },
     )
     // Queueing here while queued in another station asks first: this says what

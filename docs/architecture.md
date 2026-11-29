@@ -121,6 +121,8 @@ SoundCloud's documented API now requires a paid subscription, so `soundcloud.ts`
 
 YouTube search goes through `@distube/ytsr`, which reads YouTube's public web response without spending Data API quota. This is an unofficial response format, so the search adapter treats failures as temporary and keeps them separate from validation. SoundCloud and YouTube searches run together; one provider can still return results if the other fails.
 
+Each result carries a quality mark, as a stand-in for how good the upload sounds. YouTube's search page marks 4K and 8K itself; for the rest one `videos.list` call with `part=contentDetails` per search (one unit, written to `lookup_usage`) says HD (720p or more) or SD. That is all the Data API says about size: the largest resolution itself is only in the player's own format list, one request per video. A SoundCloud result shows the best bitrate among the streams its search lists (`aac_160k` and so on); SoundCloud's own HD mark for a lossless upload is not in what it tells a signed-out search.
+
 Selecting a YouTube result does not trust the search response. It enters the normal request path and calls `videos.list`, which costs one quota unit, before the track is stored. Playlist imports follow the same path for every item. `playlistItems.list` costs one unit per page.
 
 Answers are cached in `media_lookups`, keyed by YouTube video ID or SoundCloud permalink path so URL variants collapse to one entry. A row keeps the metadata, the playback issue if there was one, and the countries YouTube allowed or blocked.

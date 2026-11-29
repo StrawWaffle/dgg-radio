@@ -2,7 +2,14 @@ import ytsr from '@distube/ytsr';
 import { Soundcloud } from 'soundcloud.ts';
 import { parse as parseDuration } from 'tinyduration';
 import { z } from 'zod';
-import type { MediaProvider, SearchProvider, SearchResponse, YouTubeSearchStatus } from '../shared/contracts';
+import type {
+  MediaProvider,
+  SearchProvider,
+  SearchQuality,
+  SearchResponse,
+  SearchResult,
+  YouTubeSearchStatus,
+} from '../shared/contracts';
 
 const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
@@ -45,15 +52,6 @@ export interface MediaInspection {
    * be answered again for a different playback region without a second lookup.
    */
   regionRestriction: RegionRestriction;
-}
-
-export interface SearchResult {
-  provider: MediaProvider;
-  url: string;
-  title: string;
-  artist: string;
-  durationSeconds: number;
-  thumbnailUrl: string | null;
 }
 
 export interface ParsedPlaylistUrl {
@@ -405,6 +403,10 @@ const soundCloudTrackSchema = z.object({
   artwork_url: z.url().nullable().optional(),
   streamable: z.boolean().optional(),
   policy: z.string().optional(),
+  /** The streams on offer; the presets name their bitrate, such as aac_160k. */
+  media: z
+    .object({ transcodings: z.array(z.object({ preset: z.string(), quality: z.string().optional() })) })
+    .optional(),
   user: z.object({
     id: z.union([z.string(), z.number()]).transform(String),
     username: z.string().min(1),
@@ -578,6 +580,83 @@ export async function listPlaylistTrackUrls(
 }
 
 /**
+ * How good a search result's picture is, as a stand-in for its sound: an
+ * upload that tops out below 720p is usually an old rip. YouTube's search page
+ * marks 4K and 8K itself; `videos.list` says only hd (720p or more) or sd, not
+ * the largest size, which would take the player's own format list per video.
+ */
+export const YOUTUBE_QUALITY = {
+  sd: { label: 'SD', detail: 'Standard definition: the largest size on YouTube is under 720p' },
+  hd: { label: 'HD', detail: 'High definition: available at 720p or more' },
+  uhd4: { label: '4K', detail: 'Available in 4K' },
+  uhd8: { label: '8K', detail: 'Available in 8K' },
+} as const satisfies Record<string, SearchQuality>;
+
+/**
+ * The best stream SoundCloud lists for a track without a Go+ account, read from
+ * its presets (aac_160k, mp3_128k and so on). Its "HD" mark for a lossless
+ * upload is not in what it tells a signed-out search, so this cannot show it.
+ */
+export function soundCloudQuality(transcodings: { preset: string; quality?: string }[]): SearchQuality | null {
+  if (transcodings.some((entry) => entry.quality === 'hq')) {
+    return { label: 'HQ', detail: 'SoundCloud lists a high-quality stream' };
+  }
+  const rates = transcodings.flatMap((entry) => {
+    const matched = /_(\d+)k$/.exec(entry.preset);
+    return matched ? [Number(matched[1])] : [];
+  });
+  if (rates.length === 0) return null;
+  const best = Math.max(...rates);
+  return { label: `${best}k`, detail: `Streams at up to ${best} kbps` };
+}
+
+const youtubeDefinitionSchema = z.object({
+  items: z.array(z.object({ id: z.string(), contentDetails: z.object({ definition: z.enum(['hd', 'sd']) }) })),
+});
+
+/**
+ * Fills in HD or SD for the YouTube results the search page did not already
+ * mark, with one `videos.list` call for all of them: one quota unit, whatever
+ * the number. Answers the results and the units spent. A failed call leaves the
+ * results as they were, since the quality is a hint and the search is not.
+ */
+export async function withYouTubeDefinitions(
+  results: SearchResult[],
+  apiKey: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ results: SearchResult[]; youtubeUnits: number }> {
+  const ids = results.flatMap((result) =>
+    result.provider === 'youtube' && result.quality === null ? [new URL(result.url).searchParams.get('v')!] : [],
+  );
+  if (ids.length === 0) return { results, youtubeUnits: 0 };
+
+  const endpoint = new URL('https://www.googleapis.com/youtube/v3/videos');
+  endpoint.searchParams.set('part', 'contentDetails');
+  endpoint.searchParams.set('id', ids.slice(0, YOUTUBE_BATCH_LIMIT).join(','));
+  endpoint.searchParams.set('key', apiKey);
+  let definitions: Map<string, 'hd' | 'sd'>;
+  try {
+    const response = await fetcher(endpoint, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) return { results, youtubeUnits: 1 };
+    const parsed = youtubeDefinitionSchema.safeParse(await response.json());
+    if (!parsed.success) return { results, youtubeUnits: 1 };
+    definitions = new Map(parsed.data.items.map((item) => [item.id, item.contentDetails.definition]));
+  } catch {
+    // Unreachable or too slow: nothing was billed that we can know of, and nothing changes.
+    return { results, youtubeUnits: 0 };
+  }
+
+  return {
+    results: results.map((result) => {
+      if (result.provider !== 'youtube' || result.quality !== null) return result;
+      const definition = definitions.get(new URL(result.url).searchParams.get('v')!);
+      return definition ? { ...result, quality: YOUTUBE_QUALITY[definition] } : result;
+    }),
+    youtubeUnits: 1,
+  };
+}
+
+/**
  * Only SoundCloud is searchable. YouTube's search costs a hundred quota units a
  * call against a ten thousand a day allowance, which one busy evening would eat.
  */
@@ -605,6 +684,7 @@ export async function searchSoundCloud(query: string, limit: number): Promise<Se
       artist: track.user.username,
       durationSeconds: Math.ceil(track.duration / 1_000),
       thumbnailUrl: track.artwork_url ?? null,
+      quality: soundCloudQuality(track.media?.transcodings ?? []),
     }));
 }
 
@@ -659,6 +739,8 @@ export async function searchYouTube(query: string, limit: number): Promise<Searc
       artist: video.author?.name ?? 'Unknown channel',
       durationSeconds,
       thumbnailUrl: video.thumbnail || video.thumbnails.find((thumbnail) => thumbnail.url)?.url || null,
+      // The search page marks 4K and 8K uploads itself; anything less waits for videos.list.
+      quality: video.badges.includes('8K') ? YOUTUBE_QUALITY.uhd8 : video.badges.includes('4K') ? YOUTUBE_QUALITY.uhd4 : null,
     }];
   });
 }

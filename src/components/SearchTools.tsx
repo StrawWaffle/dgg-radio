@@ -17,6 +17,20 @@ interface PreviewState {
 
 const PreviewContext = createContext<PreviewState | null>(null);
 
+/**
+ * A result's quality mark: SD, HD, 4K or 8K for YouTube, the best bitrate for
+ * SoundCloud. SD stands out, because it is the one worth avoiding.
+ */
+export function QualityMark({ result }: { result: SearchResult }) {
+  if (!result.quality) return null;
+  const low = result.provider === 'youtube' && result.quality.label === 'SD';
+  return (
+    <abbr className={`search-quality${low ? ' search-quality-low' : ''}`} title={result.quality.detail}>
+      {result.quality.label}
+    </abbr>
+  );
+}
+
 export function PreviewProvider({ children, onChange }: { children: ReactNode; onChange: (previewing: boolean) => void }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   useEffect(() => onChange(previewUrl !== null), [onChange, previewUrl]);

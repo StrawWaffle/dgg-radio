@@ -40,7 +40,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
 import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
-import { PreviewButton, PreviewPlayer, ProviderFilter } from './SearchTools';
+import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './SearchTools';
 import { useRequestPreferences } from './useRequestPreferences';
 import { useToast } from './Toasts';
 import { searchPath, youtubeSearchNote } from '../client/search';
@@ -686,7 +686,8 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                             {result.provider === 'youtube' ? 'YouTube' : 'SoundCloud'}
                           </span>{' '}
                           ·{' '}
-                          {result.artist} · {formatDuration(result.durationSeconds)}
+                          {result.artist} · {formatDuration(result.durationSeconds)}{' '}
+                          <QualityMark result={result} />
                         </span>
                       </div>
                       <PreviewButton result={result} />
