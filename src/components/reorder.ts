@@ -1,5 +1,12 @@
 export type MoveDestination = 'up' | 'down' | 'top' | 'bottom';
 
+/** Where a move button sends an item, as a place in a list of `length`. */
+export function placeFor(destination: MoveDestination, from: number, length: number): number {
+  if (destination === 'top') return 0;
+  if (destination === 'bottom') return length - 1;
+  return destination === 'up' ? from - 1 : from + 1;
+}
+
 /**
  * Reorders a list by moving one item, and returns the resulting ids. Used for
  * both queues and the rule list, so it works on anything carrying an id.

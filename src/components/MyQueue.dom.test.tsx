@@ -31,7 +31,7 @@ function item(n: number): QueueItem {
 const items = [1, 2, 3, 4, 5].map(item);
 const row = (title: string) => screen.getByText(title).closest('li')!;
 const selected = () =>
-  [...document.querySelectorAll<HTMLElement>('.queue-row-selected')].map((li) =>
+  [...document.querySelectorAll<HTMLElement>('.row-selected')].map((li) =>
     within(li).getByRole('link').textContent?.trim(),
   );
 

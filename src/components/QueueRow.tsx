@@ -9,11 +9,11 @@ import {
   Trash2,
   UserMinus,
 } from 'lucide-react';
-import type { CSSProperties, MouseEvent, Ref, ReactNode } from 'react';
 import type { QueueItem } from '../shared/contracts';
 import { sitePath } from '../client/paths';
 import { userClass } from './flair';
 import type { MoveDestination } from './reorder';
+import { listRowProps, SelectCheckbox, type RowDrag, type RowSelect } from './SortableRows';
 
 export function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -38,20 +38,9 @@ export interface QueueRowProps {
   /** Set on the track of whoever is playing now, which waits at the back. */
   onAirNote?: string;
   /** For the listener's own queue: whether this row is selected, and how a click on its empty area changes that. */
-  selection?: { selected: boolean; onSelect: (gesture: SelectGesture) => void };
+  selection?: RowSelect;
   /** A drag handle ahead of the artwork, with what the sortable list needs on the row. */
-  drag?: { handle: ReactNode; ref: Ref<HTMLLIElement>; style: CSSProperties; dragging: boolean };
-}
-
-/** A click with Ctrl or Cmd adds to the selection; with Shift it reaches from the last one clicked. */
-export interface SelectGesture {
-  toggle: boolean;
-  range: boolean;
-}
-
-/** Clicks that land on a control in the row are that control's, not a selection. */
-function onControl(event: MouseEvent): boolean {
-  return (event.target as Element).closest('a, button, input, label, summary') !== null;
+  drag?: RowDrag;
 }
 
 /** One track in a queue: the station's, or the listener's own. */
@@ -73,44 +62,13 @@ export default function QueueRow({
   selection,
   drag,
 }: QueueRowProps) {
-  const className = [
-    'queue-row',
-    onAirNote && 'queue-row-on-air',
-    drag && 'queue-row-sortable',
-    drag?.dragging && 'queue-row-dragging',
-    selection && 'queue-row-selectable',
-    selection?.selected && 'queue-row-selected',
-  ]
+  const className = ['queue-row', onAirNote && 'queue-row-on-air', drag && 'queue-row-sortable']
     .filter(Boolean)
     .join(' ');
   return (
-    <li
-      ref={drag?.ref}
-      style={drag?.style}
-      className={className}
-      onMouseDown={(event) => {
-        // Shift-click selects a range of rows, not a run of text.
-        if (selection && event.shiftKey && !onControl(event)) event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (!selection || onControl(event)) return;
-        selection.onSelect({ toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
-        // Focus stays in the list, so Escape and the keyboard carry on from this row.
-        event.currentTarget.querySelector<HTMLInputElement>('.queue-select')?.focus({ preventScroll: true });
-      }}
-    >
+    <li {...listRowProps(className, selection, drag)}>
       {drag?.handle}
-      {selection && (
-        // The keyboard's way to select: a checkbox, seen only when focused.
-        <input
-          type="checkbox"
-          className="queue-select"
-          checked={selection.selected}
-          aria-label={`Select ${item.media.title}`}
-          onChange={() => {}}
-          onClick={(event) => selection.onSelect({ toggle: true, range: event.shiftKey })}
-        />
-      )}
+      {selection && <SelectCheckbox selection={selection} label={item.media.title} />}
       {/* The place in line is a badge on the artwork, so the title keeps the width. */}
       <span className="queue-thumb">
         {item.media.thumbnailUrl ? (

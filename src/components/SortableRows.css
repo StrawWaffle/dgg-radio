@@ -1,0 +1,79 @@
+/* Rows to select, and a handle to drag each by: the listener's queue and the playlist editor. */
+.row-selectable {
+  position: relative;
+}
+
+.row-selected {
+  background: var(--accent-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.row-selectable:has(.row-select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Seen only by the keyboard and screen readers; a mouse clicks the row. */
+.row-select {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.drag-handle {
+  width: 20px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  cursor: grab;
+  /* The finger drags the row here instead of scrolling the page. */
+  touch-action: none;
+}
+
+.drag-handle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+.row-dragging {
+  z-index: 3;
+  background: var(--surface-raised);
+}
+
+.row-dragging .drag-handle {
+  cursor: grabbing;
+}
+
+.row-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+}
+
+.row-selection > span {
+  flex: 1;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.row-selection button:not(.text-button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sortable-hint {
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+}

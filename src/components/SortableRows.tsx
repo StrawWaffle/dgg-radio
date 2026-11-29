@@ -1,0 +1,255 @@
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { GripVertical } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type Ref,
+} from 'react';
+import { keepListed, NO_SELECTION, selectRow, type RowSelection, type SelectGesture } from './selection';
+import './SortableRows.css';
+
+/**
+ * The pieces a list of tracks needs to be selected and dragged the way the
+ * listener's own queue is: the selection, its bar, what each row needs to be
+ * clicked or reached by keyboard, and a dnd-kit list whose drops stay put until
+ * the server answers. The queue and the playlist editor both build on these.
+ */
+
+/** Whether one row is selected, and how a click on its empty area changes that. */
+export interface RowSelect {
+  selected: boolean;
+  onSelect: (gesture: SelectGesture) => void;
+}
+
+/** A drag handle ahead of the artwork, with what the sortable list needs on the row. */
+export interface RowDrag {
+  handle: ReactNode;
+  ref: Ref<HTMLLIElement>;
+  style: CSSProperties;
+  dragging: boolean;
+}
+
+/**
+ * The rows selected out of a list, in the list's order. The selection lives in
+ * the page only and forgets rows that leave the list. `order` must keep its
+ * identity between renders while the list is unchanged.
+ */
+export function useRowSelection(order: readonly string[]) {
+  const [selection, setSelection] = useState<RowSelection>(NO_SELECTION);
+  useEffect(() => setSelection((current) => keepListed(current, order)), [order]);
+  const clear = () => setSelection(NO_SELECTION);
+  return {
+    selectedIds: order.filter((id) => selection.ids.has(id)),
+    /** What one row needs to show and change its part of the selection. */
+    rowSelect: (id: string): RowSelect => ({
+      selected: selection.ids.has(id),
+      onSelect: (gesture) => setSelection((current) => selectRow(current, order, id, gesture)),
+    }),
+    clear,
+    /** For the list around the rows: Escape clears the selection. */
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && selection.ids.size > 0) clear();
+    },
+  };
+}
+
+/** Shown only while something is selected: the count, the actions, and a way out. */
+export function SelectionBar({
+  count,
+  onClear,
+  children,
+}: {
+  count: number;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  if (count === 0) return null;
+  return (
+    <div className="row-selection" role="toolbar" aria-label="Selected tracks">
+      <span>{count} selected</span>
+      {children}
+      <button type="button" className="text-button" onClick={onClear}>
+        Clear selection
+      </button>
+    </div>
+  );
+}
+
+/** Clicks that land on a control in the row are that control's, not a selection. */
+function onControl(event: MouseEvent): boolean {
+  return (event.target as Element).closest('a, button, input, label, summary') !== null;
+}
+
+/** What a selectable, sortable row's `<li>` takes, on top of its own class names. */
+export function listRowProps(className: string, selection?: RowSelect, drag?: RowDrag) {
+  return {
+    ref: drag?.ref,
+    style: drag?.style,
+    className: [
+      className,
+      drag?.dragging && 'row-dragging',
+      selection && 'row-selectable',
+      selection?.selected && 'row-selected',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    onMouseDown: (event: MouseEvent) => {
+      // Shift-click selects a range of rows, not a run of text.
+      if (selection && event.shiftKey && !onControl(event)) event.preventDefault();
+    },
+    onClick: (event: MouseEvent<HTMLElement>) => {
+      if (!selection || onControl(event)) return;
+      selection.onSelect({ toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+      // Focus stays in the list, so Escape and the keyboard carry on from this row.
+      event.currentTarget.querySelector<HTMLInputElement>('.row-select')?.focus({ preventScroll: true });
+    },
+  };
+}
+
+/** The keyboard's way to select a row: a checkbox, seen only when focused. */
+export function SelectCheckbox({ selection, label }: { selection: RowSelect; label: string }) {
+  return (
+    <input
+      type="checkbox"
+      className="row-select"
+      checked={selection.selected}
+      aria-label={`Select ${label}`}
+      onChange={() => {}}
+      onClick={(event) => selection.onSelect({ toggle: true, range: event.shiftKey })}
+    />
+  );
+}
+
+/**
+ * The list's order with a drop applied: a dropped row stays where it was
+ * dropped until `onMove` settles and the list itself catches up. `ids` must
+ * keep its identity between renders while the list is unchanged.
+ */
+export function useDropOrder(ids: string[], onMove: (id: string, to: number) => Promise<unknown>) {
+  const [dropped, setDropped] = useState<string[] | null>(null);
+  const order = useMemo(() => {
+    const known = new Set(ids);
+    if (!dropped || dropped.length !== ids.length || !dropped.every((id) => known.has(id))) return ids;
+    return dropped;
+  }, [ids, dropped]);
+  const onDragEnd = async ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return;
+    const from = order.indexOf(String(active.id));
+    const to = order.indexOf(String(over.id));
+    if (from < 0 || to < 0) return;
+    setDropped(arrayMove(order, from, to));
+    await onMove(String(active.id), to);
+    setDropped(null);
+  };
+  return { order, onDragEnd };
+}
+
+/**
+ * A vertical list sorted by dragging a row's handle, with the mouse, a finger
+ * or the keyboard, announced to screen readers as places in `where`.
+ */
+export function SortableList({
+  order,
+  onDragEnd,
+  titleOf,
+  where,
+  children,
+}: {
+  order: string[];
+  onDragEnd: (event: DragEndEvent) => Promise<void>;
+  titleOf: (id: string) => string;
+  /** Where the rows are, as in "number 3 in your queue". */
+  where: string;
+  children: ReactNode;
+}) {
+  const sensors = useSensors(
+    // A few pixels of travel before it counts as a drag, so a tap on the handle is not one.
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const title = (id: string | number) => titleOf(String(id));
+  const placeOf = (id: string | number) => order.indexOf(String(id)) + 1;
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${title(active.id)}, number ${placeOf(active.id)} in ${where}.`,
+    onDragOver: ({ active, over }) =>
+      over ? `${title(active.id)} is over number ${placeOf(over.id)}.` : `${title(active.id)} is outside ${where}.`,
+    onDragEnd: ({ active, over }) =>
+      over ? `Moved ${title(active.id)} to number ${placeOf(over.id)}.` : `${title(active.id)} stayed where it was.`,
+    onDragCancel: ({ active }) => `${title(active.id)} stayed where it was.`,
+  };
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      accessibility={{
+        announcements,
+        screenReaderInstructions: {
+          draggable:
+            'To move a track, press Space or Enter on its handle, use the arrow keys, then press Space or Enter again to drop it, or Escape to cancel.',
+        },
+      }}
+      onDragEnd={(event) => void onDragEnd(event)}
+    >
+      <SortableContext items={order} strategy={verticalListSortingStrategy}>
+        {children}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+/** One row of a SortableList: what it needs on its `<li>`, and its handle. */
+export function useSortableRow(id: string, disabled: boolean, title: string): RowDrag {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled,
+  });
+  return {
+    ref: setNodeRef,
+    style: { transform: CSS.Translate.toString(transform), transition },
+    dragging: isDragging,
+    handle: (
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        className="drag-handle"
+        title="Drag to move"
+        {...attributes}
+        {...listeners}
+        aria-label={`Move ${title}: drag, or press Space and use the arrow keys`}
+      >
+        <GripVertical size={16} aria-hidden="true" />
+      </button>
+    ),
+  };
+}
+
+/** Under a list of more than one row while nothing is selected: how to use it. */
+export function SortableHint() {
+  return (
+    <p className="sortable-hint">
+      Drag a track by its handle to move it. Click a row to select it; Ctrl (Cmd on a Mac) or Shift selects more.
+    </p>
+  );
+}

@@ -1,4 +1,8 @@
-import type { SelectGesture } from './QueueRow';
+/** A click with Ctrl or Cmd adds to the selection; with Shift it reaches from the last one clicked. */
+export interface SelectGesture {
+  toggle: boolean;
+  range: boolean;
+}
 
 /** Which rows of a list are selected, and the one a Shift-click reaches from. */
 export interface RowSelection {
