@@ -241,6 +241,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const [requestUrl, setRequestUrl] = useState('');
   const { mode, setMode, provider, setProvider } = useRequestPreferences();
   const [searchQuery, setSearchQuery] = useState('');
+  /** The station's length limit, shown by the request box and checked against search results. */
+  const maxDuration = station?.settings.maxDurationSeconds ?? null;
+  const limit = maxDuration === null ? null : formatDuration(maxDuration);
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
@@ -545,7 +548,10 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
         </section>
 
         <section className="request-section">
-          <h2>Request a track</h2>
+          <div className="section-heading">
+            <h2>Request a track</h2>
+            {limit && <span>Up to {limit} per track</span>}
+          </div>
           {station?.tunedStation && station.tunedStation.slug !== station.station.slug && (
             <p className="tuned-elsewhere">
               <span>
@@ -670,8 +676,12 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
               )}
               {results.length > 0 && (
                 <ul className="search-results">
-                  {results.map((result) => (
-                    <li key={result.url}>
+                  {results.map((result) => {
+                    // The station would refuse it, so it is shown but cannot be added.
+                    const tooLong = maxDuration !== null && result.durationSeconds > maxDuration;
+                    const refusal = tooLong ? `Longer than this station's ${limit} limit` : undefined;
+                    return (
+                    <li key={result.url} className={tooLong ? 'search-too-long' : undefined}>
                       {result.thumbnailUrl ? (
                         <img src={result.thumbnailUrl} alt="" loading="lazy" />
                       ) : (
@@ -688,12 +698,14 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                           ·{' '}
                           {result.artist} · {formatDuration(result.durationSeconds)}{' '}
                           <QualityMark result={result} />
+                          {tooLong && <span className="search-over-limit"> over the {limit} limit</span>}
                         </span>
                       </div>
                       <PreviewButton result={result} />
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || tooLong}
+                        title={refusal}
                         onClick={() => void addSearchResult(result)}
                       >
                         Add
@@ -701,16 +713,17 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                       <button
                         type="button"
                         className="add-next-button"
-                        title="Add next: to the top of your queue, to play on your next turn"
+                        title={refusal ?? 'Add next: to the top of your queue, to play on your next turn'}
                         aria-label={`Add ${result.title} next`}
-                        disabled={busy}
+                        disabled={busy || tooLong}
                         onClick={() => void addSearchResult(result, true)}
                       >
                         <ArrowUpToLine size={16} />
                       </button>
                       <PreviewPlayer result={result} />
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
               <p>
@@ -794,7 +807,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
           </div>
         </details>
 
-        {station?.settings.description && (
+        {station && (
           <details className="rules-section" open>
             <summary>
               About this station <ChevronDown size={16} />
@@ -802,9 +815,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             <div className="rules-content">
               {station.settings.description
                 .split(/\n{2,}/)
+                .filter((paragraph) => paragraph.trim())
                 .map((paragraph, index) => (
                   <p key={index}>{paragraph}</p>
                 ))}
+              <p>Tracks can be up to {formatDuration(station.settings.maxDurationSeconds)} long.</p>
             </div>
           </details>
         )}

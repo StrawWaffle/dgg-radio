@@ -1751,3 +1751,12 @@ p.queue-job {
     grid-column: 3;
   }
 }
+
+/* A search result longer than the station allows: listed, marked, and not addable. */
+.search-too-long .search-copy strong {
+  color: var(--muted);
+}
+
+.search-copy .search-over-limit {
+  color: var(--danger);
+}

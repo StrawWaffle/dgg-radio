@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueItem, StationSnapshot } from '../shared/contracts';
 import RadioApp from './RadioApp';
@@ -474,6 +474,54 @@ describe('skipping your own song', () => {
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Sign in to vote');
     expect(screen.queryByRole('button', { name: 'Skip my song' })).toBeNull();
+  });
+});
+
+describe("the station's length limit", () => {
+  it('shows the limit by the request box and in the station info', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    expect(await screen.findByText('Up to 10:00 per track')).toBeDefined();
+    expect(screen.getByText('Tracks can be up to 10:00 long.')).toBeDefined();
+  });
+
+  it('marks search results over the limit and will not add them', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    const result = (title: string, durationSeconds: number) => ({
+      provider: 'youtube',
+      url: `https://www.youtube.com/watch?v=${title.replaceAll(' ', '')}`,
+      title,
+      artist: 'Made-up Band',
+      durationSeconds,
+      thumbnailUrl: null,
+      quality: null,
+    });
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      String(input).includes('/api/search?')
+        ? Promise.resolve({
+            ok: true,
+            status: 200,
+            json: () =>
+              Promise.resolve({ results: [result('Short Song', 600), result('Whole Album', 4_932)], youtube: 'ok' }),
+          } as Response)
+        : base(input, init),
+    );
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Search YouTube + SoundCloud' }));
+    fireEvent.change(screen.getByLabelText('Search YouTube or SoundCloud by title or artist'), {
+      target: { value: 'album' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+
+    const long = (await screen.findByText('Whole Album')).closest('li')!;
+    const short = screen.getByText('Short Song').closest('li')!;
+    expect(long.textContent).toContain('over the 10:00 limit');
+    expect(within(long).getByRole('button', { name: 'Add' }).hasAttribute('disabled')).toBe(true);
+    expect(within(long).getByRole('button', { name: 'Add Whole Album next' }).hasAttribute('disabled')).toBe(true);
+    expect(short.textContent).not.toContain('limit');
+    expect(within(short).getByRole('button', { name: 'Add' }).hasAttribute('disabled')).toBe(false);
   });
 });
 
