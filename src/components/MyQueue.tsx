@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { QueueItem } from '../shared/contracts';
 import QueueRow from './QueueRow';
@@ -24,9 +24,9 @@ interface MyQueueProps {
 
 /**
  * The listener's own queue: drag a track by its handle to reorder, click the
- * empty part of rows to select them, then drag them together or take them out
- * at once. The
- * selection lives in this page only and forgets tracks that leave the queue.
+ * empty part of rows to select them, then drag them together, send them to the
+ * top or bottom, or take them out at once. The selection lives in this page
+ * only and forgets tracks that leave the queue.
  */
 export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProps) {
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
@@ -44,6 +44,12 @@ export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProp
   return (
     <div className="my-queue" onKeyDown={selection.onKeyDown}>
       <SelectionBar count={selectedIds.length} onClear={selection.clear}>
+        <button type="button" disabled={busy} onClick={() => void onMove(selectedIds, 0)}>
+          <ArrowUpToLine size={15} aria-hidden="true" /> Move to top
+        </button>
+        <button type="button" disabled={busy} onClick={() => void onMove(selectedIds, order.length - selectedIds.length)}>
+          <ArrowDownToLine size={15} aria-hidden="true" /> Move to bottom
+        </button>
         <button type="button" disabled={busy} onClick={() => void removeSelected()}>
           <Trash2 size={15} aria-hidden="true" /> Remove selected
         </button>

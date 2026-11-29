@@ -136,6 +136,24 @@ describe('moving a track in your own queue', () => {
     expect(onMove).toHaveBeenLastCalledWith([items[1]!.id], 4);
   });
 
+  it('sends the selection to the top or bottom as one block in queue order, and keeps it selected', async () => {
+    const { onMove, view } = setUp();
+    fireEvent.click(row('Song 4'));
+    fireEvent.click(row('Song 2'), { ctrlKey: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move to top' }));
+    expect(onMove).toHaveBeenLastCalledWith([items[1]!.id, items[3]!.id], 0);
+    // The queue comes back in its new order, with the same two still selected.
+    const moved = [items[1]!, items[3]!, items[0]!, items[2]!, items[4]!];
+    view.rerender(<MyQueue items={moved} busy={false} onMove={onMove} onWithdraw={vi.fn(async () => true)} />);
+    await vi.waitFor(() => expect(selected()).toEqual(['Song 2', 'Song 4']));
+
+    // To the bottom: after the three tracks that are not moving.
+    fireEvent.click(screen.getByRole('button', { name: 'Move to bottom' }));
+    expect(onMove).toHaveBeenLastCalledWith([items[1]!.id, items[3]!.id], 3);
+    expect(selected()).toEqual(['Song 2', 'Song 4']);
+  });
+
   it('gives every track a drag handle that names it', () => {
     setUp();
     expect(screen.getAllByRole('button', { name: /^Move Song \d: drag/ })).toHaveLength(5);
