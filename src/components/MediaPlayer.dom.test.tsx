@@ -1,9 +1,32 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { QueueItem } from '../shared/contracts';
 import { endScreensHidden } from './EmbedView';
 import MediaPlayer, { END_SCREEN_SECONDS } from './MediaPlayer';
+
+const track = (secondsIn: number, id = '11111111-1111-4111-8111-111111111111') =>
+  ({
+    id,
+    media: {
+      id: '22222222-2222-4222-8222-222222222222',
+      provider: 'youtube',
+      providerMediaId: 'dQw4w9WgXcQ',
+      providerArtistId: 'ch',
+      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      title: 'Never Gonna Give You Up',
+      artist: 'Rick Astley',
+      durationSeconds: 213,
+      thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+    },
+    requestedBy: null,
+    status: 'playing',
+    requestedAt: new Date().toISOString(),
+    startedAt: new Date(Date.now() - secondsIn * 1_000).toISOString(),
+    upvotes: 0,
+    downvotes: 0,
+    myVote: 0,
+  }) as unknown as QueueItem;
 
 const stored = () => JSON.parse(window.localStorage.getItem('dgg-radio.player') ?? 'null');
 const slider = () => screen.getByRole('slider', { name: 'Volume' }) as HTMLInputElement;
@@ -57,28 +80,6 @@ describe('muting the player', () => {
 });
 
 describe('the overlay player near the end of a YouTube track', () => {
-  const track = (secondsIn: number) =>
-    ({
-      id: '11111111-1111-4111-8111-111111111111',
-      media: {
-        id: '22222222-2222-4222-8222-222222222222',
-        provider: 'youtube',
-        providerMediaId: 'dQw4w9WgXcQ',
-        providerArtistId: 'ch',
-        canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        title: 'Never Gonna Give You Up',
-        artist: 'Rick Astley',
-        durationSeconds: 213,
-        thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-      },
-      requestedBy: null,
-      status: 'playing',
-      requestedAt: new Date().toISOString(),
-      startedAt: new Date(Date.now() - secondsIn * 1_000).toISOString(),
-      upvotes: 0,
-      downvotes: 0,
-      myVote: 0,
-    }) as unknown as QueueItem;
   const stage = () => document.querySelector('.embed-media-stage')!;
 
   it(`covers the video with its artwork for the last ${END_SCREEN_SECONDS} seconds, where end screens show`, () => {
@@ -98,5 +99,87 @@ describe('the overlay player near the end of a YouTube track', () => {
     expect(endScreensHidden('')).toBe(false);
     expect(endScreensHidden('?captions=on')).toBe(false);
     expect(endScreensHidden('?endcover=on')).toBe(true);
+  });
+});
+
+/**
+ * Stands in for the IFrame API's player, down to the quirk that matters here:
+ * unMute() at volume 0 brings the volume back up to 5, so only mute() is silent.
+ */
+class FakeYouTubePlayer {
+  static created: FakeYouTubePlayer[] = [];
+  volume = 100;
+  muted = false;
+  constructor(
+    _element: HTMLElement,
+    options: { events: { onReady: (event: { target: FakeYouTubePlayer }) => void } },
+  ) {
+    FakeYouTubePlayer.created.push(this);
+    window.setTimeout(() => options.events.onReady({ target: this }), 0);
+  }
+  /** What the listener hears, 0 to 100. */
+  get audible() {
+    return this.muted ? 0 : this.volume;
+  }
+  setVolume(volume: number) {
+    this.volume = volume;
+  }
+  mute() {
+    this.muted = true;
+  }
+  unMute() {
+    this.muted = false;
+    if (this.volume === 0) this.volume = 5;
+  }
+  getIframe() {
+    return document.createElement('iframe');
+  }
+  seekTo() {}
+  playVideo() {}
+  pauseVideo() {}
+  getCurrentTime() {
+    return 0;
+  }
+  destroy() {}
+}
+
+describe('listening while muted', () => {
+  const latest = () => FakeYouTubePlayer.created.at(-1)!;
+
+  beforeEach(() => {
+    FakeYouTubePlayer.created = [];
+    window.YT = { Player: FakeYouTubePlayer as never };
+  });
+  afterEach(() => {
+    delete window.YT;
+  });
+
+  it('stays silent from the first track to the next, and unmutes to the chosen volume', async () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 60, muted: true }));
+    const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
+    expect(latest().muted).toBe(true);
+    expect(latest().audible).toBe(0);
+
+    rerender(<MediaPlayer current={track(0, '33333333-3333-4333-8333-333333333333')} serverTime={null} />);
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(2));
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
+    expect(latest().audible).toBe(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    expect(latest().audible).toBe(60);
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+    expect(latest().audible).toBe(0);
+  });
+
+  it('is silent in an embed told to play at volume 0', async () => {
+    const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} embedded volume={0} />);
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
+    expect(latest().audible).toBe(0);
+    rerender(<MediaPlayer current={track(10)} serverTime={null} embedded volume={45} />);
+    expect(latest().audible).toBe(45);
   });
 });

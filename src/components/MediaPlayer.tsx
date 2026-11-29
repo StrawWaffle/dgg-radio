@@ -22,6 +22,7 @@ interface YouTubePlayer {
   getCurrentTime(): number;
   getIframe(): HTMLIFrameElement;
   setVolume(volume: number): void;
+  mute(): void;
   unMute(): void;
   destroy(): void;
 }
@@ -59,6 +60,20 @@ interface PlaybackController {
   position(): Promise<number>;
   setVolume(volume: number): void;
   destroy(): void;
+}
+
+/**
+ * YouTube's player will not stay unmuted at volume 0: setVolume(0) followed by
+ * unMute() plays at volume 5, quiet but audible. So silence is its real mute,
+ * and any other volume is set before unmuting.
+ */
+function applyYouTubeVolume(player: YouTubePlayer, volume: number) {
+  if (volume === 0) {
+    player.mute();
+    return;
+  }
+  player.setVolume(volume);
+  player.unMute();
 }
 
 let youtubeApiPromise: Promise<void> | undefined;
@@ -385,8 +400,7 @@ export default function MediaPlayer({
             events: {
               onReady: ({ target: readyPlayer }) => {
                 readyPlayer.getIframe().allow = 'autoplay; encrypted-media';
-                readyPlayer.setVolume(providerVolumeRef.current);
-                readyPlayer.unMute();
+                applyYouTubeVolume(readyPlayer, providerVolumeRef.current);
                 hideCaptions(readyPlayer);
                 keepCaptionsHidden(readyPlayer);
                 readyPlayer.seekTo(desiredPosition(), true);
@@ -409,7 +423,7 @@ export default function MediaPlayer({
             seek: (seconds) => player.seekTo(seconds, true),
             position: async () =>
               typeof player.getCurrentTime === 'function' ? player.getCurrentTime() || 0 : 0,
-            setVolume: (nextVolume) => player.setVolume(nextVolume),
+            setVolume: (nextVolume) => applyYouTubeVolume(player, nextVolume),
             destroy: () => player.destroy(),
           };
         } else {
