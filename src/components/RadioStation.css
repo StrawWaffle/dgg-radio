@@ -704,6 +704,12 @@
   white-space: nowrap;
 }
 
+/* A link is as wide as its text, so the empty space beside it selects the row. */
+.queue-copy a {
+  width: fit-content;
+  max-width: 100%;
+}
+
 .queue-copy a {
   color: var(--text);
   font-size: 16px;
