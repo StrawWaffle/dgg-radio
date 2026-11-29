@@ -94,6 +94,27 @@ export async function findStationIdBySlug(
   return station?.id ?? null;
 }
 
+/**
+ * A station's revision by its slug, or null when there is no such station. It
+ * moves whenever anything a station page shows changes, so a client that
+ * cannot hold the socket (the Glorp userscript in destiny.gg chat) polls this
+ * and loads the full snapshot only when it moves. One indexed read, no writes:
+ * unlike the snapshot it is cheap enough for every chat tab to ask often.
+ */
+export async function stationRevisionBySlug(
+  slug: string,
+  db: Database = getDatabase(),
+): Promise<number | null> {
+  const [row] = await db
+    .select({ revision: stationState.revision })
+    .from(stations)
+    .leftJoin(stationState, eq(stationState.stationId, stations.id))
+    .where(eq(stations.slug, slug.toLowerCase()));
+  if (!row) return null;
+  // A station whose state row is not written yet has never changed.
+  return row.revision ?? 0;
+}
+
 /** The station someone is tuned to, or the main one when they have never tuned anywhere. */
 export async function tunedStationOf(
   user: Pick<AuthenticatedUser, 'id'>,

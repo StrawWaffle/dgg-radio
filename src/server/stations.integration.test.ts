@@ -24,9 +24,10 @@ const {
   stationRoleOf,
   tunedStationOf,
   setStationModerator,
+  stationRevisionBySlug,
 } = await import('./stations');
 const schema = await import('./db/schema');
-const { media, moderationActions, queueItems, stationMembers, stations, users } = schema;
+const { media, moderationActions, queueItems, stationMembers, stations, stationState, users } = schema;
 
 const connectionString = testConnectionString();
 
@@ -66,6 +67,16 @@ describe.skipIf(!connectionString)('station roles', () => {
     expect(await findStationIdBySlug('main', db)).toBe(MAIN_STATION_ID);
     expect(await findStationIdBySlug('MAIN', db)).toBe(MAIN_STATION_ID);
     expect(await findStationIdBySlug('nowhere', db)).toBeNull();
+  });
+
+  it("reads a station's revision by its slug, and none for a station that is not there", async () => {
+    const other = await createStation('quiet-hours');
+
+    // No state row yet: a station that has never changed.
+    expect(await stationRevisionBySlug('quiet-hours', db)).toBe(0);
+    await db.insert(stationState).values({ stationId: other, revision: 7 });
+    expect(await stationRevisionBySlug('Quiet-Hours', db)).toBe(7);
+    expect(await stationRevisionBySlug('nowhere', db)).toBeNull();
   });
 
   it('treats a site admin as the owner of every station', async () => {

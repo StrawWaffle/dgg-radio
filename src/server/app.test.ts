@@ -42,6 +42,7 @@ vi.mock('./stations', async (importOriginal) => ({
   deleteStation: vi.fn(),
   tunedStationOf: vi.fn().mockResolvedValue({ slug: 'late-night', name: 'Late Night' }),
   findStationIdBySlug: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+  stationRevisionBySlug: vi.fn(),
 }));
 
 vi.mock('./admins', async (importOriginal) => ({
@@ -98,7 +99,14 @@ const {
   removePlaylistTracks,
 } = await import('./playlists');
 const { startQueueJob } = await import('./queue-jobs');
-const { findStationIdBySlug, MAIN_STATION_ID, stationRoleOf, setStationModerator, deleteStation } = await import('./stations');
+const {
+  findStationIdBySlug,
+  MAIN_STATION_ID,
+  stationRevisionBySlug,
+  stationRoleOf,
+  setStationModerator,
+  deleteStation,
+} = await import('./stations');
 const { setStationCreator } = await import('./admins');
 const {
   findWatcherEmbedSettings,
@@ -491,6 +499,88 @@ describe('stations by name', () => {
     const response = await request('/api/stations/nowhere/queue', 'POST', {
       url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
     });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: 'STATION_NOT_FOUND' } });
+  });
+});
+
+describe('the origin a write may come from', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+  });
+
+  /** A write that succeeds once past the guard, sent with the origin given (or none). */
+  function moveTrack(origin: string | undefined) {
+    return app.request('/api/queue/order', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...(origin === undefined ? {} : { Origin: origin }) },
+      body: JSON.stringify({ id: QUEUE_ID, to: 1 }),
+    });
+  }
+
+  it("takes the site's own origin", async () => {
+    expect((await moveTrack('http://localhost:4321')).status).toBe(200);
+  });
+
+  it("takes a userscript manager's extension origin, in each browser", async () => {
+    for (const origin of [
+      'chrome-extension://dhdgffkkebhmkfjojejmpbldmpobfkfo',
+      'moz-extension://3f4b3f0e-8f2a-4c43-9b0a-2b9a0f6f1c11',
+      'safari-web-extension://6F2D2C8A-0E4B-4D3B-9C55-1B2A3C4D5E6F',
+    ]) {
+      expect((await moveTrack(origin)).status, origin).toBe(200);
+    }
+    expect(vi.mocked(moveMyTrack)).toHaveBeenCalledTimes(3);
+  });
+
+  it('takes a write with no origin at all, which no web page can send', async () => {
+    expect((await moveTrack(undefined)).status).toBe(200);
+  });
+
+  it('refuses every other origin, and does nothing', async () => {
+    for (const origin of [
+      'https://evil.example',
+      'https://www.destiny.gg',
+      'null',
+      'http://localhost:4321.evil.com',
+      'https://strawwaffle.dev.evil.com',
+      'http://localhost:4322',
+      'https://localhost:4321',
+      'chrome-extension://abc/evil',
+      'chrome-extension://',
+      '',
+    ]) {
+      const response = await moveTrack(origin);
+      expect(response.status, origin).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: 'INVALID_ORIGIN' } });
+    }
+    expect(moveMyTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe('the station revision', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('answers the number alone, without a session lookup or a cache', async () => {
+    vi.mocked(stationRevisionBySlug).mockResolvedValueOnce(42);
+
+    const response = await app.request('/api/stations/main/revision');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revision: 42 });
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(stationRevisionBySlug).toHaveBeenCalledWith('main');
+    expect(getSessionUser).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a station that does not exist', async () => {
+    vi.mocked(stationRevisionBySlug).mockResolvedValueOnce(null);
+
+    const response = await app.request('/api/stations/nowhere/revision');
 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: { code: 'STATION_NOT_FOUND' } });

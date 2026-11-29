@@ -123,6 +123,7 @@ import {
   createStation,
   findStationBySlug,
   findStationIdBySlug,
+  stationRevisionBySlug,
   listStationModerators,
   listStations,
   deleteStation,
@@ -252,6 +253,32 @@ const historyQuerySchema = z.object({
   station: stationFilter,
 });
 
+/**
+ * A userscript manager's own origin. The Glorp userscript calls the API from
+ * destiny.gg through `GM.xmlHttpRequest`, which the extension sends from its
+ * own context, so the request carries the extension's origin (or none).
+ */
+const EXTENSION_ORIGIN = /^(?:chrome-extension|moz-extension|safari-web-extension):\/\/[A-Za-z0-9-]+$/;
+
+/**
+ * Whether a write may come from this origin. This is the API's CSRF guard:
+ * the session cookie is `SameSite=None`, so a browser attaches it to a write
+ * from any site, and the origin is what tells the site's own requests apart.
+ *
+ * Letting extensions and a missing origin through keeps that guard. A web page
+ * cannot choose its `Origin`: the browser writes it, and it is always a web
+ * origin or `null`, never an extension scheme. Nor can a page leave it out:
+ * browsers add `Origin` to every cross-site request that is not a GET or HEAD,
+ * fetch, XHR and plain form posts alike. Privacy cases (sandboxed frames,
+ * opaque redirects, `Referrer-Policy: no-referrer`) send `null`, which is
+ * refused. A request without one therefore comes from outside a browser page,
+ * such as an extension or a script holding the cookie itself, and either of
+ * those could already act as the person.
+ */
+function isTrustedOrigin(origin: string | undefined, appOrigin: string): boolean {
+  return origin === undefined || origin === appOrigin || EXTENSION_ORIGIN.test(origin);
+}
+
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
 }
@@ -298,8 +325,7 @@ export function createApp(dependencies: AppDependencies) {
   );
   app.use('/api/*', async (context, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(context.req.method)) {
-      const origin = context.req.header('Origin');
-      if (origin !== env.APP_ORIGIN) {
+      if (!isTrustedOrigin(context.req.header('Origin'), env.APP_ORIGIN)) {
         return context.json(errorBody('INVALID_ORIGIN', 'The request origin was rejected.'), 403);
       }
     }
@@ -458,6 +484,17 @@ export function createApp(dependencies: AppDependencies) {
       const user = await getSessionUser(context);
       const stationId = context.get('stationId');
       return context.json(await getStationSnapshot(stationId, user, dependencies.listenerCount(stationId)));
+    })
+    // What a client without the socket polls instead of the snapshot: the
+    // number moves whenever the snapshot would change, and asking costs one
+    // read with no session lookup. Public, since a revision says nothing.
+    .get('/api/stations/:slug/revision', async (context) => {
+      context.header('Cache-Control', 'no-store');
+      const revision = await stationRevisionBySlug(context.req.param('slug'));
+      if (revision === null) {
+        return context.json(errorBody('STATION_NOT_FOUND', 'That station does not exist.'), 404);
+      }
+      return context.json({ revision });
     })
     // Public, but a signed-in viewer is looked up anyway so the page can tell
     // whether it is showing someone their own profile.
