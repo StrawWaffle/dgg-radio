@@ -154,10 +154,27 @@ export interface QueupImportResult {
   }>;
 }
 
-/** One track moved within a playlist, so a long one needn't be sent whole for a move. */
+/** Some of a playlist's tracks, each named once: a selection, or the one track a row acts on. */
+const playlistTrackIds = z
+  .array(z.uuid())
+  .min(1)
+  .max(MAX_PLAYLIST_TRACKS)
+  .refine((ids) => new Set(ids).size === ids.length, 'Ids must be unique.');
+
+/**
+ * Tracks of a playlist moved together to a place counted from the top, so a
+ * long one needn't be sent whole for a move. They keep the playlist's order.
+ */
 export const playlistMoveSchema = z.object({
-  to: z.enum(['top', 'up', 'down', 'bottom']),
+  mediaIds: playlistTrackIds,
+  to: z.number().int().min(0),
 });
+
+/** Tracks to take out of a playlist at once, all or none. */
+export const playlistTracksSchema = z.object({ mediaIds: playlistTrackIds });
+
+/** Adding a saved playlist to the queue: all of it, or only the tracks named, in its order. */
+export const playlistQueueSchema = z.object({ mediaIds: playlistTrackIds.optional() });
 
 export const playlistListQuerySchema = z.object({
   mediaIds: z.preprocess(

@@ -59,6 +59,7 @@ vi.mock('./media', async (importOriginal) => ({
 vi.mock('./queue-jobs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./queue-jobs')>()),
   dismissQueueJob: vi.fn(),
+  startQueueJob: vi.fn(),
 }));
 
 vi.mock('./storage', () => ({
@@ -69,7 +70,10 @@ vi.mock('./playlists', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./playlists')>()),
   addPlaylistTrackByUrl: vi.fn(),
   createPlaylist: vi.fn(),
+  movePlaylistTracks: vi.fn(),
+  playlistQueueSource: vi.fn(),
   queuePlaylistTrack: vi.fn(),
+  removePlaylistTracks: vi.fn(),
 }));
 
 vi.mock('./watcher-embeds', () => ({
@@ -84,7 +88,16 @@ const { reorderRules } = await import('./rules');
 const { getStorageSnapshot } = await import('./storage');
 const { dismissQueueJob } = await import('./queue-jobs');
 const { resetRateLimits } = await import('./rate-limit');
-const { addPlaylistTrackByUrl, createPlaylist, queuePlaylistTrack } = await import('./playlists');
+const {
+  addPlaylistTrackByUrl,
+  createPlaylist,
+  movePlaylistTracks,
+  PlaylistError,
+  playlistQueueSource,
+  queuePlaylistTrack,
+  removePlaylistTracks,
+} = await import('./playlists');
+const { startQueueJob } = await import('./queue-jobs');
 const { findStationIdBySlug, MAIN_STATION_ID, stationRoleOf, setStationModerator, deleteStation } = await import('./stations');
 const { setStationCreator } = await import('./admins');
 const {
@@ -762,5 +775,79 @@ describe('personal playlist routes', () => {
       {},
     );
     expect(odd.status).toBe(400);
+  });
+
+  describe("a selection in one's own playlist", () => {
+    const ids = [MEDIA_ID, '00000000-0000-4000-8000-0000000000aa'];
+
+    it('removes the tracks named in one call, without notifying the station', async () => {
+      vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+      vi.mocked(removePlaylistTracks).mockResolvedValue();
+
+      const response = await request(`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: ids });
+
+      expect(response.status).toBe(200);
+      expect(removePlaylistTracks).toHaveBeenCalledWith(PLAYLIST_ID, ids, USER_ID);
+      expect(onStationChanged).not.toHaveBeenCalled();
+    });
+
+    it('refuses a removal signed out, malformed, or of tracks not all there', async () => {
+      vi.mocked(getSessionUser).mockResolvedValue(null);
+      expect((await request(`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: ids })).status).toBe(401);
+
+      vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+      expect((await request(`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: [] })).status).toBe(400);
+      expect(
+        (await request(`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: [MEDIA_ID, MEDIA_ID] })).status,
+      ).toBe(400);
+      expect(removePlaylistTracks).not.toHaveBeenCalled();
+
+      vi.mocked(removePlaylistTracks).mockRejectedValueOnce(
+        new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404),
+      );
+      const response = await request(`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: ids });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error: { code: 'PLAYLIST_NOT_FOUND' } });
+    });
+
+    it('moves tracks to a place counted from the top, and nothing else', async () => {
+      vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+      vi.mocked(movePlaylistTracks).mockResolvedValue();
+
+      const response = await request(`/api/playlists/${PLAYLIST_ID}/order`, 'PATCH', { mediaIds: ids, to: 3 });
+      expect(response.status).toBe(200);
+      expect(movePlaylistTracks).toHaveBeenCalledWith(PLAYLIST_ID, ids, 3, USER_ID);
+
+      for (const to of [-1, 1.5, 'top']) {
+        expect((await request(`/api/playlists/${PLAYLIST_ID}/order`, 'PATCH', { mediaIds: ids, to })).status).toBe(400);
+      }
+      expect(movePlaylistTracks).toHaveBeenCalledOnce();
+      expect(onStationChanged).not.toHaveBeenCalled();
+    });
+
+    it('adds the selected tracks to the queue as one job, and the whole playlist when none are named', async () => {
+      vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+      const source = { label: 'Driving', urls: [], listingUnits: 0 };
+      vi.mocked(playlistQueueSource).mockResolvedValue(source);
+      vi.mocked(startQueueJob).mockResolvedValue({ status: 'started', total: 2 });
+
+      const selected = await request(`/api/stations/main/playlists/${PLAYLIST_ID}/queue`, 'POST', { mediaIds: ids });
+      expect(selected.status).toBe(200);
+      expect(playlistQueueSource).toHaveBeenLastCalledWith(PLAYLIST_ID, user('listener'), undefined, ids);
+      expect(vi.mocked(startQueueJob).mock.lastCall?.[2]).toBe(source);
+
+      // The whole playlist sends no body at all, as it always has.
+      const whole = await app.request(`/api/stations/main/playlists/${PLAYLIST_ID}/queue`, {
+        method: 'POST',
+        headers: { Origin: 'http://localhost:4321' },
+      });
+      expect(whole.status).toBe(200);
+      expect(playlistQueueSource).toHaveBeenLastCalledWith(PLAYLIST_ID, user('listener'), undefined, undefined);
+
+      expect(
+        (await request(`/api/stations/main/playlists/${PLAYLIST_ID}/queue`, 'POST', { mediaIds: [] })).status,
+      ).toBe(400);
+      expect(playlistQueueSource).toHaveBeenCalledTimes(2);
+    });
   });
 });

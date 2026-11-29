@@ -107,7 +107,7 @@ export async function startQueueJob(
     if (urls.length >= MAX_PLAYLIST_TRACKS) break;
   }
   if (urls.length === 0) {
-    return { status: 'nothing', message: 'Everything in that playlist is already in your queue.' };
+    return { status: 'nothing', message: 'Those tracks are all in your queue already.' };
   }
 
   const allowance = await allowanceFor(user, stationId, db);

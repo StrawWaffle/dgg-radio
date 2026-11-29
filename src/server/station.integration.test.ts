@@ -1117,7 +1117,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect(job).toMatchObject({ added: 2, skipped: [] });
 
       const again = await add(nathan, [first!.canonicalUrl, second!.canonicalUrl]);
-      expect(again.started).toEqual({ status: 'nothing', message: 'Everything in that playlist is already in your queue.' });
+      expect(again.started).toEqual({ status: 'nothing', message: 'Those tracks are all in your queue already.' });
     });
 
     it('stops when the day\'s allowance of new checks runs out, and cached tracks cost nothing', async () => {

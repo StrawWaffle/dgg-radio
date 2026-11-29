@@ -83,8 +83,9 @@ const {
   playlistQueueSource,
   queuePlaylistTrack,
   removePlaylistTrack,
+  removePlaylistTracks,
   renamePlaylist,
-  movePlaylistTrack,
+  movePlaylistTracks,
 } = await import('./playlists');
 const { enqueueMedia, getStationSnapshot } = await import('./station');
 const { clearQueueJobs, settledQueueJob, startQueueJob } = await import('./queue-jobs');
@@ -282,7 +283,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     await addPlaylistTrack(playlistId, second.id, owner.id, db);
 
     await renamePlaylist(playlistId, 'Late night', owner.id, db);
-    await movePlaylistTrack(playlistId, second.id, 'top', owner.id, db);
+    await movePlaylistTracks(playlistId, [second.id], 0, owner.id, db);
 
     const reordered = await getPlaylist(playlistId, owner.id, db);
     expect(reordered.name).toBe('Late night');
@@ -308,12 +309,93 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     expect(window).toMatchObject({ trackCount: 5, offset: 1 });
     expect(window.tracks.map(({ media }) => media.id)).toEqual(ids.slice(1, 3));
 
-    await movePlaylistTrack(playlistId, ids[4]!, 'top', owner.id, db);
-    await movePlaylistTrack(playlistId, ids[1]!, 'down', owner.id, db);
-    await movePlaylistTrack(playlistId, ids[0]!, 'up', owner.id, db);
+    // To the top, one place down, one place up, and past the end, which is the end.
+    await movePlaylistTracks(playlistId, [ids[4]!], 0, owner.id, db);
+    await movePlaylistTracks(playlistId, [ids[1]!], 3, owner.id, db);
+    await movePlaylistTracks(playlistId, [ids[0]!], 0, owner.id, db);
+    await movePlaylistTracks(playlistId, [ids[2]!], 99, owner.id, db);
     const order = (await getPlaylist(playlistId, owner.id, db)).tracks.map(({ media }) => media.id);
-    expect(order).toEqual([ids[0], ids[4], ids[2], ids[1], ids[3]]);
+    expect(order).toEqual([ids[0], ids[4], ids[1], ids[3], ids[2]]);
     expect((await getPlaylist(playlistId, owner.id, db)).tracks.map(({ position }) => position)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  async function playlistOf(owner: AuthenticatedUser, count: number) {
+    const ids: string[] = [];
+    const playlistId = await createPlaylist('Selection', owner.id, db);
+    for (const letter of 'abcdefghij'.slice(0, count)) {
+      const saved = await createMedia(letter.repeat(11));
+      ids.push(saved.id);
+      await addPlaylistTrack(playlistId, saved.id, owner.id, db);
+    }
+    const order = async () => (await getPlaylist(playlistId, owner.id, db)).tracks.map(({ media }) => media.id);
+    return { playlistId, ids, order };
+  }
+
+  it('moves a selection as one block in playlist order, to the top or the bottom', async () => {
+    const owner = await createUser('owner');
+    const { playlistId, ids, order } = await playlistOf(owner, 6);
+
+    // Named out of order, they still keep the order the playlist had them in.
+    await movePlaylistTracks(playlistId, [ids[4]!, ids[1]!], 0, owner.id, db);
+    expect(await order()).toEqual([ids[1], ids[4], ids[0], ids[2], ids[3], ids[5]]);
+
+    await movePlaylistTracks(playlistId, [ids[0]!, ids[1]!, ids[3]!], 6, owner.id, db);
+    expect(await order()).toEqual([ids[4], ids[2], ids[5], ids[1], ids[0], ids[3]]);
+    expect((await getPlaylist(playlistId, owner.id, db)).tracks.map(({ position }) => position)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('removes a selection in one go and renumbers what is left', async () => {
+    const owner = await createUser('owner');
+    const { playlistId, ids, order } = await playlistOf(owner, 5);
+
+    await removePlaylistTracks(playlistId, [ids[3]!, ids[0]!, ids[1]!], owner.id, db);
+    expect(await order()).toEqual([ids[2], ids[4]]);
+    expect((await getPlaylist(playlistId, owner.id, db)).tracks.map(({ position }) => position)).toEqual([0, 1]);
+  });
+
+  it('changes nothing when any track of a selection is not in the playlist', async () => {
+    const owner = await createUser('owner');
+    const { playlistId, ids, order } = await playlistOf(owner, 4);
+    const elsewhere = await createMedia('zzzzzzzzzzz');
+    const before = await order();
+
+    await expect(removePlaylistTracks(playlistId, [ids[0]!, elsewhere.id], owner.id, db)).rejects.toMatchObject({
+      code: 'PLAYLIST_TRACK_NOT_FOUND',
+      status: 404,
+    });
+    await expect(movePlaylistTracks(playlistId, [ids[3]!, elsewhere.id], 0, owner.id, db)).rejects.toMatchObject({
+      code: 'PLAYLIST_TRACK_NOT_FOUND',
+    });
+    await expect(playlistQueueSource(playlistId, owner, db, [ids[1]!, elsewhere.id])).rejects.toMatchObject({
+      code: 'PLAYLIST_TRACK_NOT_FOUND',
+    });
+    expect(await order()).toEqual(before);
+  });
+
+  it("will not move, remove or queue from someone else's playlist", async () => {
+    const owner = await createUser('owner');
+    const intruder = await createUser('intruder');
+    const { playlistId, ids, order } = await playlistOf(owner, 3);
+
+    for (const attempt of [
+      removePlaylistTracks(playlistId, [ids[0]!], intruder.id, db),
+      movePlaylistTracks(playlistId, [ids[2]!], 0, intruder.id, db),
+      playlistQueueSource(playlistId, intruder, db, [ids[0]!]),
+    ]) {
+      await expect(attempt).rejects.toMatchObject({ code: 'PLAYLIST_NOT_FOUND', status: 404 });
+    }
+    expect(await order()).toEqual(ids);
+  });
+
+  it('adds only the selected tracks to the queue, in playlist order', async () => {
+    const owner = await createUser('owner');
+    const { playlistId, ids } = await playlistOf(owner, 4);
+    const source = await playlistQueueSource(playlistId, owner, db, [ids[3]!, ids[1]!]);
+    expect(source).toEqual({
+      label: 'Selection',
+      urls: ['https://www.youtube.com/watch?v=bbbbbbbbbbb', 'https://www.youtube.com/watch?v=ddddddddddd'],
+      listingUnits: 0,
+    });
   });
 
   it('keeps another user out and removes membership idempotently', async () => {

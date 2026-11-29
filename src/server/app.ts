@@ -12,6 +12,8 @@ import {
   personalPlaylistSchema,
   playlistListQuerySchema,
   playlistMoveSchema,
+  playlistQueueSchema,
+  playlistTracksSchema,
   playlistPageSchema,
   queupImportSchema,
   reorderSchema,
@@ -145,8 +147,9 @@ import {
   playlistQueueSource,
   queuePlaylistTrack,
   removePlaylistTrack,
+  removePlaylistTracks,
   renamePlaylist,
-  movePlaylistTrack,
+  movePlaylistTracks,
 } from './playlists';
 import { getModerationLog } from './moderation';
 import { QueupError, refreshArchive } from './queup';
@@ -712,14 +715,28 @@ export function createApp(dependencies: AppDependencies) {
         return context.json(saved);
       },
     )
+    // Some of the caller's own tracks to a new place in their playlist: one
+    // row's move buttons or a drag, or a selection to the top or bottom.
     .patch(
-      '/api/playlists/:id/tracks/:mediaId/move',
+      '/api/playlists/:id/order',
       requireUser,
-      zValidator('param', playlistTrackParamSchema),
+      zValidator('param', idParamSchema),
       zValidator('json', playlistMoveSchema),
       async (context) => {
-        const { id, mediaId } = context.req.valid('param');
-        await movePlaylistTrack(id, mediaId, context.req.valid('json').to, context.get('user').id);
+        const { mediaIds, to } = context.req.valid('json');
+        await movePlaylistTracks(context.req.valid('param').id, mediaIds, to, context.get('user').id);
+        return context.json({ ok: true });
+      },
+    )
+    // Tracks out of the caller's playlist at once, all or none.
+    .post(
+      '/api/playlists/:id/tracks/remove',
+      requireUser,
+      zValidator('param', idParamSchema),
+      zValidator('json', playlistTracksSchema),
+      async (context) => {
+        const { mediaIds } = context.req.valid('json');
+        await removePlaylistTracks(context.req.valid('param').id, mediaIds, context.get('user').id);
         return context.json({ ok: true });
       },
     )
@@ -754,14 +771,23 @@ export function createApp(dependencies: AppDependencies) {
       limitPerUser('playlist-import', 5),
       zValidator('param', idParamSchema.extend({ slug: z.string() })),
       zValidator('query', queueJobConfirmSchema),
+      zValidator('json', playlistQueueSchema),
       async (context) => {
-        const source = await playlistQueueSource(context.req.valid('param').id, context.get('user'));
+        const source = await playlistQueueSource(
+          context.req.valid('param').id,
+          context.get('user'),
+          undefined,
+          context.req.valid('json').mediaIds,
+        );
         const started = await startQueueJob(context.get('stationId'), context.get('user'), source, {
           confirmed: context.req.valid('query').confirm === '1',
           notify: dependencies.onStationChanged,
         });
         if (started.status === 'started') {
-          captureServerEvent(context.get('user').id, 'personal_playlist_queued', { tracks: started.total });
+          captureServerEvent(context.get('user').id, 'personal_playlist_queued', {
+            tracks: started.total,
+            selected: context.req.valid('json').mediaIds !== undefined,
+          });
         }
         return context.json(started);
       },

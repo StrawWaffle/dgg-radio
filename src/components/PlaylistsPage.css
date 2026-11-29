@@ -158,9 +158,10 @@
 
 .playlist-track-list > li {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) auto auto;
+  grid-template-columns: 20px 42px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 0.75rem;
+  column-gap: 0.6rem;
   min-height: 64px;
   border-top: 1px solid var(--line);
 }
@@ -320,22 +321,22 @@
   }
 
   .playlist-track-list > li {
-    grid-template-columns: 42px minmax(0, 1fr) auto;
+    grid-template-columns: 20px 42px minmax(0, 1fr) auto;
     padding: 0.6rem 0;
   }
 
   .playlist-track-copy {
-    grid-column: 2 / -1;
+    grid-column: 3 / -1;
   }
 
   /* Moves on the left and the track's own buttons on the right, under its title. */
   .playlist-track-move {
-    grid-column: 2;
+    grid-column: 2 / 4;
     grid-row: 2;
   }
 
   .playlist-track-actions {
-    grid-column: 3;
+    grid-column: 4;
     grid-row: 2;
     gap: 0.25rem;
   }
@@ -509,4 +510,18 @@
   width: 100%;
   margin-top: 0.75rem;
   padding: 0.55rem;
+}
+
+/* The selection's bar sits over the list, and the hint under it. */
+.playlist-tracks .row-selection {
+  border-top: 1px solid var(--line);
+}
+
+.playlist-tracks .row-selection button:not(.text-button) {
+  padding: 0.45rem 0.65rem;
+}
+
+.playlist-tracks .sortable-hint {
+  padding-top: 0.6rem;
+  font-family: var(--font-mono);
 }

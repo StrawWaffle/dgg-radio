@@ -38,6 +38,9 @@ function hasDatabaseCode(error: unknown, code: string): boolean {
   return false;
 }
 
+/** The database itself, or a transaction open on it. */
+type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
 export class PlaylistError extends Error {
   constructor(
     public readonly code: string,
@@ -277,14 +280,7 @@ export async function addPlaylistTrack(
   db: Database = getDatabase(),
 ): Promise<PlaylistTrackSave> {
   return db.transaction(async (transaction) => {
-    const [owned] = await transaction
-      .select({ id: playlists.id })
-      .from(playlists)
-      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))
-      .for('update');
-    if (!owned) {
-      throw new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404);
-    }
+    await lockOwnedPlaylist(playlistId, ownerId, transaction);
 
     const [existing] = await transaction
       .select({ mediaId: playlistItems.mediaId })
@@ -323,54 +319,106 @@ export async function addPlaylistTrack(
   });
 }
 
+/** Locks one of the caller's playlists for the rest of the transaction, or answers that it is not there. */
+async function lockOwnedPlaylist(playlistId: string, ownerId: string, transaction: Executor): Promise<void> {
+  const [owned] = await transaction
+    .select({ id: playlists.id })
+    .from(playlists)
+    .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))
+    .for('update');
+  if (!owned) {
+    throw new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404);
+  }
+}
+
+/** The playlist's tracks in order, by media id. */
+async function playlistOrder(playlistId: string, transaction: Executor): Promise<string[]> {
+  const rows = await transaction
+    .select({ mediaId: playlistItems.mediaId })
+    .from(playlistItems)
+    .where(eq(playlistItems.playlistId, playlistId))
+    .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt));
+  return rows.map((row) => row.mediaId);
+}
+
 /**
- * Moves one track to the top or bottom of a playlist, or one place up or
- * down. The new order is written in one statement, so even a full playlist
- * moves in a single round trip.
+ * Gives each listed track the position of its place in the list, and marks the
+ * playlist changed, in one statement however long the playlist is.
  */
-export async function movePlaylistTrack(
+async function renumberPlaylist(playlistId: string, ordered: string[], transaction: Executor): Promise<void> {
+  if (ordered.length > 0) {
+    await transaction.execute(sql`
+      update ${playlistItems} set position = (placed.ordinality - 1)::integer
+      from unnest(${`{${ordered.join(',')}}`}::uuid[]) with ordinality as placed(media_id, ordinality)
+      where ${playlistItems.playlistId} = ${playlistId} and ${playlistItems.mediaId} = placed.media_id`);
+  }
+  await transaction.update(playlists).set({ updatedAt: new Date() }).where(eq(playlists.id, playlistId));
+}
+
+/**
+ * Moves tracks of one playlist to a place counted from the top, the way a drag,
+ * the move buttons and a selection's Move to top or bottom put it. Several
+ * tracks move as one block in the order the playlist already had them, and the
+ * first of them lands at that place; a place past the end is the end. All or
+ * nothing: if any of them is not in the playlist, nothing moves.
+ */
+export async function movePlaylistTracks(
   playlistId: string,
-  mediaId: string,
-  to: 'top' | 'up' | 'down' | 'bottom',
+  mediaIds: string[],
+  to: number,
   ownerId: string,
   db: Database = getDatabase(),
 ): Promise<void> {
+  const moving = new Set(mediaIds);
   await db.transaction(async (transaction) => {
-    const [owned] = await transaction
-      .select({ id: playlists.id })
-      .from(playlists)
-      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))
-      .for('update');
-    if (!owned) {
-      throw new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404);
+    await lockOwnedPlaylist(playlistId, ownerId, transaction);
+    const ordered = await playlistOrder(playlistId, transaction);
+    const block = ordered.filter((id) => moving.has(id));
+    if (block.length !== moving.size) {
+      throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', missingMessage(moving.size), 404);
     }
-
-    const ordered = (
-      await transaction
-        .select({ mediaId: playlistItems.mediaId })
-        .from(playlistItems)
-        .where(eq(playlistItems.playlistId, playlistId))
-        .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt))
-    ).map((row) => row.mediaId);
-    const from = ordered.indexOf(mediaId);
-    if (from < 0) {
-      throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', 'That track is not in this playlist.', 404);
-    }
-    const target = to === 'top' ? 0 : to === 'bottom' ? ordered.length - 1 : to === 'up' ? from - 1 : from + 1;
-    if (target < 0 || target >= ordered.length || target === from) return;
-    ordered.splice(target, 0, ...ordered.splice(from, 1));
-
-    await transaction.execute(sql`
-      update ${playlistItems} set position = moved.ordinality - 1
-      from unnest(${`{${ordered.join(',')}}`}::uuid[]) with ordinality as moved(media_id, ordinality)
-      where ${playlistItems.playlistId} = ${playlistId} and ${playlistItems.mediaId} = moved.media_id`);
-    await transaction
-      .update(playlists)
-      .set({ updatedAt: new Date() })
-      .where(eq(playlists.id, playlistId));
+    const rest = ordered.filter((id) => !moving.has(id));
+    rest.splice(Math.min(to, rest.length), 0, ...block);
+    if (rest.every((id, index) => id === ordered[index])) return;
+    await renumberPlaylist(playlistId, rest, transaction);
   });
 }
 
+function missingMessage(count: number): string {
+  return count === 1
+    ? 'That track is not in this playlist.'
+    : 'Some of those tracks are not in this playlist any more. Nothing was changed.';
+}
+
+/**
+ * Takes tracks out of one of the caller's playlists in one transaction, all or
+ * nothing: if any of them is not in it, none is taken out.
+ */
+export async function removePlaylistTracks(
+  playlistId: string,
+  mediaIds: string[],
+  ownerId: string,
+  db: Database = getDatabase(),
+): Promise<void> {
+  const ids = [...new Set(mediaIds)];
+  await db.transaction(async (transaction) => {
+    await lockOwnedPlaylist(playlistId, ownerId, transaction);
+    const removed = await transaction
+      .delete(playlistItems)
+      .where(and(eq(playlistItems.playlistId, playlistId), inArray(playlistItems.mediaId, ids)))
+      .returning({ mediaId: playlistItems.mediaId });
+    if (removed.length !== ids.length) {
+      throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', missingMessage(ids.length), 404);
+    }
+    await renumberPlaylist(playlistId, await playlistOrder(playlistId, transaction), transaction);
+  });
+}
+
+/**
+ * Takes one track out, and does nothing when it is not there. This is the
+ * heart and the save picker's way out, which may race another tab; the
+ * playlist page's own removal is removePlaylistTracks, which says so instead.
+ */
 export async function removePlaylistTrack(
   playlistId: string,
   mediaId: string,
@@ -378,38 +426,13 @@ export async function removePlaylistTrack(
   db: Database = getDatabase(),
 ): Promise<void> {
   await db.transaction(async (transaction) => {
-    const [owned] = await transaction
-      .select({ id: playlists.id })
-      .from(playlists)
-      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerUserId, ownerId)))
-      .for('update');
-    if (!owned) {
-      throw new PlaylistError('PLAYLIST_NOT_FOUND', 'That playlist does not exist.', 404);
-    }
-
+    await lockOwnedPlaylist(playlistId, ownerId, transaction);
     const [removed] = await transaction
       .delete(playlistItems)
       .where(and(eq(playlistItems.playlistId, playlistId), eq(playlistItems.mediaId, mediaId)))
       .returning({ mediaId: playlistItems.mediaId });
     if (!removed) return;
-
-    const remaining = await transaction
-      .select({ mediaId: playlistItems.mediaId })
-      .from(playlistItems)
-      .where(eq(playlistItems.playlistId, playlistId))
-      .orderBy(asc(playlistItems.position), asc(playlistItems.addedAt));
-    for (const [position, item] of remaining.entries()) {
-      await transaction
-        .update(playlistItems)
-        .set({ position })
-        .where(
-          and(eq(playlistItems.playlistId, playlistId), eq(playlistItems.mediaId, item.mediaId)),
-        );
-    }
-    await transaction
-      .update(playlists)
-      .set({ updatedAt: new Date() })
-      .where(eq(playlists.id, playlistId));
+    await renumberPlaylist(playlistId, await playlistOrder(playlistId, transaction), transaction);
   });
 }
 
@@ -547,24 +570,30 @@ export async function queuePlaylistTrack(
 }
 
 /**
- * Queues a saved playlist. A playlist can hold more tracks than one request may
- * queue, so anything past that limit is reported rather than attempted: the
- * caller sees exactly what is still waiting and can ask again.
+ * A saved playlist as something to add to the queue, in its order: all of it,
+ * or only the tracks named. Named tracks must all be in it, or nothing is added.
  */
-/** A saved playlist as something to add to the queue, in its order. */
 export async function playlistQueueSource(
   playlistId: string,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
+  mediaIds?: string[],
 ): Promise<QueueJobSource> {
   const playlist = await getPlaylist(playlistId, user.id, db);
+  let tracks = playlist.tracks;
+  if (mediaIds) {
+    const wanted = new Set(mediaIds);
+    tracks = tracks.filter((track) => wanted.has(track.media.id));
+    if (tracks.length !== wanted.size) {
+      throw new PlaylistError('PLAYLIST_TRACK_NOT_FOUND', missingMessage(wanted.size), 404);
+    }
+  }
   return {
     label: playlist.name,
-    urls: playlist.tracks.map((track) => track.media.canonicalUrl),
+    urls: tracks.map((track) => track.media.canonicalUrl),
     listingUnits: 0,
   };
 }
-
 
 export type QueupExport = z.infer<typeof queupImportSchema>;
 

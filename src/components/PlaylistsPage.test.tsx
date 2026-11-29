@@ -83,7 +83,11 @@ let importedFile: unknown = null;
 let savedUrl: string | null = null;
 let saveResponse: PlaylistSaveResult = importResult;
 
+/** Every request that changed something, with its body. */
+let writes: { url: string; method: string; body: unknown }[] = [];
+
 function route(url: string, method: string, body?: BodyInit | null) {
+  if (method !== 'GET') writes.push({ url, method, body: body ? JSON.parse(String(body)) : undefined });
   if (url.endsWith('/api/stations/main')) return { status: 200, body: { listenerCount: 0, me: null } };
   if (url.endsWith('/api/playlists/import') && method === 'POST') {
     importedFile = JSON.parse(String(body));
@@ -107,6 +111,7 @@ function route(url: string, method: string, body?: BodyInit | null) {
 }
 
 beforeEach(() => {
+  writes = [];
   queueCalls = 0;
   queueAnswers = [];
   queueUrls = [];
@@ -292,5 +297,113 @@ describe('PlaylistsPage', () => {
 
     await waitFor(() => expect(screen.getByText('Sign in with Destiny to keep private playlists.')).toBeDefined());
     expect(screen.queryByRole('button', { name: /Add playlist to queue/i })).toBeNull();
+  });
+});
+
+describe('selecting tracks of a playlist', () => {
+  const third = mediaRow('33333333-3333-4333-8333-333333333333', 'Third Of Three');
+  const three: PlaylistDetail = {
+    ...detail,
+    trackCount: 3,
+    tracks: [...detail.tracks, { media: third, position: 2, addedAt: '2026-08-29T12:02:00.000Z' }],
+  };
+  const row = (title: string) => screen.getByRole('link', { name: title }).closest('li')!;
+  const selected = () =>
+    [...document.querySelectorAll<HTMLElement>('.playlist-track-list .row-selected')].map(
+      (li) => li.querySelector('a')!.textContent,
+    );
+
+  beforeEach(() => {
+    detailAnswer = three;
+  });
+
+  it('selects by clicking rows, with Ctrl and Shift for more, and Escape clears it', async () => {
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+    await screen.findByRole('link', { name: third.title });
+    expect(screen.queryByRole('toolbar', { name: 'Selected tracks' })).toBeNull();
+
+    fireEvent.click(row(kept.title));
+    fireEvent.click(row(third.title), { shiftKey: true });
+    expect(selected()).toEqual([kept.title, recent.title, third.title]);
+    fireEvent.click(row(recent.title), { ctrlKey: true });
+    expect(selected()).toEqual([kept.title, third.title]);
+    expect(screen.getByRole('toolbar', { name: 'Selected tracks' }).textContent).toContain('2 selected');
+
+    // The row's own buttons stay theirs.
+    fireEvent.click(screen.getByRole('button', { name: `Add ${recent.title} to your queue` }));
+    expect(selected()).toEqual([kept.title, third.title]);
+
+    fireEvent.keyDown(screen.getByRole('checkbox', { name: `Select ${kept.title}` }), { key: 'Escape' });
+    expect(selected()).toEqual([]);
+    expect(screen.queryByRole('toolbar', { name: 'Selected tracks' })).toBeNull();
+  });
+
+  it("selects from the keyboard with each row's checkbox", async () => {
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+    fireEvent.click(await screen.findByRole('checkbox', { name: `Select ${recent.title}` }));
+    fireEvent.click(screen.getByRole('checkbox', { name: `Select ${third.title}` }));
+    expect(selected()).toEqual([recent.title, third.title]);
+  });
+
+  it('removes the selection in one request, in playlist order, once confirmed', async () => {
+    const confirm = vi.fn((_message: string) => true);
+    vi.stubGlobal('confirm', confirm);
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+    await screen.findByRole('link', { name: third.title });
+
+    fireEvent.click(row(third.title));
+    fireEvent.click(row(kept.title), { ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove selected' }));
+
+    expect(confirm).toHaveBeenCalledWith(`Remove 2 tracks from "${driving.name}"?`);
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        url: `${API}/api/playlists/${driving.id}/tracks/remove`,
+        method: 'POST',
+        body: { mediaIds: [kept.id, third.id] },
+      }),
+    );
+    await waitFor(() => expect(selected()).toEqual([]));
+  });
+
+  it('adds the selection to the queue as one job, and moves it to the bottom', async () => {
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+    await screen.findByRole('link', { name: third.title });
+
+    fireEvent.click(row(kept.title));
+    fireEvent.click(row(recent.title), { shiftKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Move to bottom' }));
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        url: `${API}/api/playlists/${driving.id}/order`,
+        method: 'PATCH',
+        body: { mediaIds: [kept.id, recent.id], to: 3 },
+      }),
+    );
+    // A move keeps the selection, so it can go on to the queue.
+    expect(selected()).toEqual([kept.title, recent.title]);
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to queue' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to queue' }));
+    await waitFor(() => expect(queueCalls).toBe(1));
+    expect(writes.at(-1)).toEqual({
+      url: `${API}/api/stations/main/playlists/${driving.id}/queue`,
+      method: 'POST',
+      body: { mediaIds: [kept.id, recent.id] },
+    });
+    await waitFor(() => expect(selected()).toEqual([]));
+  });
+
+  it("sends a row's own move as a place in the list", async () => {
+    render(<PlaylistsPage apiUrl={API} />, { wrapper: ToastProvider });
+    fireEvent.click(await screen.findByRole('button', { name: `Move ${third.title} up` }));
+    await waitFor(() =>
+      expect(writes).toContainEqual({
+        url: `${API}/api/playlists/${driving.id}/order`,
+        method: 'PATCH',
+        body: { mediaIds: [third.id], to: 1 },
+      }),
+    );
+    expect(screen.getByRole('button', { name: `Move ${third.title}: drag, or press Space and use the arrow keys` })).toBeDefined();
   });
 });

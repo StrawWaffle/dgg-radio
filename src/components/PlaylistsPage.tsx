@@ -3,11 +3,7 @@ import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './Sea
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
-  ArrowDownToLine,
   Heart,
-  ArrowUpToLine,
-  ChevronDown,
-  ChevronUp,
   ListMusic,
   Pencil,
   Upload,
@@ -29,7 +25,7 @@ import type {
   YouTubeSearchStatus,
 } from '../shared/contracts';
 import { PLAYLIST_PAGE } from '../shared/contracts';
-import SaveToPlaylistButton from './SaveToPlaylistButton';
+import PlaylistTracks from './PlaylistTracks';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
 import { sitePath } from '../client/paths';
@@ -113,14 +109,17 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     });
   }, [refreshDetail]);
 
-  async function act(work: () => Promise<void>, success?: string) {
+  /** Runs one request at a time and reports how it went; answers whether it worked. */
+  async function act(work: () => Promise<void>, success?: string): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       await work();
       if (success) toast(success, 'info');
+      return true;
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : 'The request failed.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -190,10 +189,11 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     }, `Deleted "${detail.name}".`);
   }
 
-  function removeTrack(mediaId: string) {
-    if (!detail) return;
-    void act(async () => {
-      await call(`/api/playlists/${detail.id}/tracks/${mediaId}`, 'DELETE');
+  /** One track or a selection out of the playlist, all or none. */
+  async function removeTracks(mediaIds: string[]): Promise<boolean> {
+    if (!detail) return false;
+    return act(async () => {
+      await call(`/api/playlists/${detail.id}/tracks/remove`, 'POST', { mediaIds });
       await Promise.all([library.refresh(), refreshDetail()]);
     });
   }
@@ -259,24 +259,33 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
     }, addedMessage('the track', tuned, next));
   }
 
-  function queueAll() {
-    if (!detail) return;
-    // Added in the background; progress shows at the top of every page.
-    void act(async () => {
+  /**
+   * The whole playlist, or the tracks selected in it, in its order. Added in
+   * the background; progress shows at the top of every page.
+   */
+  async function queueTracks(mediaIds?: string[]): Promise<boolean> {
+    if (!detail) return false;
+    let added = false;
+    await act(async () => {
       const path = `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue`;
-      let started = await call<QueueJobStart>(path, 'POST');
+      const body = mediaIds ? { mediaIds } : undefined;
+      let started = await call<QueueJobStart>(path, 'POST', body);
       if (started.status === 'confirm') {
-        if (!window.confirm("This playlist will use a large part of today's adding allowance. Add it anyway?")) return;
-        started = await call<QueueJobStart>(`${path}?confirm=1`, 'POST');
+        const [what, it] = mediaIds ? ['These tracks', 'them'] : ['This playlist', 'it'];
+        if (!window.confirm(`${what} will use a large part of today's adding allowance. Add ${it} anyway?`)) return;
+        started = await call<QueueJobStart>(`${path}?confirm=1`, 'POST', body);
       }
       if (started.status === 'nothing') toast(started.message, 'info');
+      added = started.status === 'started';
     });
+    return added;
   }
 
-  function moveTrack(mediaId: string, to: 'top' | 'up' | 'down' | 'bottom') {
-    if (!detail) return;
-    void act(async () => {
-      await call(`/api/playlists/${detail.id}/tracks/${mediaId}/move`, 'PATCH', { to });
+  /** Tracks, as one block in playlist order, to a place counted from the top. */
+  async function moveTracks(mediaIds: string[], to: number): Promise<boolean> {
+    if (!detail) return false;
+    return act(async () => {
+      await call(`/api/playlists/${detail.id}/order`, 'PATCH', { mediaIds, to });
       await refreshDetail();
     });
   }
@@ -417,7 +426,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           <span>{detail.trackCount} track{detail.trackCount === 1 ? '' : 's'}</span>
                         </div>
                         <div className="playlist-detail-actions">
-                          <button type="button" disabled={busy || detail.trackCount === 0} onClick={queueAll}>
+                          <button type="button" disabled={busy || detail.trackCount === 0} onClick={() => void queueTracks()}>
                             <Play size={15} /> Add playlist to queue
                           </button>
                           {/* Liked is built in: the heart fills it, and it stays. */}
@@ -526,40 +535,18 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                       {detail.tracks.length === 0 ? (
                         <p className="playlist-empty">Save a playing track or a track from history to fill this playlist.</p>
                       ) : (
-                        <ol className="playlist-track-list">
-                          {detail.tracks.map((track, index) => (
-                            <li key={track.media.id}>
-                              {track.media.thumbnailUrl ? (
-                                <img src={track.media.thumbnailUrl} alt="" loading="lazy" />
-                              ) : (
-                                <span className="playlist-art-empty"><ListMusic size={16} /></span>
-                              )}
-                              <div className="playlist-track-copy">
-                                <a href={track.media.canonicalUrl} target="_blank" rel="noreferrer">
-                                  {track.media.title}
-                                </a>
-                                <span>{track.media.artist} · {formatDuration(track.media.durationSeconds)}</span>
-                              </div>
-                              <div className="playlist-track-move">
-                                <button type="button" disabled={busy || index === 0} onClick={() => moveTrack(track.media.id, 'top')} title="Move to top"><ArrowUpToLine size={14} /></button>
-                                <button type="button" disabled={busy || index === 0} onClick={() => moveTrack(track.media.id, 'up')} title="Move up"><ChevronUp size={14} /></button>
-                                <button type="button" disabled={busy || index === detail.trackCount - 1} onClick={() => moveTrack(track.media.id, 'down')} title="Move down"><ChevronDown size={14} /></button>
-                                <button type="button" disabled={busy || index === detail.trackCount - 1} onClick={() => moveTrack(track.media.id, 'bottom')} title="Move to bottom"><ArrowDownToLine size={14} /></button>
-                              </div>
-                              <div className="playlist-track-actions">
-                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id)} title="Add to queue" aria-label={`Add ${track.media.title} to your queue`}><Play size={15} /></button>
-                                <button type="button" disabled={busy} onClick={() => queueTrack(track.media.id, true)} title="Add next: to the top of your queue, to play on your next turn" aria-label={`Add ${track.media.title} next`}><ArrowUpToLine size={15} /></button>
-                                <SaveToPlaylistButton
-                                  target={{ kind: 'media', mediaId: track.media.id, title: track.media.title }}
-                                  library={library}
-                                  compact
-                                  onChanged={refreshDetail}
-                                />
-                                <button type="button" disabled={busy} onClick={() => removeTrack(track.media.id)} title="Remove from playlist"><Trash2 size={15} /></button>
-                              </div>
-                            </li>
-                          ))}
-                        </ol>
+                        <PlaylistTracks
+                          name={detail.name}
+                          tracks={detail.tracks}
+                          trackCount={detail.trackCount}
+                          busy={busy}
+                          library={library}
+                          onChanged={refreshDetail}
+                          onMove={moveTracks}
+                          onRemove={removeTracks}
+                          onQueueSelected={queueTracks}
+                          onQueueOne={queueTrack}
+                        />
                       )}
                       {detail.tracks.length < detail.trackCount && (
                         <button
