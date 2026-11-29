@@ -6,6 +6,8 @@ import { createStationSocketUrl } from './stationSocket';
 interface StationSnapshotState {
   station: StationSnapshot | null;
   error: string | null;
+  /** Loads the snapshot again now, rather than at the next notice or poll. */
+  refresh: () => Promise<void>;
 }
 
 /** Keep a public station snapshot current through WebSocket notices and a polling fallback. */
@@ -60,5 +62,5 @@ export function useStationSnapshot(
     };
   }, [apiUrl, connectionKind, refresh, stationSlug]);
 
-  return { station, error };
+  return { station, error, refresh };
 }

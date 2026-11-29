@@ -61,6 +61,18 @@ describe('ConnectionRegistry', () => {
     expect(registry.eligibleVoterCount()).toBe(0);
   });
 
+  it('counts the listen embed as a listener, and its signed-in user once with their station tab', () => {
+    const registry = new ConnectionRegistry<object>();
+
+    registry.add({}, { kind: 'station', stationId: 'station-a', userId: 'user-1', username: 'one', visitorId: 'visitor-1' });
+    registry.add({}, { kind: 'embed-listen', stationId: 'station-a', userId: 'user-1', username: 'one', visitorId: null });
+    registry.add({}, { kind: 'embed-listen', stationId: 'station-a', userId: 'user-2', username: 'two', visitorId: null });
+    registry.add({}, { kind: 'embed-listen', stationId: 'station-a', userId: null, username: null, visitorId: null });
+
+    expect(registry.listenerCount()).toBe(3);
+    expect(registry.eligibleVoterCount('station-a')).toBe(2);
+  });
+
   it('keeps every socket available for station-change broadcasts', () => {
     const registry = new ConnectionRegistry<object>();
     const stationTab = {};

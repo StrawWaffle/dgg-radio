@@ -10,6 +10,12 @@ export interface ConnectionMetadata {
   visitorId: string | null;
 }
 
+/**
+ * The connections of people listening: the station page, and the listen embed
+ * on another site. The OBS embeds are a streamer's scene, not an audience.
+ */
+const LISTENER_KINDS: readonly ConnectionKind[] = ['station', 'embed-listen'];
+
 export class ConnectionRegistry<Client> {
   private readonly connections = new Map<
     Client,
@@ -65,7 +71,7 @@ export class ConnectionRegistry<Client> {
     const listeners = new Set<Client | string>();
 
     for (const [client, connection] of this.connections) {
-      if (connection.kind !== 'station') continue;
+      if (!LISTENER_KINDS.includes(connection.kind)) continue;
       if (stationId !== undefined && connection.stationId !== stationId) continue;
       if (connection.userId) {
         listeners.add(`user:${connection.userId}`);
@@ -84,7 +90,7 @@ export class ConnectionRegistry<Client> {
     const users = new Set<string>();
 
     for (const connection of this.connections.values()) {
-      if (connection.kind === 'station' &&
+      if (LISTENER_KINDS.includes(connection.kind) &&
         (stationId === undefined || connection.stationId === stationId) &&
         connection.userId) {
         users.add(connection.userId);

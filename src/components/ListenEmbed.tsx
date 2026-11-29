@@ -2,11 +2,13 @@ import { AlertTriangle, ExternalLink, Pause, Play, RotateCw, Volume2, VolumeX } 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
+import ListenActions from './ListenActions';
 import MediaPlayer from './MediaPlayer';
 import {
   LISTEN_PROTOCOL_VERSION,
   allowedParentOrigins,
   readCommand,
+  signedInActionsAllowed,
   type ListenOutgoing,
   type ListenState,
   type ListenStatus,
@@ -27,7 +29,11 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
   const [stationSlug] = useState(() =>
     typeof window === 'undefined' ? MAIN_STATION_SLUG : stationSlugFromSearch(window.location.search),
   );
-  const { station, error: stationError } = useStationSnapshot(apiUrl, embedConnectionKind('listen'), stationSlug);
+  const { station, error: stationError, refresh } = useStationSnapshot(
+    apiUrl,
+    embedConnectionKind('listen'),
+    stationSlug,
+  );
   const current = station?.current ?? null;
 
   const [listening, setListening] = useState(false);
@@ -72,6 +78,16 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
     () =>
       typeof window === 'undefined' ? [] : allowedParentOrigins(document.referrer, import.meta.env.DEV),
     [],
+  );
+
+  // Read after mount, like the station: the prerendered page is not framed.
+  const [actionsAllowed, setActionsAllowed] = useState(false);
+  useEffect(
+    () =>
+      setActionsAllowed(
+        signedInActionsAllowed(window.location.ancestorOrigins, window.parent !== window, parentOrigins),
+      ),
+    [parentOrigins],
   );
 
   /**
@@ -168,6 +184,10 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
           </button>
         )}
       </div>
+
+      {actionsAllowed && current && (
+        <ListenActions apiUrl={apiUrl} current={current} me={station?.me ?? null} refresh={refresh} />
+      )}
 
       <div className="listen-bar">
         <button

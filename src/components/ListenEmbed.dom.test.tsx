@@ -6,7 +6,7 @@ import ListenEmbed from './ListenEmbed';
 
 const state = vi.hoisted(() => ({ station: null as StationSnapshot | null, error: null as string | null }));
 vi.mock('./useStationSnapshot', () => ({
-  useStationSnapshot: () => ({ station: state.station, error: state.error }),
+  useStationSnapshot: () => ({ station: state.station, error: state.error, refresh: async () => {} }),
 }));
 // The provider players are MediaPlayer's own business; here only what it is given matters.
 vi.mock('./MediaPlayer', () => ({

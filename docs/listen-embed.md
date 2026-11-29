@@ -3,8 +3,10 @@
 A small DGG Radio player for another site to put in an iframe. It loads
 silent and starts only when the listener presses **Listen live**. It then
 joins the track on air at the station's live position and follows the queue,
-from YouTube to SoundCloud and back. Nobody signs in: there is no queue
-editing, voting or account control in it.
+from YouTube to SoundCloud and back. Listening needs no account. A listener
+signed in to DGG Radio can also vote on the track and save it to a playlist
+(see [Signed-in listeners](#signed-in-listeners)); there is no queue editing
+or other account control in it.
 
 It was built for Community Puzzle (`https://play.dggtrivia.workers.dev`), the
 one site allowed to control it by message. Any site can frame it and use its
@@ -36,10 +38,11 @@ main station.
 - **`allow="autoplay; encrypted-media"` is required.** Without `autoplay`, the
   browser can refuse to start the YouTube or SoundCloud player inside the
   embed, even after the listener presses Listen live.
-- **Minimum size: 360 × 270.** YouTube requires its player to be at least
+- **Minimum size: 360 × 300.** YouTube requires its player to be at least
   200 × 200 and visible while it plays, so the video area never gets shorter
-  than 200 pixels. The control bar below it is 52 pixels. 480 × 340 is
-  comfortable. Below 400 pixels wide, the volume slider is dropped, and mute
+  than 200 pixels. Below it are the vote row (about 44 pixels, shown on
+  Community Puzzle while a track is on air) and the control bar (52 pixels).
+  480 × 340 is comfortable. Below 400 pixels wide, the volume slider is dropped, and mute
   and the parent's own slider remain.
 - **No `sandbox` attribute.** If you add one, it needs at least
   `allow-scripts allow-same-origin allow-popups`, or the players won't load and
@@ -54,6 +57,32 @@ on DGG Radio's side is needed to frame it.
 
 Remove the iframe. That stops playback and closes its station connection and
 players along with the document. Nothing else needs to be done.
+
+## Signed-in listeners
+
+The embed has no sign-in of its own. It uses DGG Radio's session cookie,
+which the browser sends inside the iframe only where third-party cookies are
+allowed: Chrome by default, but not Safari, Firefox, Brave or Chrome's
+Incognito. There, a listener who is signed in to DGG Radio sees:
+
+- upvote and downvote buttons with the counts, which work as on the station
+  page (pressing the same one again takes the vote back);
+- the heart, which saves the track to their Liked playlist, and the arrow
+  beside it, which opens their other playlists.
+
+Signed out, the counts show with a "Sign in to vote and save" link, which
+signs in on DGG Radio in a new tab. The embed checks again when the listener
+comes back to the tab. In a browser that blocks the cookie, signing in there
+changes nothing in the embed.
+
+A signed-in listener in the embed counts as a listener for the station's
+skip ratio, like one on the station page; one person in both is counted once.
+
+These controls only appear when every page framing the embed is on the
+allowed list (`https://play.dggtrivia.workers.dev`). Anywhere else, a page
+could trick a signed-in listener into voting or saving by clicking through
+it. DGG Radio's static hosting can't send the header that limits framing, so
+the embed checks its ancestors itself.
 
 ## Messages
 
