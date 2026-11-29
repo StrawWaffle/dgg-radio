@@ -38,6 +38,7 @@ import {
 import { getEnv } from './env';
 import { listJammers } from './community';
 import { randomInt } from 'node:crypto';
+import { formatDuration } from '../shared/duration';
 import { enrichTrack } from './enrichment';
 import { nowPlayingGenres } from './genre';
 import {
@@ -371,10 +372,7 @@ async function validateForPlayback(
 ): Promise<MediaMetadata> {
   const checked = await lookupMediaCached(candidate.media.canonicalUrl, targetCountry, db);
   if (checked.durationSeconds > maxDurationSeconds) {
-    throw new StationError(
-      'TRACK_TOO_LONG',
-      `Tracks must be ${Math.floor(maxDurationSeconds / 60)} minutes or shorter.`,
-    );
+    throw new StationError('TRACK_TOO_LONG', `Tracks can be up to ${formatDuration(maxDurationSeconds)} long.`);
   }
   const blocking = await findBlockingRules(stationId, checked, db);
   if (blocking.length > 0) {
@@ -662,10 +660,7 @@ async function assertAdmissible(
   db: Database,
 ): Promise<void> {
   if (metadata.durationSeconds > settings.maxDurationSeconds) {
-    throw new StationError(
-      'TRACK_TOO_LONG',
-      `Tracks must be ${Math.floor(settings.maxDurationSeconds / 60)} minutes or shorter.`,
-    );
+    throw new StationError('TRACK_TOO_LONG', `Tracks can be up to ${formatDuration(settings.maxDurationSeconds)} long.`);
   }
 
   const blocking = await findBlockingRules(stationId, metadata, db);

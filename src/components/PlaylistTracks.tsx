@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, ListMusic, Play, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { PlaylistTrack } from '../shared/contracts';
-import { formatDuration } from './QueueRow';
+import { formatDuration } from '../shared/duration';
 import { placeFor, type MoveDestination } from './reorder';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
 import {

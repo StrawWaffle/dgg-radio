@@ -1090,7 +1090,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
       expect(started).toEqual({ status: 'started', total: 3 });
       expect(job).toMatchObject({ state: 'done', total: 3, done: 3, added: 2 });
-      expect(job!.skipped[0]?.reason).toMatch(/minutes or shorter/);
+      expect(job!.skipped[0]?.reason).toBe('Tracks can be up to 7:00 long.');
       expect(await myQueue(nathan)).toEqual([good!.providerMediaId, alsoGood!.providerMediaId]);
       // Into their own queue; nothing plays until they join.
       expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current).toBeNull();

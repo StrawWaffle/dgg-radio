@@ -10,15 +10,11 @@ import {
   UserMinus,
 } from 'lucide-react';
 import type { QueueItem } from '../shared/contracts';
+import { formatDuration } from '../shared/duration';
 import { sitePath } from '../client/paths';
 import { userClass } from './flair';
 import type { MoveDestination } from './reorder';
 import { listRowProps, SelectCheckbox, type RowDrag, type RowSelect } from './SortableRows';
-
-export function formatDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
-}
 
 export interface QueueRowProps {
   item: QueueItem;

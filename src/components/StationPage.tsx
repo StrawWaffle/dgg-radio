@@ -32,7 +32,8 @@ import type {
   YouTubeSearchStatus,
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
-import QueueRow, { formatDuration } from './QueueRow';
+import QueueRow from './QueueRow';
+import { formatDuration } from '../shared/duration';
 import MyQueue from './MyQueue';
 import { stationPath } from '../client/station';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
