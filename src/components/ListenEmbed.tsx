@@ -4,6 +4,7 @@ import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import ListenActions from './ListenActions';
 import MediaPlayer from './MediaPlayer';
+import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import {
   LISTEN_PROTOCOL_VERSION,
   allowedParentOrigins,
@@ -134,6 +135,13 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
     setListening(true);
   };
   const silent = muted || volume === 0;
+  // The wheel over the slider, as on the station's own player.
+  const volumeSliderRef = useRef<HTMLInputElement>(null);
+  useWheelStep(volumeSliderRef, (direction) => {
+    const shown = silent ? 0 : Math.round(volume * 100);
+    setVolume(Math.min(100, Math.max(0, shown + direction * VOLUME_WHEEL_STEP)) / 100);
+    setMuted(false);
+  });
   const toggleMute = () => {
     if (silent) {
       setMuted(false);
@@ -229,6 +237,7 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
           {silent ? <VolumeX size={17} /> : <Volume2 size={17} />}
         </button>
         <input
+          ref={volumeSliderRef}
           className="listen-volume"
           type="range"
           min="0"

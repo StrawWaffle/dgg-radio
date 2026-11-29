@@ -2,6 +2,7 @@ import { AlertTriangle, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import GenreTags from './TrackGenres';
+import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 
 interface YouTubePlayer {
   playVideo(): void;
@@ -331,6 +332,13 @@ export default function MediaPlayer({
   };
   const silent = muted || volume === 0;
 
+  /** The wheel over the slider moves it ten at a time, from what it shows. */
+  const volumeSliderRef = useRef<HTMLInputElement>(null);
+  useWheelStep(volumeSliderRef, (direction) => {
+    setVolume(Math.min(100, Math.max(0, audibleVolume + direction * VOLUME_WHEEL_STEP)));
+    setMuted(false);
+  });
+
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount || !current || !listening) return;
@@ -581,6 +589,7 @@ export default function MediaPlayer({
             {silent ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
           </button>
           <input
+            ref={volumeSliderRef}
             className="volume"
             type="range"
             min="0"

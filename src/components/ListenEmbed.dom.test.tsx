@@ -86,6 +86,20 @@ describe('the listen embed', () => {
     ]);
   });
 
+  it('turns the volume with the wheel over its slider and tells the parent page', () => {
+    render(<ListenEmbed apiUrl="https://api.test" />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);
+    send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 });
+    const slider = screen.getByRole('slider', { name: 'Volume' });
+
+    expect(fireEvent.wheel(slider, { deltaY: -100 })).toBe(false);
+    expect(player()?.dataset.volume).toBe('40');
+    expect(lastState()).toMatchObject({ volume: 0.4 });
+    fireEvent.wheel(slider, { deltaY: 100 });
+    fireEvent.wheel(slider, { deltaY: 100 });
+    expect(lastState()).toMatchObject({ volume: 0.2 });
+  });
+
   it('ignores commands from other sites', () => {
     render(<ListenEmbed apiUrl="https://api.test" />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);

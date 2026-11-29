@@ -183,3 +183,40 @@ describe('listening while muted', () => {
     expect(latest().audible).toBe(45);
   });
 });
+
+describe('the wheel over the volume slider', () => {
+  it('moves the volume ten at a time and keeps the page from scrolling', () => {
+    render(<MediaPlayer current={null} serverTime={null} />);
+    fireEvent.change(slider(), { target: { value: '35' } });
+
+    // fireEvent answers false when the listener cancelled the event.
+    expect(fireEvent.wheel(slider(), { deltaY: -100 })).toBe(false);
+    expect(slider().value).toBe('45');
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    fireEvent.wheel(slider(), { deltaY: 100 });
+    expect(slider().value).toBe('25');
+    expect(stored()).toMatchObject({ volume: 25, muted: false });
+  });
+
+  it('stops at either end, and turning it up unmutes from silence', () => {
+    render(<MediaPlayer current={null} serverTime={null} />);
+    fireEvent.change(slider(), { target: { value: '95' } });
+    fireEvent.wheel(slider(), { deltaY: -100 });
+    fireEvent.wheel(slider(), { deltaY: -100 });
+    expect(slider().value).toBe('100');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+    fireEvent.wheel(slider(), { deltaY: -100 });
+    expect(slider().value).toBe('10');
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeDefined();
+  });
+
+  it('adds a trackpad’s small movements up to one step', () => {
+    render(<MediaPlayer current={null} serverTime={null} />);
+    fireEvent.change(slider(), { target: { value: '50' } });
+    for (let event = 0; event < 3; event += 1) fireEvent.wheel(slider(), { deltaY: -10 });
+    expect(slider().value).toBe('50');
+    fireEvent.wheel(slider(), { deltaY: -10 });
+    expect(slider().value).toBe('60');
+  });
+});
