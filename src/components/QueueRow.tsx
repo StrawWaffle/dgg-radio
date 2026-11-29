@@ -95,6 +95,8 @@ export default function QueueRow({
       onClick={(event) => {
         if (!selection || onControl(event)) return;
         selection.onSelect({ toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+        // Focus stays in the list, so Escape and the keyboard carry on from this row.
+        event.currentTarget.querySelector<HTMLInputElement>('.queue-select')?.focus({ preventScroll: true });
       }}
     >
       {drag?.handle}

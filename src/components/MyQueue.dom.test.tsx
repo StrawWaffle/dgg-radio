@@ -106,6 +106,14 @@ describe("selecting in the listener's own queue", () => {
     expect(selected()).toEqual([]);
   });
 
+  it('keeps focus in the list after a click, so Escape clears what the mouse selected', () => {
+    setUp();
+    fireEvent.click(row('Song 2'));
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Select Song 2' }));
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(selected()).toEqual([]);
+  });
+
   it('forgets selected tracks that leave the queue', () => {
     const { onWithdraw, onMove, view } = setUp();
     fireEvent.click(row('Song 2'));
