@@ -1490,6 +1490,9 @@ a.admin-label:hover {
 }
 
 .video-size button[aria-pressed='true'] {
+  /* Over its neighbours, which overlap it by a pixel, so all four edges show. */
+  position: relative;
+  z-index: 1;
   border-color: var(--accent);
   color: var(--text);
 }

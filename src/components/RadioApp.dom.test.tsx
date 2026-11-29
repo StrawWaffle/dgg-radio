@@ -353,7 +353,7 @@ describe('arranging the station page', () => {
     expect(grid.classList.contains('queue-collapsed')).toBe(true);
     expect(document.getElementById('up-next-body')!.hidden).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'L' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Large video' }));
     expect(grid.classList.contains('video-large')).toBe(true);
     expect(player()).toBe(panel);
     expect(panel.querySelector('.player-embed')).toBe(stage);

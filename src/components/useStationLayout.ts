@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-export const VIDEO_SIZES = ['small', 'normal', 'large'] as const;
+export const VIDEO_SIZES = ['small', 'medium', 'large'] as const;
 export type VideoSize = (typeof VIDEO_SIZES)[number];
 
 export interface StationLayout {
@@ -23,7 +23,7 @@ interface Stored {
   myQueueCollapsed: boolean;
 }
 
-const DEFAULTS: Stored = { videoSize: 'normal', upNextCollapsed: false, myQueueCollapsed: false };
+const DEFAULTS: Stored = { videoSize: 'medium', upNextCollapsed: false, myQueueCollapsed: false };
 
 function read(): Stored {
   try {

@@ -189,17 +189,21 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             silenced={previewing}
             controls={
               <div className="video-size" role="group" aria-label="Video size">
-                {VIDEO_SIZES.map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    aria-pressed={layout.videoSize === size}
-                    title={size === 'large' ? 'Large video: full width, the panels below' : `${size[0]!.toUpperCase()}${size.slice(1)} video`}
-                    onClick={() => layout.setVideoSize(size)}
-                  >
-                    {size[0]!.toUpperCase()}
-                  </button>
-                ))}
+                {VIDEO_SIZES.map((size) => {
+                  const name = `${size[0]!.toUpperCase()}${size.slice(1)} video`;
+                  return (
+                    <button
+                      key={size}
+                      type="button"
+                      aria-pressed={layout.videoSize === size}
+                      aria-label={name}
+                      title={size === 'large' ? `${name}: full width, the panels below` : name}
+                      onClick={() => layout.setVideoSize(size)}
+                    >
+                      <span aria-hidden="true">{size[0]!.toUpperCase()}</span>
+                    </button>
+                  );
+                })}
               </div>
             }
             stationLink={
