@@ -51,6 +51,26 @@
   cursor: grabbing;
 }
 
+/* Dragging a selected row takes the selection: the count rides on the dragged
+   row, and the others fade where they wait until the drop closes them up. */
+.row-dragging[data-carrying]::after {
+  content: attr(data-carrying);
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  padding: 1px 7px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--page);
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.row-carried {
+  opacity: 0.35;
+}
+
 .row-selection {
   display: flex;
   flex-wrap: wrap;

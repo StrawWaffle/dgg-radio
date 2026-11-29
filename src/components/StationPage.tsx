@@ -383,7 +383,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     return reason;
   };
 
-  const moveMyTrack = (item: QueueItem, to: number) => mutate('/api/queue/order', 'PATCH', { id: item.id, to });
+  const moveMyTracks = (ids: string[], to: number) => mutate('/api/queue/order', 'PATCH', { ids, to });
 
   const moveStationTrack = useCallback(
     async (item: QueueItem, destination: MoveDestination) => {
@@ -984,7 +984,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             </div>
             <div id="my-queue-body" className="queue-panel-body" hidden={layout.myQueueCollapsed}>
               {station.myQueue.length > 0 && (
-                <MyQueue items={station.myQueue} busy={busy} onMove={moveMyTrack} onWithdraw={withdrawMyTracks} />
+                <MyQueue items={station.myQueue} busy={busy} onMove={moveMyTracks} onWithdraw={withdrawMyTracks} />
               )}
               <div className="identity-note">
                 <UserRound size={17} />

@@ -75,7 +75,7 @@ const {
   advanceIfExpired,
   clearUserQueue,
   dismissQueueNotice,
-  moveMyTrack,
+  moveMyTracks,
   reorderStationQueue,
   blockMediaByUrl,
   blockQueueItemMedia,
@@ -778,7 +778,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
     expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).myQueue.map((i) => i.id)).toEqual([b.id, c.id]);
 
-    await moveMyTrack(c.id, 0, nathan, db);
+    await moveMyTracks([c.id], 0, nathan, db);
     const reordered = await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db);
     expect(reordered.myQueue.map((i) => i.id)).toEqual([c.id, b.id]);
     // The station queue shows only their next one, which is now the reordered first.
@@ -933,18 +933,53 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     const revision = async () => (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision;
 
     // Down the list, as a drag from the top would put it.
-    expect(await moveMyTrack(b!.id, 2, nathan, db)).toBe(MAIN_STATION_ID);
+    expect(await moveMyTracks([b!.id], 2, nathan, db)).toBe(MAIN_STATION_ID);
     expect(await order()).toEqual([c!.id, d!.id, b!.id, e!.id]);
     // Up to the top, and a place past the end is the end.
-    await moveMyTrack(e!.id, 0, nathan, db);
+    await moveMyTracks([e!.id], 0, nathan, db);
     expect(await order()).toEqual([e!.id, c!.id, d!.id, b!.id]);
     const before = await revision();
-    await moveMyTrack(c!.id, 99, nathan, db);
+    await moveMyTracks([c!.id], 99, nathan, db);
     expect(await order()).toEqual([e!.id, d!.id, b!.id, c!.id]);
     expect(await revision()).toBe(before + 1);
 
     // Seats are the rotation; a listener's own order never touches them.
     expect(await db.select().from(schema.stationSeats)).toEqual(seatsBefore);
+  });
+
+  it('moves a selection of your tracks as one block, in queue order, all or nothing', async () => {
+    await ensureStationExists(MAIN_STATION_ID, db);
+    const nathan = await createUser('picklesnathan');
+    const swagy = await createUser('swagy_swagerson');
+    const tracks = ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'ccccccccccc', 'ddddddddddd', 'eeeeeeeeeee', 'fffffffffff'].map((id) =>
+      track(id),
+    );
+    const theirs = track('ggggggggggg');
+    resolveTracks(...tracks, theirs);
+    const items = [];
+    // The first one starts playing; the other five wait in nathan's queue.
+    for (const item of tracks) items.push(await requestInQueue(MAIN_STATION_ID, item.canonicalUrl, nathan));
+    const [, b, c, d, e, f] = items.map((item) => item!.id);
+    const swagys = await requestInQueue(MAIN_STATION_ID, theirs.canonicalUrl, swagy);
+    const order = async () => (await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).myQueue.map(({ id }) => id);
+    const revision = async () => (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision;
+    expect(await order()).toEqual([b, c, d, e, f]);
+
+    // Named in any order, the block keeps queue order; the place counts the rest of the queue.
+    expect(await moveMyTracks([e!, b!], 2, nathan, db)).toBe(MAIN_STATION_ID);
+    expect(await order()).toEqual([c, d, b, e, f]);
+    // To the top, and past the end is the end.
+    await moveMyTracks([f!, d!], 0, nathan, db);
+    expect(await order()).toEqual([d, f, c, b, e]);
+    await moveMyTracks([d!, c!], 99, nathan, db);
+    expect(await order()).toEqual([f, b, e, d, c]);
+
+    // One that is not theirs, or not waiting any more, and nothing moves at all.
+    const before = await revision();
+    await expect(moveMyTracks([b!, swagys.id], 0, nathan, db)).rejects.toMatchObject({ code: 'NOT_YOUR_TRACK' });
+    await expect(moveMyTracks([e!, items[0]!.id], 0, nathan, db)).rejects.toMatchObject({ code: 'NOT_YOUR_TRACK' });
+    expect(await order()).toEqual([f, b, e, d, c]);
+    expect(await revision()).toBe(before);
   });
 
   it('refuses to reorder a track belonging to someone else', async () => {
@@ -957,7 +992,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
     const theirs = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
 
-    await expect(moveMyTrack(theirs.id, 0, swagy, db)).rejects.toMatchObject({
+    await expect(moveMyTracks([theirs.id], 0, swagy, db)).rejects.toMatchObject({
       code: 'NOT_YOUR_TRACK',
     });
   });

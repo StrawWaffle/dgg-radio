@@ -36,3 +36,30 @@ export function moveItem<T extends { id: string }>(
   if (lockedLastId) orderedIds.push(lockedLastId);
   return orderedIds;
 }
+
+/**
+ * Where a drag puts a block of rows. `activeId` is the row whose handle was
+ * dragged and `overId` the row it was dropped on; the rest of `block` goes
+ * with it, in list order, closing up behind it. Answers the block's place,
+ * counted in the list without it (what the servers take), and the whole list
+ * after the move, or null when nothing would move.
+ */
+export function dropBlock(
+  order: readonly string[],
+  block: readonly string[],
+  activeId: string,
+  overId: string,
+): { to: number; order: string[] } | null {
+  const from = order.indexOf(activeId);
+  const over = order.indexOf(overId);
+  if (from < 0 || over < 0 || from === over) return null;
+  const moving = new Set([...block, activeId]);
+  // Where the dragged row itself landed, as a single row's drag would put it.
+  const landed = order.filter((id) => id !== activeId);
+  landed.splice(over, 0, activeId);
+  const to = landed.slice(0, landed.indexOf(activeId)).filter((id) => !moving.has(id)).length;
+  const next = order.filter((id) => !moving.has(id));
+  next.splice(to, 0, ...order.filter((id) => moving.has(id)));
+  if (next.every((id, index) => id === order[index])) return null;
+  return { to, order: next };
+}

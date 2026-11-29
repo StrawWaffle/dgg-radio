@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueItem } from '../shared/contracts';
 import MyQueue from './MyQueue';
 
@@ -39,7 +39,7 @@ afterEach(cleanup);
 
 function setUp() {
   const onWithdraw = vi.fn(async (_ids: string[]) => true);
-  const onMove = vi.fn(async (_item: QueueItem, _to: number) => null);
+  const onMove = vi.fn(async (_ids: string[], _to: number) => null);
   const view = render(<MyQueue items={items} busy={false} onMove={onMove} onWithdraw={onWithdraw} />);
   return { onWithdraw, onMove, view };
 }
@@ -129,15 +129,63 @@ describe('moving a track in your own queue', () => {
   it('sends the move buttons as a place in the list', () => {
     const { onMove } = setUp();
     fireEvent.click(screen.getByRole('button', { name: 'Move Song 3 down' }));
-    expect(onMove).toHaveBeenLastCalledWith(items[2], 3);
+    expect(onMove).toHaveBeenLastCalledWith([items[2]!.id], 3);
     fireEvent.click(screen.getByRole('button', { name: 'Move Song 3 to the top' }));
-    expect(onMove).toHaveBeenLastCalledWith(items[2], 0);
+    expect(onMove).toHaveBeenLastCalledWith([items[2]!.id], 0);
     fireEvent.click(screen.getByRole('button', { name: 'Move Song 2 to the bottom' }));
-    expect(onMove).toHaveBeenLastCalledWith(items[1], 4);
+    expect(onMove).toHaveBeenLastCalledWith([items[1]!.id], 4);
   });
 
   it('gives every track a drag handle that names it', () => {
     setUp();
     expect(screen.getAllByRole('button', { name: /^Move Song \d: drag/ })).toHaveLength(5);
+  });
+
+  describe('by keyboard, with the handle', () => {
+    // jsdom lays nothing out, so each row gets a 60px slot by its place in the list.
+    let rects: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+      rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        const li = this.closest('li');
+        const index = li ? [...li.parentElement!.children].indexOf(li) : 0;
+        return DOMRect.fromRect({ x: 0, y: index * 60, width: 300, height: 60 });
+      });
+    });
+    afterEach(() => rects.mockRestore());
+
+    const drag = async (title: string, steps: number) => {
+      const handle = screen.getByRole('button', { name: new RegExp(`^Move ${title}: drag`) });
+      handle.focus();
+      await act(async () => fireEvent.keyDown(handle, { code: 'Space', key: ' ' }));
+      for (let step = 0; step < steps; step += 1) {
+        await act(async () => fireEvent.keyDown(document, { code: 'ArrowDown', key: 'ArrowDown' }));
+      }
+      return handle;
+    };
+
+    it('moves the whole selection with any selected row, in queue order, and shows the count', async () => {
+      const { onMove } = setUp();
+      fireEvent.click(row('Song 1'));
+      fireEvent.click(row('Song 3'), { ctrlKey: true });
+
+      const handle = await drag('Song 3', 2);
+      expect(row('Song 3').dataset.carrying).toBe('2 tracks');
+      expect(row('Song 1').className).toContain('row-carried');
+      expect(row('Song 2').className).not.toContain('row-carried');
+      await act(async () => fireEvent.keyDown(handle, { code: 'Space', key: ' ' }));
+
+      // Both go, Song 1 first as in the queue, to one place in the rest of it.
+      expect(onMove).toHaveBeenCalledWith([items[0]!.id, items[2]!.id], 2);
+      expect(document.querySelectorAll('.row-carried')).toHaveLength(0);
+    });
+
+    it('moves only the dragged row when it is not in the selection', async () => {
+      const { onMove } = setUp();
+      fireEvent.click(row('Song 4'));
+      const handle = await drag('Song 1', 2);
+      expect(row('Song 1').dataset.carrying).toBeUndefined();
+      await act(async () => fireEvent.keyDown(handle, { code: 'Space', key: ' ' }));
+      expect(onMove).toHaveBeenCalledWith([items[0]!.id], 2);
+    });
   });
 });

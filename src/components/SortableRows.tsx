@@ -9,7 +9,6 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import {
-  arrayMove,
   SortableContext,
   sortableKeyboardCoordinates,
   useSortable,
@@ -18,6 +17,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import {
+  createContext,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -27,6 +28,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
+import { dropBlock } from './reorder';
 import { keepListed, NO_SELECTION, selectRow, type RowSelection, type SelectGesture } from './selection';
 import './SortableRows.css';
 
@@ -49,6 +51,10 @@ export interface RowDrag {
   ref: Ref<HTMLLIElement>;
   style: CSSProperties;
   dragging: boolean;
+  /** How many rows move with this one while its handle is dragged: the selection, or 1. */
+  carrying: number;
+  /** Selected, and going along with another selected row being dragged. */
+  carried: boolean;
 }
 
 /**
@@ -107,9 +113,12 @@ export function listRowProps(className: string, selection?: RowSelect, drag?: Ro
   return {
     ref: drag?.ref,
     style: drag?.style,
+    // Shown as a badge on the dragged row when it takes others along.
+    'data-carrying': drag?.dragging && drag.carrying > 1 ? `${drag.carrying} tracks` : undefined,
     className: [
       className,
       drag?.dragging && 'row-dragging',
+      drag?.carried && 'row-carried',
       selection && 'row-selectable',
       selection?.selected && 'row-selected',
     ]
@@ -143,42 +152,55 @@ export function SelectCheckbox({ selection, label }: { selection: RowSelect; lab
 }
 
 /**
- * The list's order with a drop applied: a dropped row stays where it was
+ * The list's order with a drop applied: dropped rows stay where they were
  * dropped until `onMove` settles and the list itself catches up. `ids` must
  * keep its identity between renders while the list is unchanged.
  */
-export function useDropOrder(ids: string[], onMove: (id: string, to: number) => Promise<unknown>) {
+export function useDropOrder(ids: string[], onMove: (ids: string[], to: number) => Promise<unknown>) {
   const [dropped, setDropped] = useState<string[] | null>(null);
   const order = useMemo(() => {
     const known = new Set(ids);
     if (!dropped || dropped.length !== ids.length || !dropped.every((id) => known.has(id))) return ids;
     return dropped;
   }, [ids, dropped]);
-  const onDragEnd = async ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return;
-    const from = order.indexOf(String(active.id));
-    const to = order.indexOf(String(over.id));
-    if (from < 0 || to < 0) return;
-    setDropped(arrayMove(order, from, to));
-    await onMove(String(active.id), to);
+  /** `block` is what moves with the dragged row: the selection, when that row is in it. */
+  const onDrop = async (block: string[], activeId: string, overId: string) => {
+    const move = dropBlock(order, block, activeId, overId);
+    if (!move) return;
+    setDropped(move.order);
+    await onMove(block, move.to);
     setDropped(null);
   };
-  return { order, onDragEnd };
+  return { order, onDrop };
 }
+
+/** What moves when a row's handle is dragged: the whole selection when that row is in it, or the row alone. */
+function blockOf(id: string, selectedIds: readonly string[]): string[] {
+  return selectedIds.includes(id) ? [...selectedIds] : [id];
+}
+
+/** The rows going along with the one being dragged, for the rows to show it. */
+const CarriedRows = createContext<{ activeId: string | null; carried: readonly string[] }>({
+  activeId: null,
+  carried: [],
+});
 
 /**
  * A vertical list sorted by dragging a row's handle, with the mouse, a finger
- * or the keyboard, announced to screen readers as places in `where`.
+ * or the keyboard, announced to screen readers as places in `where`. Dragging
+ * a selected row takes the whole selection along, in list order.
  */
 export function SortableList({
   order,
-  onDragEnd,
+  selectedIds,
+  onDrop,
   titleOf,
   where,
   children,
 }: {
   order: string[];
-  onDragEnd: (event: DragEndEvent) => Promise<void>;
+  selectedIds: readonly string[];
+  onDrop: (block: string[], activeId: string, overId: string) => Promise<void>;
   titleOf: (id: string) => string;
   /** Where the rows are, as in "number 3 in your queue". */
   where: string;
@@ -189,7 +211,12 @@ export function SortableList({
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const title = (id: string | number) => titleOf(String(id));
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const carried = useMemo(() => (activeId ? blockOf(activeId, selectedIds) : []), [activeId, selectedIds]);
+  const title = (id: string | number) => {
+    const block = blockOf(String(id), selectedIds);
+    return block.length > 1 ? `${block.length} tracks` : titleOf(String(id));
+  };
   const placeOf = (id: string | number) => order.indexOf(String(id)) + 1;
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Picked up ${title(active.id)}, number ${placeOf(active.id)} in ${where}.`,
@@ -199,6 +226,12 @@ export function SortableList({
       over ? `Moved ${title(active.id)} to number ${placeOf(over.id)}.` : `${title(active.id)} stayed where it was.`,
     onDragCancel: ({ active }) => `${title(active.id)} stayed where it was.`,
   };
+  const onDragEnd = ({ active, over }: DragEndEvent) => {
+    setActiveId(null);
+    if (!over) return;
+    const id = String(active.id);
+    void onDrop(blockOf(id, selectedIds), id, String(over.id));
+  };
   return (
     <DndContext
       sensors={sensors}
@@ -207,14 +240,18 @@ export function SortableList({
         announcements,
         screenReaderInstructions: {
           draggable:
-            'To move a track, press Space or Enter on its handle, use the arrow keys, then press Space or Enter again to drop it, or Escape to cancel.',
+            'To move a track, press Space or Enter on its handle, use the arrow keys, then press Space or Enter again to drop it, or Escape to cancel. A selected track takes the rest of the selection with it.',
         },
       }}
-      onDragEnd={(event) => void onDragEnd(event)}
+      onDragStart={({ active }) => setActiveId(String(active.id))}
+      onDragCancel={() => setActiveId(null)}
+      onDragEnd={onDragEnd}
     >
-      <SortableContext items={order} strategy={verticalListSortingStrategy}>
-        {children}
-      </SortableContext>
+      <CarriedRows.Provider value={{ activeId, carried }}>
+        <SortableContext items={order} strategy={verticalListSortingStrategy}>
+          {children}
+        </SortableContext>
+      </CarriedRows.Provider>
     </DndContext>
   );
 }
@@ -225,10 +262,13 @@ export function useSortableRow(id: string, disabled: boolean, title: string): Ro
     id,
     disabled,
   });
+  const { activeId, carried } = useContext(CarriedRows);
   return {
     ref: setNodeRef,
     style: { transform: CSS.Translate.toString(transform), transition },
     dragging: isDragging,
+    carrying: isDragging ? carried.length : 0,
+    carried: activeId !== id && carried.includes(id),
     handle: (
       <button
         ref={setActivatorNodeRef}
@@ -249,7 +289,8 @@ export function useSortableRow(id: string, disabled: boolean, title: string): Ro
 export function SortableHint() {
   return (
     <p className="sortable-hint">
-      Drag a track by its handle to move it. Click a row to select it; Ctrl (Cmd on a Mac) or Shift selects more.
+      Drag a track by its handle to move it. Click a row to select it; Ctrl (Cmd on a Mac) or Shift selects more,
+      and dragging any of them moves them all.
     </p>
   );
 }

@@ -16,21 +16,22 @@ import {
 interface MyQueueProps {
   items: QueueItem[];
   busy: boolean;
-  /** Puts one track at a place counted from the top. */
-  onMove: (item: QueueItem, to: number) => Promise<unknown>;
+  /** Puts tracks, as one block in queue order, at a place counted from the top of the rest. */
+  onMove: (ids: string[], to: number) => Promise<unknown>;
   /** Takes the tracks back out, all or none; answers whether it worked. */
   onWithdraw: (ids: string[]) => Promise<boolean>;
 }
 
 /**
  * The listener's own queue: drag a track by its handle to reorder, click the
- * empty part of rows to select them, and take a selection out at once. The
+ * empty part of rows to select them, then drag them together or take them out
+ * at once. The
  * selection lives in this page only and forgets tracks that leave the queue.
  */
 export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProps) {
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const ids = useMemo(() => items.map(({ id }) => id), [items]);
-  const { order, onDragEnd } = useDropOrder(ids, (id, to) => onMove(byId.get(id)!, to));
+  const { order, onDrop } = useDropOrder(ids, onMove);
   const selection = useRowSelection(order);
 
   const { selectedIds } = selection;
@@ -49,7 +50,8 @@ export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProp
       </SelectionBar>
       <SortableList
         order={order}
-        onDragEnd={onDragEnd}
+        selectedIds={selectedIds}
+        onDrop={onDrop}
         titleOf={(id) => byId.get(id)?.media.title ?? 'the track'}
         where="your queue"
       >
@@ -62,7 +64,7 @@ export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProp
               length={order.length}
               busy={busy}
               selection={selection.rowSelect(id)}
-              onMove={(item, destination) => void onMove(item, placeFor(destination, index, order.length))}
+              onMove={(item, destination) => void onMove([item.id], placeFor(destination, index, order.length))}
               onWithdraw={(item) => void onWithdraw([item.id])}
             />
           ))}

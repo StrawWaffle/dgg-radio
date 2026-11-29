@@ -26,7 +26,7 @@ vi.mock('./station', async (importOriginal) => ({
   updateStationSettings: vi.fn(),
   voteOnCurrentTrack: vi.fn(),
   withdrawQueuedTracks: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
-  moveMyTrack: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+  moveMyTracks: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
 }));
 
 vi.mock('./rules', async (importOriginal) => ({
@@ -124,7 +124,7 @@ const {
   updateStationSettings,
   voteOnCurrentTrack,
   withdrawQueuedTracks,
-  moveMyTrack,
+  moveMyTracks,
 } = await import('./station');
 const { createApp } = await import('./app');
 
@@ -318,19 +318,27 @@ describe('role authorization', () => {
     expect(onStationChanged).not.toHaveBeenCalled();
   });
 
-  it("moves one of the listener's own tracks and tells the station", async () => {
+  it("moves some of the listener's own tracks as one block and tells the station once", async () => {
     const listener = user('listener');
     vi.mocked(getSessionUser).mockResolvedValue(listener);
 
-    const response = await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: 3 });
+    const response = await request('/api/queue/order', 'PATCH', { ids: [QUEUE_ID, RULE_ID], to: 3 });
 
     expect(response.status).toBe(200);
-    expect(moveMyTrack).toHaveBeenCalledWith(QUEUE_ID, 3, listener);
+    expect(moveMyTracks).toHaveBeenCalledWith([QUEUE_ID, RULE_ID], 3, listener);
+    expect(onStationChanged).toHaveBeenCalledOnce();
     expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
 
-    expect((await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: -1 })).status).toBe(400);
-    vi.mocked(moveMyTrack).mockRejectedValueOnce(new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.', 404));
-    expect((await request('/api/queue/order', 'PATCH', { id: QUEUE_ID, to: 0 })).status).toBe(404);
+    for (const body of [
+      { ids: [QUEUE_ID], to: -1 },
+      { ids: [], to: 0 },
+      { ids: [QUEUE_ID, QUEUE_ID], to: 0 },
+      { id: QUEUE_ID, to: 0 },
+    ]) {
+      expect((await request('/api/queue/order', 'PATCH', body)).status, JSON.stringify(body)).toBe(400);
+    }
+    vi.mocked(moveMyTracks).mockRejectedValueOnce(new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.', 404));
+    expect((await request('/api/queue/order', 'PATCH', { ids: [QUEUE_ID], to: 0 })).status).toBe(404);
     expect(onStationChanged).toHaveBeenCalledOnce();
   });
 
@@ -516,7 +524,7 @@ describe('the origin a write may come from', () => {
     return app.request('/api/queue/order', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...(origin === undefined ? {} : { Origin: origin }) },
-      body: JSON.stringify({ id: QUEUE_ID, to: 1 }),
+      body: JSON.stringify({ ids: [QUEUE_ID], to: 1 }),
     });
   }
 
@@ -532,7 +540,7 @@ describe('the origin a write may come from', () => {
     ]) {
       expect((await moveTrack(origin)).status, origin).toBe(200);
     }
-    expect(vi.mocked(moveMyTrack)).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(moveMyTracks)).toHaveBeenCalledTimes(3);
   });
 
   it('takes a write with no origin at all, which no web page can send', async () => {
@@ -556,7 +564,7 @@ describe('the origin a write may come from', () => {
       expect(response.status, origin).toBe(403);
       expect(await response.json()).toMatchObject({ error: { code: 'INVALID_ORIGIN' } });
     }
-    expect(moveMyTrack).not.toHaveBeenCalled();
+    expect(moveMyTracks).not.toHaveBeenCalled();
   });
 });
 

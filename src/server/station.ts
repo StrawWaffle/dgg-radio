@@ -1145,18 +1145,21 @@ async function renumberQueue(orderedIds: string[], db: Executor): Promise<void> 
 }
 
 /**
- * Moves one of the caller's own waiting tracks to a place in their queue,
- * counted from the top, the way a drag or the move buttons put it. A place past
- * the end is the end. Only their own queue moves: the rotation is seats, not
+ * Moves some of the caller's own waiting tracks, as one block in their queue
+ * order, to a place counted from the top of the rest of their queue: what one
+ * row's move buttons or a drag of a selection put there. A place past the end
+ * is the end. All or nothing: if any of them is not waiting in their queue,
+ * nothing moves. Only their own queue moves: the rotation is seats, not
  * positions, so their turn stays where it was, and the top track is what plays
  * when it comes. Answers the station the queue is in.
  */
-export async function moveMyTrack(
-  queueItemId: string,
+export async function moveMyTracks(
+  queueItemIds: string[],
   to: number,
   user: AuthenticatedUser,
   db: Database = getDatabase(),
 ): Promise<string> {
+  const moving = new Set(queueItemIds);
   return db.transaction(async (transaction) => {
     // Locked, so two moves at once each see the other's result.
     const mine = await transaction
@@ -1166,13 +1169,19 @@ export async function moveMyTrack(
       .orderBy(asc(queueItems.position), asc(queueItems.requestedAt))
       .for('update');
     const ordered = mine.map(({ id }) => id);
-    const from = ordered.indexOf(queueItemId);
-    if (from < 0) throw new StationError('NOT_YOUR_TRACK', 'That track is not in your queue.', 404);
-    const target = Math.min(to, ordered.length - 1);
-    if (target !== from) {
-      ordered.splice(target, 0, ...ordered.splice(from, 1));
-      await renumberQueue(ordered, transaction);
+    const block = ordered.filter((id) => moving.has(id));
+    if (block.length !== moving.size) {
+      throw new StationError(
+        'NOT_YOUR_TRACK',
+        moving.size === 1
+          ? 'That track is not in your queue.'
+          : 'Some of those tracks are not in your queue any more. Nothing was moved.',
+        404,
+      );
     }
+    const rest = ordered.filter((id) => !moving.has(id));
+    rest.splice(Math.min(to, rest.length), 0, ...block);
+    if (rest.some((id, index) => id !== ordered[index])) await renumberQueue(rest, transaction);
     // One station at a time, so every track of theirs is in the same one.
     const stationId = mine[0]!.stationId;
     await bumpRevision(stationId, transaction);

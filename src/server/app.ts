@@ -17,7 +17,7 @@ import {
   playlistPageSchema,
   queupImportSchema,
   reorderSchema,
-  moveMyTrackSchema,
+  moveMyTracksSchema,
   withdrawTracksSchema,
   searchSchema,
   removeQueueItemSchema,
@@ -95,7 +95,7 @@ import {
   clearUserQueue,
   enqueueMedia,
   dismissQueueNotice,
-  moveMyTrack,
+  moveMyTracks,
   shuffleMyQueue,
   reorderStationQueue,
   getStationSnapshot,
@@ -1008,10 +1008,11 @@ export function createApp(dependencies: AppDependencies) {
         return context.json({ ok: true });
       },
     )
-    // One of the listener's own tracks to a new place in their queue.
-    .patch('/api/queue/order', requireUser, zValidator('json', moveMyTrackSchema), async (context) => {
-      const { id, to } = context.req.valid('json');
-      dependencies.onStationChanged(await moveMyTrack(id, to, context.get('user')));
+    // Some of the listener's own tracks, as one block, to a new place in their
+    // queue: one row's move buttons, or a drag of a selection.
+    .patch('/api/queue/order', requireUser, zValidator('json', moveMyTracksSchema), async (context) => {
+      const { ids, to } = context.req.valid('json');
+      dependencies.onStationChanged(await moveMyTracks(ids, to, context.get('user')));
       return context.json({ ok: true });
     })
     // The listener's own queue in a random order; only theirs, only what waits.

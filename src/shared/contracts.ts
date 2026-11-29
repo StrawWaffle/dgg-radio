@@ -228,9 +228,11 @@ export const withdrawTracksSchema = z.object({
     .refine((ids) => new Set(ids).size === ids.length, 'Ids must be unique.'),
 });
 
-/** One of the listener's own tracks and the place it goes, counted from the top of their queue. */
-export const moveMyTrackSchema = z.object({
-  id: z.uuid(),
+/**
+ * Some of the listener's own tracks, moved as one block in their queue order,
+ * and the place the block goes, counted from the top of the rest of the queue.
+ */
+export const moveMyTracksSchema = withdrawTracksSchema.extend({
   to: z.number().int().min(0),
 });
 

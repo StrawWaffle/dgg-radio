@@ -54,7 +54,7 @@ export default function PlaylistTracks({
 }: PlaylistTracksProps) {
   const byId = useMemo(() => new Map(tracks.map((track) => [track.media.id, track])), [tracks]);
   const ids = useMemo(() => tracks.map(({ media }) => media.id), [tracks]);
-  const { order, onDragEnd } = useDropOrder(ids, (id, to) => onMove([id], to));
+  const { order, onDrop } = useDropOrder(ids, onMove);
   const selection = useRowSelection(order);
   const { selectedIds } = selection;
 
@@ -85,7 +85,8 @@ export default function PlaylistTracks({
       </SelectionBar>
       <SortableList
         order={order}
-        onDragEnd={onDragEnd}
+        selectedIds={selectedIds}
+        onDrop={onDrop}
         titleOf={(id) => byId.get(id)?.media.title ?? 'the track'}
         where={`"${name}"`}
       >

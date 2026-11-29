@@ -288,8 +288,9 @@ waiting to play.
 
 - `POST /api/queue/withdraw`, body `{ "ids": ["<queue item id>", ...] }`:
   take tracks back, all or none.
-- `PATCH /api/queue/order`, body `{ "id": "<queue item id>", "to": 0 }`: move
-  one track, counted from the top.
+- `PATCH /api/queue/order`, body `{ "ids": ["<queue item id>", ...], "to": 0 }`:
+  move tracks as one block, in their queue order, to a place counted from the
+  top of the rest of the queue; all or none. One track is a block of one.
 - `POST /api/queue/:id/skip`: the requester skipping their own track while it
   plays.
 
