@@ -223,6 +223,19 @@ describe('moving between the listener pages', () => {
     link.remove();
   });
 
+  it('points the station footer at Glorp, for listening along from destiny.gg chat', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    const link = screen.getByRole('link', { name: 'Get Glorp →' });
+    expect(link.getAttribute('href')).toBe('https://strawwaffle.dev/glorp/#userscript');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.closest('footer')?.textContent).toContain('a community userscript not made by destiny.gg');
+
+    fireEvent.click(screen.getByRole('link', { name: 'History' }));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Get Glorp →' })).toBeNull());
+  });
+
   it('joins and leaves the queue from one toggle while the music keeps playing', async () => {
     session = { me: listener, tuned: 'main', inQueue: false };
     station = {

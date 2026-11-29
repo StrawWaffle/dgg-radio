@@ -74,6 +74,16 @@
   text-align: center;
 }
 
+/* Glorp, the userscript that brings the station into destiny.gg chat. */
+.station-elsewhere {
+  max-width: 640px;
+  margin: 0 auto 12px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .main-column,
 .queue-column {
   min-width: 0;

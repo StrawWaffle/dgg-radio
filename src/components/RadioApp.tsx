@@ -233,6 +233,14 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
         {onStation && (
           <footer className="station-footer">
+            <p className="station-elsewhere">
+              In destiny.gg chat? Glorp, a community userscript not made by destiny.gg, adds a DGG Radio card to
+              chat with the current track, votes, saving and your queue. It uses your sign-in here, and the music
+              still plays on this page.{' '}
+              <a href="https://strawwaffle.dev/glorp/#userscript" target="_blank" rel="noopener">
+                Get Glorp →
+              </a>
+            </p>
             Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
           </footer>
         )}
