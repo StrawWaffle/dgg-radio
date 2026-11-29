@@ -1,4 +1,4 @@
-import { AlertTriangle, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, BellOff, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import GenreTags from './TrackGenres';
@@ -198,6 +198,30 @@ function readPlayerState(): StoredPlayerState | null {
   }
 }
 
+const SNOOZED_KEY = 'dgg-radio.snoozed';
+
+/**
+ * A snooze lasts one track, so it is kept for this tab only, where a reload
+ * mid-track does not bring the song back. It is a queue item id, and stops
+ * mattering the moment another item plays.
+ */
+function readSnoozed(): string | null {
+  try {
+    return window.sessionStorage.getItem(SNOOZED_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSnoozed(queueItemId: string | null): void {
+  try {
+    if (queueItemId) window.sessionStorage.setItem(SNOOZED_KEY, queueItemId);
+    else window.sessionStorage.removeItem(SNOOZED_KEY);
+  } catch {
+    // The snooze still holds for as long as the page stays open.
+  }
+}
+
 function writePlayerState(state: StoredPlayerState): void {
   try {
     window.localStorage.setItem(PLAYER_STATE_KEY, JSON.stringify(state));
@@ -237,6 +261,20 @@ export default function MediaPlayer({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [playerError, setPlayerError] = useState<string | null>(null);
   /**
+   * The queue item this listener snoozed. Matching the item rather than the
+   * track means the next play of the same song is a new item and plays.
+   */
+  const [snoozedId, setSnoozedId] = useState<string | null>(null);
+  const snoozed = !embedded && current !== null && snoozedId === current.id;
+  useEffect(() => {
+    if (!embedded) setSnoozedId(readSnoozed());
+  }, [embedded]);
+  const toggleSnooze = () => {
+    const next = snoozed ? null : (current?.id ?? null);
+    setSnoozedId(next);
+    writeSnoozed(next);
+  };
+  /**
    * Set while listening is resuming from storage rather than from a click, and
    * cleared once the browser has either started playing or refused to.
    */
@@ -275,6 +313,11 @@ export default function MediaPlayer({
 
   const toggleListening = () => {
     restoredWithoutGesture.current = false;
+    // Pressing play means hearing it, snoozed or not.
+    if (!listening && snoozedId) {
+      setSnoozedId(null);
+      writeSnoozed(null);
+    }
     setListening((value) => {
       const next = !value;
       if (next && current) {
@@ -341,7 +384,8 @@ export default function MediaPlayer({
 
   useEffect(() => {
     const mount = mountRef.current;
-    if (!mount || !current || !listening) return;
+    // A snoozed track has no player at all; the next track builds one as usual.
+    if (!mount || !current || !listening || snoozed) return;
     let cancelled = false;
     let syncTimer: number | undefined;
     let captionTimer: number | undefined;
@@ -499,7 +543,7 @@ export default function MediaPlayer({
       controllerRef.current = null;
       mount.replaceChildren();
     };
-  }, [captions, current?.id, embedded, listening]);
+  }, [captions, current?.id, embedded, listening, snoozed]);
 
   const duration = current?.media.durationSeconds ?? 0;
   const progress = duration > 0 ? Math.min(100, (elapsedSeconds / duration) * 100) : 0;
@@ -541,6 +585,16 @@ export default function MediaPlayer({
             Start listening
           </button>
         )}
+        {listening && snoozed && (
+          <div className="player-snoozed" role="status">
+            <p>
+              <BellOff size={18} aria-hidden="true" /> Snoozed. The next track plays by itself.
+            </p>
+            <button type="button" onClick={toggleSnooze}>
+              Play this one after all
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Directly under the video, edge to edge, with the times at its two ends. */}
@@ -576,6 +630,22 @@ export default function MediaPlayer({
               onClick={toggleListening}
             >
               {listening ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+            </button>
+          )}
+          {current && listening && (
+            <button
+              className="icon-button snooze-button"
+              type="button"
+              aria-pressed={snoozed}
+              aria-label={snoozed ? 'Play this track after all' : 'Snooze this track'}
+              title={
+                snoozed
+                  ? 'Snoozed until the next track. Click to play this one after all.'
+                  : 'Snooze this track: silent for you until the next one starts, which then plays by itself'
+              }
+              onClick={toggleSnooze}
+            >
+              <BellOff size={17} aria-hidden="true" />
             </button>
           )}
           <button

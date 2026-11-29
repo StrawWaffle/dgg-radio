@@ -220,3 +220,65 @@ describe('the wheel over the volume slider', () => {
     expect(slider().value).toBe('60');
   });
 });
+
+describe('snoozing the track playing', () => {
+  const sameSongNextPlay = '44444444-4444-4444-8444-444444444444';
+
+  beforeEach(() => {
+    FakeYouTubePlayer.created = [];
+    window.YT = { Player: FakeYouTubePlayer as never };
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    delete window.YT;
+  });
+
+  it('closes the player until the next item, even when that item is the same song', async () => {
+    const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+    const embed = document.querySelector('.player-embed')!;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Snooze this track' }));
+    expect(embed.childElementCount).toBe(0);
+    expect(screen.getByRole('status').textContent).toContain('Snoozed');
+    expect(screen.getByRole('button', { name: 'Play this track after all' }).getAttribute('aria-pressed')).toBe('true');
+    // Listening is still the listener's choice, so it stays remembered.
+    expect(stored()).toMatchObject({ listening: true });
+
+    // The same video queued again is a new queue item, and plays.
+    rerender(<MediaPlayer current={track(0, sameSongNextPlay)} serverTime={null} />);
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(2));
+    expect(screen.queryByText(/Snoozed/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Snooze this track' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('can be undone, and outlives a reload of the same track', async () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 60, muted: false }));
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    fireEvent.click(screen.getByRole('button', { name: 'Snooze this track' }));
+    expect(window.sessionStorage.getItem('dgg-radio.snoozed')).toBe('11111111-1111-4111-8111-111111111111');
+
+    cleanup();
+    FakeYouTubePlayer.created = [];
+    render(<MediaPlayer current={track(12)} serverTime={null} />);
+    expect(await screen.findByText(/Snoozed/)).toBeDefined();
+    expect(FakeYouTubePlayer.created).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play this one after all' }));
+    expect(window.sessionStorage.getItem('dgg-radio.snoozed')).toBeNull();
+    expect(screen.queryByText(/Snoozed/)).toBeNull();
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+  });
+
+  it('ends when the listener stops and starts listening again', async () => {
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    fireEvent.click(screen.getByRole('button', { name: 'Snooze this track' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    fireEvent.click(screen.getByText('Start listening'));
+    expect(screen.queryByText(/Snoozed/)).toBeNull();
+    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+  });
+});
