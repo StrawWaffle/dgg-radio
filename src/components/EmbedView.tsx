@@ -97,7 +97,8 @@ function QueueEmbed({ queue }: { queue: QueueItem[] }) {
 
 /**
  * A vote count in its colour, the arrow kept so colour is not the only cue. A
- * count that goes up flashes briefly; the new key restarts the animation.
+ * count of zero stays in the plain text colour. A count that goes up flashes
+ * briefly; the new key restarts the animation.
  */
 function VoteCount({ kind, value }: { kind: 'up' | 'down'; value: number }) {
   const previous = useRef(value);
@@ -108,7 +109,7 @@ function VoteCount({ kind, value }: { kind: 'up' | 'down'; value: number }) {
   }, [value]);
 
   return (
-    <span key={pulses} className={`embed-vote embed-vote-${kind}${pulses ? ' embed-vote-pulse' : ''}`}>
+    <span key={pulses} className={`embed-vote${value > 0 ? ` embed-vote-${kind}` : ''}${pulses ? ' embed-vote-pulse' : ''}`}>
       {kind === 'up' ? '▲' : '▼'} {value}
     </span>
   );

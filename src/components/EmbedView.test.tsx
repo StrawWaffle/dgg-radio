@@ -129,6 +129,16 @@ describe('OBS embeds', () => {
     expect(html).not.toContain('<iframe');
   });
 
+  it('keeps vote counts of zero in the plain text colour', () => {
+    state.station = { ...stationSnapshot(), current: { ...stationSnapshot().current!, upvotes: 0, downvotes: 0 } };
+    const html = renderToStaticMarkup(
+      createElement(EmbedView, { apiUrl: 'https://api.example.com', mode: 'playing' }),
+    );
+
+    expect(html).toContain('<span class="embed-vote">▲ 0</span>');
+    expect(html).toContain('<span class="embed-vote">▼ 0</span>');
+  });
+
   it('renders the upcoming station queue without controls', () => {
     const html = renderToStaticMarkup(
       createElement(EmbedView, { apiUrl: 'https://api.example.com', mode: 'queue' }),
