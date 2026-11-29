@@ -112,7 +112,9 @@ const {
   revertRuleChange,
 } = await import('./rules');
 const schema = await import('./db/schema');
-const { clearQueueJobs, needsConfirmation, providerPlaylistSource, settledQueueJob, startQueueJob } = await import('./queue-jobs');
+const { clearQueueJobs, dismissQueueJob, needsConfirmation, providerPlaylistSource, settledQueueJob, startQueueJob } =
+  await import('./queue-jobs');
+const { jobs } = await import('./queue-job-registry');
 const { recordLookupUsage } = await import('./lookup-usage');
 const { MAIN_STATION_ID, tunedStationOf } = await import('./stations');
 const { media, moderationActions, queueItems, stationSettings, stationState, users } = schema;
@@ -968,6 +970,28 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).current).toBeNull();
       expect((await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).addingJob?.state).toBe('done');
       expect(notify).toHaveBeenCalledWith(MAIN_STATION_ID);
+    });
+
+    it('forgets a finished job once its listener dismisses it, and nothing else', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [good] = tracks(1);
+      resolveTracks(good!);
+      const { job } = await add(nathan, [good!.canonicalUrl]);
+      const addingJob = async () => (await getStationSnapshot(MAIN_STATION_ID, nathan, 1, db)).addingJob;
+
+      // Someone else's id, or an older job's, changes nothing.
+      dismissQueueJob(nathan.id, '99999999-9999-4999-8999-999999999999');
+      expect((await addingJob())?.id).toBe(job!.id);
+
+      dismissQueueJob(nathan.id, job!.id);
+      expect(await addingJob()).toBeNull();
+
+      // A job still running keeps showing its progress.
+      jobs.set(nathan.id, { ...job!, state: 'running', userId: nathan.id, stationId: MAIN_STATION_ID });
+      dismissQueueJob(nathan.id, job!.id);
+      expect((await addingJob())?.state).toBe('running');
+      jobs.delete(nathan.id);
     });
 
     it('gets past the first fifty, and picks up where it left off when added again', async () => {

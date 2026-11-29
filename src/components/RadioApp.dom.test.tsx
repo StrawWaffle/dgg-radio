@@ -521,3 +521,40 @@ describe('the request form across a reload', () => {
     }
   });
 });
+
+describe('the playlist job message', () => {
+  const finished = {
+    id: '55555555-5555-4555-8555-555555555555',
+    label: 'the playlist',
+    total: 57,
+    done: 57,
+    added: 55,
+    skipped: [{ title: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', reason: 'That video cannot play in the radio player.' }],
+    state: 'done',
+    message: 'Added 55 of 57 from the playlist. 2 could not go in.',
+  } as const;
+
+  it('tells the server when dismissed, and stays gone after a reload', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { addingJob: { ...finished, skipped: [...finished.skipped] } };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    expect(await screen.findByText(finished.message)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(finished.message)).toBeNull();
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        `${API}/api/queue/job/${finished.id}`,
+        expect.objectContaining({ method: 'DELETE' }),
+      ),
+    );
+
+    // The server has forgotten it, so the next page load has nothing to show.
+    station = { addingJob: null };
+    cleanup();
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(screen.queryByText(finished.message)).toBeNull();
+  });
+});

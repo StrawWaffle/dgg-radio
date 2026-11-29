@@ -149,7 +149,10 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
           listenHref={stationPath(listenSlug ?? MAIN_STATION_SLUG)}
         />
 
-        <QueueJobStatus job={station?.addingJob ?? null} />
+        <QueueJobStatus
+          job={station?.addingJob ?? null}
+          onDismiss={(jobId) => connection.apiRequest(`/api/queue/job/${jobId}`, { method: 'DELETE' })}
+        />
 
         {onStation && station && station.station.slug !== MAIN_STATION_SLUG && (
           <div className="station-name">
@@ -243,9 +246,17 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 /**
  * A playlist being added in the background: how far it has got while it runs,
  * then what came of it until the listener dismisses it. The finish is a toast
- * as well, for anyone who has scrolled away.
+ * as well, for anyone who has scrolled away. Dismissing tells the server, which
+ * forgets the job, so it stays gone after a reload and on other devices; it is
+ * hidden here at once rather than after the round trip.
  */
-function QueueJobStatus({ job }: { job: QueueJobProgress | null }) {
+function QueueJobStatus({
+  job,
+  onDismiss,
+}: {
+  job: QueueJobProgress | null;
+  onDismiss: (jobId: string) => Promise<unknown>;
+}) {
   const toast = useToast();
   const [dismissed, setDismissed] = useState<string | null>(null);
   const seenRunning = useRef(new Set<string>());
@@ -279,7 +290,17 @@ function QueueJobStatus({ job }: { job: QueueJobProgress | null }) {
           ))}
         </ul>
       )}
-      <button type="button" className="text-button" onClick={() => setDismissed(job.id)}>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => {
+          setDismissed(job.id);
+          onDismiss(job.id).catch(() => {
+            setDismissed(null);
+            toast('Dismissing that failed. Try again.', 'warning');
+          });
+        }}
+      >
         Dismiss
       </button>
     </div>

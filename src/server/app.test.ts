@@ -55,6 +55,11 @@ vi.mock('./media', async (importOriginal) => ({
   searchMedia: vi.fn().mockResolvedValue({ results: [], youtube: 'ok' }),
 }));
 
+vi.mock('./queue-jobs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./queue-jobs')>()),
+  dismissQueueJob: vi.fn(),
+}));
+
 vi.mock('./storage', () => ({
   getStorageSnapshot: vi.fn(),
 }));
@@ -76,6 +81,7 @@ const { getSessionUser } = await import('./auth');
 const { setUserRole } = await import('./admins');
 const { reorderRules } = await import('./rules');
 const { getStorageSnapshot } = await import('./storage');
+const { dismissQueueJob } = await import('./queue-jobs');
 const { resetRateLimits } = await import('./rate-limit');
 const { addPlaylistTrackByUrl, createPlaylist, queuePlaylistTrack } = await import('./playlists');
 const { findStationIdBySlug, MAIN_STATION_ID, stationRoleOf, setStationModerator, deleteStation } = await import('./stations');
@@ -282,6 +288,20 @@ describe('role authorization', () => {
     expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
     expect(skipCurrentTrack).not.toHaveBeenCalled();
     expect(voteOnCurrentTrack).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the listener's own playlist job, privately", async () => {
+    const listener = user('listener');
+    vi.mocked(getSessionUser).mockResolvedValue(listener);
+    const response = await request(`/api/queue/job/${QUEUE_ID}`, 'DELETE', undefined);
+    expect(response.status).toBe(200);
+    // Whose job it is comes from the session, never from the request.
+    expect(dismissQueueJob).toHaveBeenCalledWith(listener.id, QUEUE_ID);
+    expect(onStationChanged).not.toHaveBeenCalled();
+
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request(`/api/queue/job/${QUEUE_ID}`, 'DELETE', undefined)).status).toBe(401);
+    expect(dismissQueueJob).toHaveBeenCalledOnce();
   });
 
   it('refuses a self-skip signed out, and passes on the station refusing it', async () => {

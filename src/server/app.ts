@@ -128,7 +128,7 @@ import {
   setStationModerator,
   tunedStationOf,
 } from './stations';
-import { providerPlaylistSource, startQueueJob } from './queue-jobs';
+import { dismissQueueJob, providerPlaylistSource, startQueueJob } from './queue-jobs';
 import { lookupQuotaReport } from './lookup-usage';
 import {
   addLegacyPlayToPlaylist,
@@ -930,6 +930,16 @@ export function createApp(dependencies: AppDependencies) {
       zValidator('param', idParamSchema),
       async (context) => {
         await dismissQueueNotice(context.req.valid('param').id, context.get('user'));
+        return context.json({ ok: true });
+      },
+    )
+    // Like a notice, a finished playlist job is one listener's own news.
+    .delete(
+      '/api/queue/job/:id',
+      requireUser,
+      zValidator('param', idParamSchema),
+      (context) => {
+        dismissQueueJob(context.get('user').id, context.req.valid('param').id);
         return context.json({ ok: true });
       },
     )

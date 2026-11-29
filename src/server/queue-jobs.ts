@@ -210,6 +210,17 @@ async function runQueueJob(
   notify(job.stationId);
 }
 
+/**
+ * The listener has read what came of their job, so it is forgotten. Jobs live
+ * in this process and only a finished one shows a Dismiss, so forgetting it is
+ * all a dismissal needs: every device's next snapshot has no job to show. A
+ * running job, or an id that is no longer their latest, is left alone.
+ */
+export function dismissQueueJob(userId: string, jobId: string): void {
+  const job = jobs.get(userId);
+  if (job?.id === jobId && job.state !== 'running') jobs.delete(userId);
+}
+
 /** For tests: forget every job. */
 export function clearQueueJobs(): void {
   jobs.clear();
