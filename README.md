@@ -17,6 +17,9 @@ The Astro frontend is a static site on GitHub Pages, at https://strawwaffle.dev/
 - Private per-listener playlists, filled from the player, from history, or by searching or pasting a track or provider-playlist link on the playlists page, and queued one track or a whole playlist at a time
 - A configurable wait before the same track can be requested again, from five minutes to 30 days
 - Per-play upvotes and downvotes, no voting on your own request, and a configurable downvote skip
+- A listener can skip their own track while it plays, without a vote; the server checks it is theirs and still playing
+- One link per station in the page header, such as back to a community site, set by the station's owner on `/admin` (http or https only, checked on the server)
+- The request form remembers Paste a link or Search, and which provider a search asks, per browser
 - Team YEE and Team PEPE read from Destiny chat, with each listener's most used dancing emote as their avatar
 - Usernames coloured by Destiny flair, the same way they appear in chat
 - Optionally hiding requesters until a track ends, so votes are cast on the track

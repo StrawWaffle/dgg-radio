@@ -588,6 +588,13 @@ export const stationSettings = pgTable(
     skipRatioPercent: integer('skip_ratio_percent').notNull().default(50),
     /** When false, requesters are hidden from listeners until a track ends. */
     revealRequester: boolean('reveal_requester').notNull().default(true),
+    /**
+     * One link of the station's own in the page header, such as back to a
+     * community site. Both or neither: a label with nowhere to go, or a bare
+     * address, is never shown.
+     */
+    headerLinkLabel: text('header_link_label'),
+    headerLinkUrl: text('header_link_url'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
   },
@@ -604,6 +611,14 @@ export const stationSettings = pgTable(
     check('station_settings_country_code', sql`${table.targetCountry} ~ '^[A-Z]{2}$'`),
     check('station_settings_skip_downvotes', sql`${table.skipDownvotes} >= 1`),
     check('station_settings_skip_ratio', sql`${table.skipRatioPercent} between 1 and 100`),
+    check(
+      'station_settings_header_link_pair',
+      sql`(${table.headerLinkLabel} is null) = (${table.headerLinkUrl} is null)`,
+    ),
+    check(
+      'station_settings_header_link_shape',
+      sql`${table.headerLinkUrl} is null or (char_length(${table.headerLinkLabel}) between 1 and 40 and ${table.headerLinkUrl} ~ '^https?://')`,
+    ),
   ],
 );
 

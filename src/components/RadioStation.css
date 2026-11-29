@@ -354,6 +354,17 @@
   font-size: 15px;
 }
 
+/* Only the requester sees it, on a row of its own under the votes. */
+.skip-mine {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 auto;
+  padding: 0 14px;
+  font-size: 15px;
+}
+
 /* Block, Skip and the air switch, small and quiet at the top of the queue column. */
 .mod-bar {
   display: flex;

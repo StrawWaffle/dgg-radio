@@ -43,6 +43,7 @@ import { ApiRequestError, type StationConnection } from './useStationConnection'
 import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
 import { PreviewButton, PreviewPlayer, ProviderFilter } from './SearchTools';
+import { useRequestPreferences } from './useRequestPreferences';
 import { useToast } from './Toasts';
 import { searchPath, youtubeSearchNote } from '../client/search';
 
@@ -409,12 +410,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const stationApi = `/api/stations/${connection.slug}`;
   const [busy, setBusy] = useState(false);
   const [requestUrl, setRequestUrl] = useState('');
-  const [mode, setMode] = useState<'link' | 'search'>('link');
+  const { mode, setMode, provider, setProvider } = useRequestPreferences();
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
-  const [provider, setProvider] = useState<SearchProvider>('all');
   const [blockTarget, setBlockTarget] = useState<BlockTarget | null>(null);
   const playlistLibrary = usePlaylistLibrary(
     apiUrl,
@@ -617,6 +617,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     if (reason) await mutate(`${stationApi}/current/skip`, 'POST', { reason });
   };
 
+  /** The requester's own skip: no reason and no vote, only a check that they mean it. */
+  const skipMine = async () => {
+    if (!station?.current) return;
+    if (!window.confirm(`Skip ${station.current.media.title}? It stops for everyone now.`)) return;
+    await mutate(`/api/queue/${station.current.id}/skip`, 'POST');
+  };
+
   const blockCurrent = () => {
     if (!station?.current) return;
     setBlockTarget({ item: station.current, fromPlayer: true });
@@ -708,6 +715,12 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             )}
           </div>
           {!station?.me && <span className="vote-hint">Sign in to vote</span>}
+          {/* The server decides whose track it is; this only spares everyone else the button. */}
+          {station?.me && station.current?.requestedBy?.id === station.me.id && (
+            <button className="skip-mine" type="button" disabled={busy} onClick={() => void skipMine()}>
+              <SkipForward size={16} /> Skip my song
+            </button>
+          )}
         </section>
 
         <section className="request-section">

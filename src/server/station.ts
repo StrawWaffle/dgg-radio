@@ -16,6 +16,8 @@ import {
   type QueuePlacement,
   type PublicRule,
   type QueueNotice,
+  type StationLink,
+  stationLinkSchema,
   type StationMedia,
   type StationSnapshot,
   type StationUser,
@@ -301,11 +303,18 @@ async function getSettings(stationId: string, db: Database) {
       skipDownvotes: stationSettings.skipDownvotes,
       skipRatioPercent: stationSettings.skipRatioPercent,
       revealRequester: stationSettings.revealRequester,
+      headerLinkLabel: stationSettings.headerLinkLabel,
+      headerLinkUrl: stationSettings.headerLinkUrl,
     })
     .from(stationSettings)
     .where(eq(stationSettings.stationId, stationId));
   if (!settings) throw new StationError('STATION_NOT_READY', 'The station has not been initialized.', 500);
-  return settings;
+  const { headerLinkLabel, headerLinkUrl, ...rest } = settings;
+  return {
+    ...rest,
+    headerLink:
+      headerLinkLabel !== null && headerLinkUrl !== null ? { label: headerLinkLabel, url: headerLinkUrl } : null,
+  };
 }
 
 async function assertRepeatCooldownPassed(
@@ -1298,6 +1307,41 @@ export async function skipCurrentTrack(
   await advanceCurrentTrack(stationId, 'skipped', reason, state.currentQueueItemId, db);
 }
 
+/**
+ * The requester ends their own track early. It is the same skip a moderator
+ * makes, so every listener's player, the queue and the history move on the
+ * same way, but it is neither a vote nor a moderation action: nobody else's
+ * say is needed, and nothing goes in the moderation log.
+ *
+ * Who asked for the track is read from the database, never from the client.
+ * The skip names the track it means, so one that has already ended, or been
+ * skipped by somebody else a moment earlier, is refused rather than taking the
+ * next person's track with it. Answers the station the track played in.
+ */
+export async function skipOwnTrack(
+  queueItemId: string,
+  user: AuthenticatedUser,
+  db: Database = getDatabase(),
+): Promise<string> {
+  const [item] = await db
+    .select({
+      stationId: queueItems.stationId,
+      requestedByUserId: queueItems.requestedByUserId,
+      status: queueItems.status,
+    })
+    .from(queueItems)
+    .where(eq(queueItems.id, queueItemId));
+  if (!item) throw new StationError('QUEUE_ITEM_NOT_FOUND', 'That queue item does not exist.', 404);
+  if (item.requestedByUserId !== user.id) {
+    throw new StationError('NOT_YOUR_TRACK', 'Only the person who requested a track can skip it this way.', 403);
+  }
+  const advanced =
+    item.status === 'playing' &&
+    (await advanceCurrentTrack(item.stationId, 'skipped', 'Skipped by the requester.', queueItemId, db));
+  if (!advanced) throw new StationError('NOT_PLAYING', 'That track is no longer playing.', 409);
+  return item.stationId;
+}
+
 export async function removeQueuedTrack(
   queueItemId: string,
   reason: string,
@@ -1608,6 +1652,7 @@ export type StationSettingsPatch = Partial<{
   skipDownvotes: number;
   skipRatioPercent: number;
   revealRequester: boolean;
+  headerLink: StationLink | null;
 }>;
 
 export async function updateStationSettings(
@@ -1619,14 +1664,23 @@ export async function updateStationSettings(
   if (Object.keys(patch).length === 0) {
     throw new StationError('NO_SETTINGS_GIVEN', 'No settings were provided.');
   }
+  // The link is checked here as well as at the route, so nothing that calls
+  // this can store an address the header would refuse to show.
+  const { headerLink, ...columns } = patch;
+  const link = headerLink === undefined || headerLink === null ? headerLink : stationLinkSchema.parse(headerLink);
   await db
     .update(stationSettings)
-    .set({ ...patch, updatedAt: new Date(), updatedByUserId: admin.id })
+    .set({
+      ...columns,
+      ...(link === undefined ? {} : { headerLinkLabel: link?.label ?? null, headerLinkUrl: link?.url ?? null }),
+      updatedAt: new Date(),
+      updatedByUserId: admin.id,
+    })
     .where(eq(stationSettings.stationId, stationId));
   await db.insert(moderationActions).values({
     actorUserId: admin.id,
     action: 'update_settings',
-    details: patch,
+    details: link === undefined ? patch : { ...patch, headerLink: link },
   });
   await bumpRevision(stationId, db);
 }

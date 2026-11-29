@@ -106,6 +106,7 @@ import {
   stationOfQueueItem,
   StationError,
   skipCurrentTrack,
+  skipOwnTrack,
   toStationUser,
   tuneIn,
   updateStationSettings,
@@ -904,6 +905,19 @@ export function createApp(dependencies: AppDependencies) {
         const stationId = await stationOfQueueItem(id);
         await withdrawQueuedTrack(id, context.get('user'));
         captureServerEvent(context.get('user').id, 'queue_track_withdrawn');
+        dependencies.onStationChanged(stationId);
+        return context.json({ ok: true });
+      },
+    )
+    // The requester's own skip. Anyone signed in may ask; the station checks
+    // that the track is theirs and still playing.
+    .post(
+      '/api/queue/:id/skip',
+      requireUser,
+      zValidator('param', idParamSchema),
+      async (context) => {
+        const stationId = await skipOwnTrack(context.req.valid('param').id, context.get('user'));
+        captureServerEvent(context.get('user').id, 'own_track_skipped');
         dependencies.onStationChanged(stationId);
         return context.json({ ok: true });
       },

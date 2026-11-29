@@ -1,0 +1,4 @@
+ALTER TABLE "station_settings" ADD COLUMN "header_link_label" text;--> statement-breakpoint
+ALTER TABLE "station_settings" ADD COLUMN "header_link_url" text;--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_header_link_pair" CHECK (("station_settings"."header_link_label" is null) = ("station_settings"."header_link_url" is null));--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_header_link_shape" CHECK ("station_settings"."header_link_url" is null or (char_length("station_settings"."header_link_label") between 1 and 40 and "station_settings"."header_link_url" ~ '^https?://'));

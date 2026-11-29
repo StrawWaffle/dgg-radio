@@ -50,6 +50,8 @@ import type {
   WatcherLayout,
 } from '../shared/contracts';
 import {
+  STATION_LINK_LABEL_MAX,
+  stationLinkSchema,
   WATCHER_INSET_RANGE,
   WATCHER_ROAM_RANGE,
   WATCHER_SIZE_RANGE,
@@ -2741,9 +2743,14 @@ function SettingsSection({
   const [draft, setDraft] = useState(settings);
   const [cooldown, setCooldown] = useState(() => cooldownParts(settings.repeatCooldownSeconds));
   const [regionText, setRegionText] = useState(() => regionLabel(settings.targetCountry, regions));
+  const [linkLabel, setLinkLabel] = useState(settings.headerLink?.label ?? '');
+  const [linkUrl, setLinkUrl] = useState(settings.headerLink?.url ?? '');
+  const [linkError, setLinkError] = useState<string | null>(null);
   useEffect(() => {
     setDraft(settings);
     setCooldown(cooldownParts(settings.repeatCooldownSeconds));
+    setLinkLabel(settings.headerLink?.label ?? '');
+    setLinkUrl(settings.headerLink?.url ?? '');
   }, [settings]);
   useEffect(
     () => setRegionText(regionLabel(settings.targetCountry, regions)),
@@ -2752,7 +2759,22 @@ function SettingsSection({
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    void act(() => call(`/api/stations/${station}/settings`, 'PATCH', draft), 'Station settings saved.');
+    // Both blank takes the link down. Otherwise it is checked here only to say
+    // what is wrong in words; the server checks it again either way.
+    let headerLink: Settings['headerLink'] = null;
+    if (linkLabel.trim() || linkUrl.trim()) {
+      const parsed = stationLinkSchema.safeParse({ label: linkLabel, url: linkUrl });
+      if (!parsed.success) {
+        setLinkError(parsed.error.issues[0]?.message ?? 'That link cannot be used.');
+        return;
+      }
+      headerLink = parsed.data;
+    }
+    setLinkError(null);
+    void act(
+      () => call(`/api/stations/${station}/settings`, 'PATCH', { ...draft, headerLink }),
+      'Station settings saved.',
+    );
   }
 
   return (
@@ -2769,6 +2791,35 @@ function SettingsSection({
           />
           <small>Shown on the player. Leave a blank line between paragraphs.</small>
         </label>
+
+        <fieldset className="admin-wide admin-link-fields">
+          <legend>Header link</legend>
+          <label>
+            Label
+            <input
+              type="text"
+              maxLength={STATION_LINK_LABEL_MAX}
+              value={linkLabel}
+              placeholder="Community Puzzle"
+              onChange={(event) => setLinkLabel(event.currentTarget.value)}
+            />
+          </label>
+          <label>
+            Address
+            <input
+              type="url"
+              value={linkUrl}
+              placeholder="https://example.com/"
+              onChange={(event) => setLinkUrl(event.currentTarget.value)}
+            />
+          </label>
+          <small>
+            One link of the station's own, shown in the page header beside the beta badge. An http
+            or https address, and a label of up to {STATION_LINK_LABEL_MAX} characters. Leave both
+            blank for none.
+          </small>
+          {linkError && <small className="admin-field-error" role="alert">{linkError}</small>}
+        </fieldset>
 
         <label>
           Track length limit (minutes)

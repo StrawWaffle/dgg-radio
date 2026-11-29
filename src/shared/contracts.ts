@@ -221,6 +221,39 @@ export const removeQueueItemSchema = z.object({
   reason: z.string().trim().min(3).max(240),
 });
 
+export const STATION_LINK_LABEL_MAX = 40;
+
+/**
+ * The one link a station shows in the page header. Only http and https, the
+ * same as a request, and only to a named host: no `javascript:`, no `data:`,
+ * no bare address, and no credentials in the URL. The address comes back
+ * normalised, so what is stored is what the browser would open.
+ */
+export const stationLinkSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, 'Give the link a label.')
+    .max(STATION_LINK_LABEL_MAX, `Keep the label to ${STATION_LINK_LABEL_MAX} characters.`)
+    .regex(/^[^\p{Cc}]*$/u, 'The label cannot hold control characters.'),
+  url: z
+    .string()
+    .trim()
+    .max(2_048, 'That address is too long.')
+    .pipe(z.httpUrl({ normalize: true, error: 'Use an http or https address.' }))
+    // Zod runs this even when the address has already failed, so it only
+    // judges one that parses.
+    .refine((value) => {
+      try {
+        const url = new URL(value);
+        return url.username === '' && url.password === '';
+      } catch {
+        return true;
+      }
+    }, 'The address cannot carry a username or password.'),
+});
+export type StationLink = z.infer<typeof stationLinkSchema>;
+
 export const stationSettingsSchema = z.object({
   description: z.string().trim().max(4_000).optional(),
   maxDurationSeconds: z.number().int().min(60).max(1_800).optional(),
@@ -230,6 +263,8 @@ export const stationSettingsSchema = z.object({
   skipDownvotes: z.number().int().min(1).max(500).optional(),
   skipRatioPercent: z.number().int().min(1).max(100).optional(),
   revealRequester: z.boolean().optional(),
+  /** Null takes the link down. */
+  headerLink: stationLinkSchema.nullable().optional(),
 });
 
 /** A country YouTube will run its availability checks against. */
@@ -967,6 +1002,8 @@ export interface StationSnapshot {
     skipDownvotes: number;
     skipRatioPercent: number;
     revealRequester: boolean;
+    /** The station's own link in the page header, or null for none. */
+    headerLink: StationLink | null;
   };
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */

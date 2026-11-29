@@ -125,7 +125,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       <PreviewProvider onChange={setPreviewing}>
       <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
-        <SiteHeader>
+        <SiteHeader link={station?.settings.headerLink ?? null}>
           <SiteHeaderPresence
             connected={stationSlug === null ? undefined : connection.connected}
             listenerCount={station?.listenerCount ?? 0}

@@ -22,6 +22,8 @@ vi.mock('./station', async (importOriginal) => ({
   removeQueuedTrack: vi.fn(),
   reorderStationQueue: vi.fn(),
   skipCurrentTrack: vi.fn(),
+  skipOwnTrack: vi.fn(),
+  updateStationSettings: vi.fn(),
   voteOnCurrentTrack: vi.fn(),
   withdrawQueuedTrack: vi.fn(),
 }));
@@ -89,6 +91,9 @@ const {
   removeQueuedTrack,
   reorderStationQueue,
   skipCurrentTrack,
+  skipOwnTrack,
+  StationError,
+  updateStationSettings,
   voteOnCurrentTrack,
   withdrawQueuedTrack,
 } = await import('./station');
@@ -262,6 +267,68 @@ describe('role authorization', () => {
 
     expect(response.status).toBe(200);
     expect(withdrawQueuedTrack).toHaveBeenCalledOnce();
+  });
+
+  it('lets a signed-in requester skip their own track and tells the station', async () => {
+    const listener = user('listener');
+    vi.mocked(getSessionUser).mockResolvedValue(listener);
+    vi.mocked(skipOwnTrack).mockResolvedValue(MAIN_STATION_ID);
+
+    const response = await request(`/api/queue/${QUEUE_ID}/skip`, 'POST', undefined);
+
+    expect(response.status).toBe(200);
+    // Who is asking comes from the session; the station decides whether it is theirs.
+    expect(skipOwnTrack).toHaveBeenCalledWith(QUEUE_ID, listener);
+    expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+    expect(skipCurrentTrack).not.toHaveBeenCalled();
+    expect(voteOnCurrentTrack).not.toHaveBeenCalled();
+  });
+
+  it('refuses a self-skip signed out, and passes on the station refusing it', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request(`/api/queue/${QUEUE_ID}/skip`, 'POST', undefined)).status).toBe(401);
+    expect(skipOwnTrack).not.toHaveBeenCalled();
+
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(skipOwnTrack).mockRejectedValueOnce(
+      new StationError('NOT_YOUR_TRACK', 'Only the person who requested a track can skip it this way.', 403),
+    );
+    const response = await request(`/api/queue/${QUEUE_ID}/skip`, 'POST', undefined);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: 'NOT_YOUR_TRACK' } });
+    expect(onStationChanged).not.toHaveBeenCalled();
+  });
+
+  it("lets a station's owner set its header link, checked on the server", async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue('owner');
+    const path = '/api/stations/main/settings';
+
+    for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com/', 'example.com']) {
+      expect((await request(path, 'PATCH', { headerLink: { label: 'Puzzle', url } })).status).toBe(400);
+    }
+    expect((await request(path, 'PATCH', { headerLink: { label: 'x'.repeat(41), url: 'https://example.com/' } })).status).toBe(400);
+    expect(updateStationSettings).not.toHaveBeenCalled();
+
+    expect(
+      (await request(path, 'PATCH', { headerLink: { label: ' Puzzle ', url: 'https://Example.com' } })).status,
+    ).toBe(200);
+    expect(updateStationSettings).toHaveBeenLastCalledWith(
+      MAIN_STATION_ID,
+      { headerLink: { label: 'Puzzle', url: 'https://example.com/' } },
+      user('listener'),
+    );
+    expect((await request(path, 'PATCH', { headerLink: null })).status).toBe(200);
+    expect(updateStationSettings).toHaveBeenLastCalledWith(MAIN_STATION_ID, { headerLink: null }, user('listener'));
+  });
+
+  it("keeps a station's header link from its mods and listeners", async () => {
+    const body = { headerLink: { label: 'Puzzle', url: 'https://example.com/' } };
+    asStationMod();
+    expect((await request('/api/stations/main/settings', 'PATCH', body)).status).toBe(403);
+    vi.mocked(stationRoleOf).mockResolvedValue(null);
+    expect((await request('/api/stations/main/settings', 'PATCH', body)).status).toBe(403);
+    expect(updateStationSettings).not.toHaveBeenCalled();
   });
 
   it('uses distinct signed-in station listeners as the skip-ratio denominator', async () => {

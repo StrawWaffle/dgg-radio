@@ -36,6 +36,7 @@ function stationSnapshot(): StationSnapshot {
       skipDownvotes: 3,
       skipRatioPercent: 50,
       revealRequester: true,
+      headerLink: null,
     },
     me: null,
     myStationRole: null,

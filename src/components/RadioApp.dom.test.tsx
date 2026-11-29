@@ -62,6 +62,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
       skipDownvotes: 3,
       skipRatioPercent: 50,
       revealRequester: true,
+      headerLink: null,
     },
     me: session.me,
     myStationRole: null,
@@ -414,5 +415,109 @@ describe('the queue while someone is playing', () => {
     const carolRow = screen.getByText('Carol Song').closest('li')!;
     expect(carolRow.textContent).not.toContain('playing now');
     expect(screen.getAllByText('New listeners join here')).toHaveLength(1);
+  });
+});
+
+describe('the station header link', () => {
+  it('shows the station link as plain text that opens in a new tab', async () => {
+    station = {
+      settings: {
+        ...snapshot('main', 'DGG Radio').settings,
+        headerLink: { label: '<b>Puzzle</b> night', url: 'https://example.com/puzzle' },
+      },
+    };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const link = await screen.findByRole('link', { name: '<b>Puzzle</b> night' });
+    expect(link.getAttribute('href')).toBe('https://example.com/puzzle');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.querySelector('b')).toBeNull();
+  });
+
+  it('shows nothing when the station has no link', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(document.querySelector('.station-header-link')).toBeNull();
+  });
+});
+
+describe('skipping your own song', () => {
+  it('offers the requester alone a skip, and sends it for the track playing', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { current: { ...current, requestedBy: listener } as unknown as QueueItem };
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip my song' }));
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        `${API}/api/queue/${current.id}/skip`,
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+  });
+
+  it('shows no skip for somebody else\'s track, or signed out', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { current: { ...current, requestedBy: { ...listener, id: '44444444-4444-4444-8444-444444444444', username: 'Bob' } } as unknown as QueueItem };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    await screen.findByRole('button', { name: 'Join queue' });
+    expect(screen.queryByRole('button', { name: 'Skip my song' })).toBeNull();
+
+    cleanup();
+    session = { me: null, tuned: null, inQueue: false };
+    station = { current: { ...current, requestedBy: listener } as unknown as QueueItem };
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Sign in to vote');
+    expect(screen.queryByRole('button', { name: 'Skip my song' })).toBeNull();
+  });
+});
+
+describe('the request form across a reload', () => {
+  it('opens on the last way of requesting and the last provider chosen', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Search YouTube + SoundCloud' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'SoundCloud' }));
+
+    cleanup();
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const tab = await screen.findByRole('tab', { name: 'Search YouTube + SoundCloud' });
+    await waitFor(() => expect(tab.getAttribute('aria-selected')).toBe('true'));
+    expect(screen.getByRole('button', { name: 'SoundCloud' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('falls back to the defaults for values that are no longer choices', async () => {
+    window.localStorage.setItem('dgg-radio:request-form', JSON.stringify({ mode: 'radio', provider: 'vimeo' }));
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const tab = await screen.findByRole('tab', { name: 'Paste a link' });
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: 'Search YouTube + SoundCloud' }));
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('uses the defaults when storage refuses', async () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    try {
+      window.history.replaceState(null, '', '/');
+      render(<RadioApp apiUrl={API} pagePath="/" />);
+      const tab = await screen.findByRole('tab', { name: 'Paste a link' });
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      fireEvent.click(screen.getByRole('tab', { name: 'Search YouTube + SoundCloud' }));
+      expect(screen.getByRole('tab', { name: 'Search YouTube + SoundCloud' }).getAttribute('aria-selected')).toBe('true');
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
   });
 });

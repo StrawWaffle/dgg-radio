@@ -15,7 +15,15 @@
   gap: 0.1rem;
 }
 
+.brand-row {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .brand {
+  flex: 0 0 auto;
   width: fit-content;
   display: flex;
   align-items: center;
@@ -42,6 +50,33 @@
   letter-spacing: 0.06em;
   padding: 0.1rem 0.45rem;
   text-transform: uppercase;
+}
+
+/* The station's own link: the header's quiet blue, one line, cut short if it must be. */
+.station-header-link {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-soft);
+  font-size: 17px;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.station-header-link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.station-header-link svg {
+  flex-shrink: 0;
+}
+
+.station-header-link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
 }
 
 .disclaimer {
@@ -195,6 +230,24 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     padding: 10px 14px;
+  }
+
+  /*
+   * Beside the brand there is no room on a phone, and the account or the
+   * sign-in button takes the row's right-hand end, so the link sits in a strip
+   * of its own along the very top of the page, at the right.
+   */
+  .topbar:has(.station-header-link) {
+    position: relative;
+    padding-top: 30px;
+  }
+
+  .station-header-link {
+    position: absolute;
+    top: 9px;
+    right: 14px;
+    max-width: calc(100% - 28px);
+    font-size: 16px;
   }
 
   .account {

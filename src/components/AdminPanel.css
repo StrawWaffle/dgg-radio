@@ -1044,3 +1044,28 @@
   border-radius: 6px;
   background: repeating-conic-gradient(#1b1c1f 0% 25%, #121315 0% 50%) 0 0 / 16px 16px;
 }
+
+/* The header link: a label and an address side by side, with the note under both. */
+.admin-link-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-link-fields legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.admin-link-fields small {
+  grid-column: 1 / -1;
+}
+
+.admin-form .admin-field-error {
+  color: var(--danger);
+}

@@ -1,12 +1,14 @@
-import { Headphones, LogIn, LogOut, Shield } from 'lucide-react';
+import { ExternalLink, Headphones, LogIn, LogOut, Shield } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { DEFAULT_EMOTE, type StationSnapshot } from '../shared/contracts';
+import { DEFAULT_EMOTE, type StationLink, type StationSnapshot } from '../shared/contracts';
 import { userClass } from './flair';
 import './SiteHeader.css';
 import { sitePath } from '../client/paths';
 
 interface SiteHeaderProps {
   children: ReactNode;
+  /** The station's own link, such as back to a community site. Nothing shows without one. */
+  link?: StationLink | null;
 }
 
 interface SiteHeaderPresenceProps {
@@ -76,16 +78,30 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
   );
 }
 
-export default function SiteHeader({ children }: SiteHeaderProps) {
+export default function SiteHeader({ children, link = null }: SiteHeaderProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
-        <a className="brand" href={sitePath('/player')} aria-label="DGG Radio home">
-          <span className="emote pepeJAM" aria-hidden="true" />
-          <span>DGG Radio</span>
-          <span className="emote YAM" aria-hidden="true" />
-          <span className="beta-badge">beta</span>
-        </a>
+        <div className="brand-row">
+          <a className="brand" href={sitePath('/player')} aria-label="DGG Radio home">
+            <span className="emote pepeJAM" aria-hidden="true" />
+            <span>DGG Radio</span>
+            <span className="emote YAM" aria-hidden="true" />
+            <span className="beta-badge">beta</span>
+          </a>
+          {link && (
+            <a
+              className="station-header-link"
+              href={link.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={link.url}
+            >
+              <span>{link.label}</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+          )}
+        </div>
         <span className="disclaimer">Not affiliated with destiny.gg</span>
       </div>
       {children}

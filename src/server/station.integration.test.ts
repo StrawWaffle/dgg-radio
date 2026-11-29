@@ -92,7 +92,9 @@ const {
   shuffled,
   StationError,
   skipCurrentTrack,
+  skipOwnTrack,
   tuneIn,
+  updateStationSettings,
   voteOnCurrentTrack,
   withdrawQueuedTrack,
 } = await import('./station');
@@ -318,6 +320,147 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
     const actions = await db.select({ action: moderationActions.action }).from(moderationActions);
     expect(actions.map(({ action }) => action)).toEqual(['skip']);
+  });
+
+  describe('a requester skipping their own track', () => {
+    it('skips it the way a moderator would, without a vote or a moderation entry', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy_swagerson');
+      const [mine, theirs] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+      resolveTracks(mine, theirs);
+
+      const playing = await requestInQueue(MAIN_STATION_ID, mine.canonicalUrl, nathan);
+      const next = await requestInQueue(MAIN_STATION_ID, theirs.canonicalUrl, swagy);
+      const before = (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision;
+
+      await expect(skipOwnTrack(playing.id, nathan, db)).resolves.toBe(MAIN_STATION_ID);
+
+      const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(snapshot.current?.id).toBe(next.id);
+      expect(snapshot.revision).toBeGreaterThan(before);
+      const [row] = await db
+        .select({ status: queueItems.status, finishedAt: queueItems.finishedAt })
+        .from(queueItems)
+        .where(eq(queueItems.id, playing.id));
+      expect(row?.status).toBe('skipped');
+      expect(row?.finishedAt).not.toBeNull();
+      expect(await db.select().from(schema.votes)).toEqual([]);
+      expect(await db.select().from(moderationActions)).toEqual([]);
+    });
+
+    it("refuses anybody else's track, a moderator's and an admin's included", async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy_swagerson');
+      const moderator = await createUser('mod', 'mod');
+      const admin = await createUser('admin', 'admin');
+      const playingTrack = track('aaaaaaaaaaa');
+      resolveTracks(playingTrack);
+      const playing = await requestInQueue(MAIN_STATION_ID, playingTrack.canonicalUrl, nathan);
+
+      for (const who of [swagy, moderator, admin]) {
+        await expect(skipOwnTrack(playing.id, who, db)).rejects.toMatchObject({
+          code: 'NOT_YOUR_TRACK',
+          status: 403,
+        });
+      }
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.id).toBe(playing.id);
+    });
+
+    it('refuses a track that does not exist, or is still waiting', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+      resolveTracks(first, second);
+      const playing = await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+      const waiting = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
+
+      await expect(skipOwnTrack('00000000-0000-4000-8000-0000000000ff', nathan, db)).rejects.toMatchObject({
+        code: 'QUEUE_ITEM_NOT_FOUND',
+      });
+      await expect(skipOwnTrack(waiting.id, nathan, db)).rejects.toMatchObject({ code: 'NOT_PLAYING', status: 409 });
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.id).toBe(playing.id);
+    });
+
+    it('does not take the next track with it once the station has moved on', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const moderator = await createUser('mod', 'mod');
+      const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+      resolveTracks(first, second);
+      // Both are Nathan's, so a stale skip of the first would be his to make on the second.
+      const stale = await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+      const next = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
+
+      await skipCurrentTrack(MAIN_STATION_ID, 'Skipped first', moderator, db);
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.id).toBe(next.id);
+
+      await expect(skipOwnTrack(stale.id, nathan, db)).rejects.toMatchObject({ code: 'NOT_PLAYING', status: 409 });
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.id).toBe(next.id);
+    });
+
+    it('skips once when the same skip arrives twice at the same moment', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [first, second] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+      resolveTracks(first, second);
+      const playing = await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+      const next = await requestInQueue(MAIN_STATION_ID, second.canonicalUrl, nathan);
+
+      const results = await Promise.allSettled([
+        skipOwnTrack(playing.id, nathan, db),
+        skipOwnTrack(playing.id, nathan, db),
+      ]);
+
+      expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({
+        reason: { code: 'NOT_PLAYING' },
+      });
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.id).toBe(next.id);
+    });
+  });
+
+  describe('the station header link', () => {
+    it('is stored with the settings, shown in the snapshot, and taken down with null', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const owner = await createUser('owner', 'admin');
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).settings.headerLink).toBeNull();
+
+      await updateStationSettings(
+        MAIN_STATION_ID,
+        { headerLink: { label: 'Community Puzzle', url: 'https://puzzle.example.dev/' } },
+        owner,
+        db,
+      );
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).settings.headerLink).toEqual({
+        label: 'Community Puzzle',
+        url: 'https://puzzle.example.dev/',
+      });
+
+      // Changing something else leaves the link alone.
+      await updateStationSettings(MAIN_STATION_ID, { skipDownvotes: 4 }, owner, db);
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).settings.headerLink).not.toBeNull();
+
+      await updateStationSettings(MAIN_STATION_ID, { headerLink: null }, owner, db);
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).settings.headerLink).toBeNull();
+    });
+
+    it('refuses another scheme even from a caller that skipped the route', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const owner = await createUser('owner', 'admin');
+      await expect(
+        updateStationSettings(MAIN_STATION_ID, { headerLink: { label: 'x', url: 'javascript:alert(1)' } }, owner, db),
+      ).rejects.toThrow();
+      // And the table itself holds to http and https.
+      await expect(
+        db
+          .update(stationSettings)
+          .set({ headerLinkLabel: 'x', headerLinkUrl: 'javascript:alert(1)' })
+          .where(eq(stationSettings.stationId, MAIN_STATION_ID)),
+      ).rejects.toThrow();
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).settings.headerLink).toBeNull();
+    });
   });
 
   it('blocks a track so it drops out of the queue and cannot be requested again', async () => {
