@@ -4,13 +4,15 @@ import '../styles/global.css';
 
 interface Props {
   title: string;
+  /** The document's class: a transparent OBS source by default. */
+  documentClass?: string;
 }
 
-const { title } = Astro.props;
+const { title, documentClass = 'embed-document' } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en" class="embed-document">
+<html lang="en" class={documentClass}>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width" />

@@ -871,6 +871,7 @@ const CONNECTION_LABELS = {
   'embed-progress': 'Progress bar',
   'embed-queue': 'Upcoming queue',
   'embed-watchers': 'Who is watching',
+  'embed-listen': 'Listen embed on another site',
 } as const;
 
 /**

@@ -124,6 +124,11 @@ interface MediaPlayerProps {
    * search preview plays. The station keeps playing in step underneath.
    */
   silenced?: boolean;
+  /**
+   * The volume, 0 to 100, for an embed with a volume control of its own.
+   * Without it an embedded player plays at full volume.
+   */
+  volume?: number;
   onListeningStarted?: (provider: MediaProvider) => void;
   onPlayerError?: (message: string, provider: MediaProvider | undefined, errorCode?: number) => void;
 }
@@ -197,6 +202,7 @@ export default function MediaPlayer({
   stationLink,
   controls,
   silenced = false,
+  volume: volumeOverride,
   onListeningStarted,
   onPlayerError,
 }: MediaPlayerProps) {
@@ -208,7 +214,10 @@ export default function MediaPlayer({
   /** What the slider shows: nothing while muted, the chosen volume otherwise. */
   const audibleVolume = muted ? 0 : volume;
   /** What the provider is told, which a preview silences too. */
-  const providerVolume = silenced ? 0 : audibleVolume;
+  const providerVolume = silenced ? 0 : (volumeOverride ?? audibleVolume);
+  /** For a player that becomes ready after the volume last changed. */
+  const providerVolumeRef = useRef(providerVolume);
+  providerVolumeRef.current = providerVolume;
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [playerError, setPlayerError] = useState<string | null>(null);
   /**
@@ -376,7 +385,7 @@ export default function MediaPlayer({
             events: {
               onReady: ({ target: readyPlayer }) => {
                 readyPlayer.getIframe().allow = 'autoplay; encrypted-media';
-                readyPlayer.setVolume(providerVolume);
+                readyPlayer.setVolume(providerVolumeRef.current);
                 readyPlayer.unMute();
                 hideCaptions(readyPlayer);
                 keepCaptionsHidden(readyPlayer);
@@ -414,7 +423,7 @@ export default function MediaPlayer({
           const widget = window.SC.Widget(iframe);
           const events = window.SC.Widget.Events;
           widget.bind(events.READY, () => {
-            widget.setVolume(providerVolume);
+            widget.setVolume(providerVolumeRef.current);
             widget.seekTo(desiredPosition() * 1_000);
             widget.play();
           });

@@ -428,6 +428,7 @@ $env:TEST_DATABASE_URL = 'postgresql://dgg_radio:local_only@127.0.0.1:54329/dgg_
 | `/embed/player` | control-free synchronized video and audio for an OBS Browser Source |
 | `/embed/playing` | transparent current-track details for OBS |
 | `/embed/queue` | transparent upcoming station queue for OBS |
+| `/embed/listen` | a small player with its own controls for another site to frame ([Listen embed](docs/listen-embed.md)) |
 | `/auth/callback` | where Destiny returns after sign-in |
 
 ### OBS browser sources

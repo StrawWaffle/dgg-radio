@@ -6,6 +6,7 @@ export const embedConnectionKinds = [
   'embed-progress',
   'embed-queue',
   'embed-watchers',
+  'embed-listen',
 ] as const;
 export type EmbedConnectionKind = (typeof embedConnectionKinds)[number];
 export type ConnectionKind = 'station' | EmbedConnectionKind;
