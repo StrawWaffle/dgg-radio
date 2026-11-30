@@ -161,6 +161,21 @@ export class ConnectionRegistry<Client> {
     return listeners.size;
   }
 
+  /**
+   * The signed-in people with this station open on a listening socket, as
+   * user ids. A socket on another station doesn't count here: the DJ rotation
+   * asks this about the station a seat is in.
+   */
+  signedInUserIds(stationId: string): Set<string> {
+    const ids = new Set<string>();
+    for (const connection of this.connections.values()) {
+      if (connection.stationId === stationId && connection.userId && LISTENER_KINDS.includes(connection.kind)) {
+        ids.add(connection.userId);
+      }
+    }
+    return ids;
+  }
+
   /** Signed-in people in one station, who are the ones a skip ratio counts, or across every station. */
   eligibleVoterCount(stationId?: string): number {
     const users = new Set<string>();

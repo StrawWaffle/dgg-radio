@@ -309,6 +309,13 @@
       "when": 1796046917768,
       "tag": "0043_skipped_by",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796053348613,
+      "tag": "0044_away_from_queue",
+      "breakpoints": true
     }
   ]
 }

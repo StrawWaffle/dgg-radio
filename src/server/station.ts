@@ -39,6 +39,7 @@ import {
 } from './db/schema';
 import { getEnv } from './env';
 import { listJammers } from './community';
+import { usersWithSocket } from './presence';
 import { randomInt } from 'node:crypto';
 import { formatDuration } from '../shared/duration';
 import { enrichTrack } from './enrichment';
@@ -209,8 +210,58 @@ async function activeQueueRows(stationId: string, db: Executor): Promise<QueueRo
   return rows.map(toQueueRow);
 }
 
-/** The first track of whoever is at the front of the rotation. */
+/**
+ * Seats whose holder has not been seen on the site for the station's away
+ * grace, with whether they are also past its removal time. Across every
+ * station, or one. Whether they have the station open on a socket is the
+ * caller's to check (`awayIn`), since the sockets are in memory.
+ */
+async function staleSeats(db: Executor, stationId?: string) {
+  return db
+    .select({
+      userId: stationSeats.userId,
+      stationId: stationSeats.stationId,
+      dueForRemoval: sql<boolean>`${stationSettings.awayRemovalMinutes} > 0
+        and ${users.lastSeenAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes})`,
+    })
+    .from(stationSeats)
+    .innerJoin(users, eq(users.id, stationSeats.userId))
+    .innerJoin(stationSettings, eq(stationSettings.stationId, stationSeats.stationId))
+    .where(
+      and(
+        stationId === undefined ? undefined : eq(stationSeats.stationId, stationId),
+        sql`${users.lastSeenAt} < now() - make_interval(mins => ${stationSettings.awayGraceMinutes})`,
+      ),
+    );
+}
+
+/**
+ * A seat holder is away from a station when they have no socket open on it
+ * and the site has not seen them (`users.last_seen_at`, which every snapshot
+ * they load moves on) for the station's grace.
+ */
+function awayIn<T extends { userId: string; stationId: string }>(seats: T[]): T[] {
+  const sockets = new Map<string, ReadonlySet<string>>();
+  return seats.filter(({ userId, stationId }) => {
+    if (!sockets.has(stationId)) sockets.set(stationId, usersWithSocket(stationId));
+    return !sockets.get(stationId)!.has(userId);
+  });
+}
+
+/** Who holds a seat in this station and is away from it now. */
+export async function awaySeatHolders(stationId: string, db: Executor = getDatabase()): Promise<Set<string>> {
+  return new Set(awayIn(await staleSeats(db, stationId)).map(({ userId }) => userId));
+}
+
+/**
+ * The first track of whoever is at the front of the rotation and here. An
+ * away seat holder is passed over without losing their place, so they play
+ * next once they are back. When everyone waiting is away, the front seat plays
+ * anyway, as it would with nobody away: the station keeps going for whoever is
+ * listening without a seat, and removal clears the seats in time.
+ */
 async function nextQueuedRow(stationId: string, db: Database): Promise<QueueRow | null> {
+  const away = [...(await awaySeatHolders(stationId, db))];
   const [row] = await selectQueueRows(db)
     .where(
       and(
@@ -219,7 +270,13 @@ async function nextQueuedRow(stationId: string, db: Database): Promise<QueueRow 
         isNotNull(stationSeats.seq),
       ),
     )
-    .orderBy(asc(stationSeats.seq), asc(queueItems.position), asc(queueItems.requestedAt))
+    .orderBy(
+      // Present seats first. With nobody away there is nothing to sort by.
+      ...(away.length > 0 ? [asc(inArray(queueItems.requestedByUserId, away))] : []),
+      asc(stationSeats.seq),
+      asc(queueItems.position),
+      asc(queueItems.requestedAt),
+    )
     .limit(1);
   return row ? toQueueRow(row) : null;
 }
@@ -308,6 +365,8 @@ async function getSettings(stationId: string, db: Database) {
       revealRequester: stationSettings.revealRequester,
       headerLinkLabel: stationSettings.headerLinkLabel,
       headerLinkUrl: stationSettings.headerLinkUrl,
+      awayGraceMinutes: stationSettings.awayGraceMinutes,
+      awayRemovalMinutes: stationSettings.awayRemovalMinutes,
     })
     .from(stationSettings)
     .where(eq(stationSettings.stationId, stationId));
@@ -1063,6 +1122,72 @@ export async function kickFromQueue(
   });
 }
 
+const AWAY_NOTICE = 'You were away, so you left the queue. Join again to get a turn.';
+
+/**
+ * In memory, which seat holders each station showed as away at the last sweep,
+ * so a sweep moves the revision only when that changes.
+ */
+const awayAtLastSweep = new Map<string, string>();
+
+/**
+ * Run on an interval by the API process, not per request. Gives up the seat of
+ * everyone away past their station's removal time, as though they had pressed
+ * Leave queue (their own queue keeps its tracks, and `users.queue_notice` tells
+ * them once), and moves the revision of each station whose away marks changed,
+ * so the queue display and Glorp's revision poll catch up. Says which stations
+ * changed.
+ */
+export async function sweepAwaySeats(db: Database = getDatabase()): Promise<string[]> {
+  const away = awayIn(await staleSeats(db));
+  const changed = new Set<string>();
+  const left = new Set<(typeof away)[number]>();
+
+  for (const seat of away.filter(({ dueForRemoval }) => dueForRemoval)) {
+    const gone = await db.transaction(async (transaction) => {
+      await lockStation(seat.stationId, transaction);
+      // Seen again since the read above means they came back: the seat stays.
+      const [deleted] = await transaction
+        .delete(stationSeats)
+        .where(
+          and(
+            eq(stationSeats.userId, seat.userId),
+            eq(stationSeats.stationId, seat.stationId),
+            sql`exists (select 1 from ${users} join ${stationSettings} on ${stationSettings.stationId} = ${seat.stationId}
+              where ${users.id} = ${seat.userId} and ${stationSettings.awayRemovalMinutes} > 0
+              and ${users.lastSeenAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes}))`,
+          ),
+        )
+        .returning({ userId: stationSeats.userId });
+      if (!deleted) return false;
+      await transaction.update(users).set({ queueNotice: AWAY_NOTICE }).where(eq(users.id, seat.userId));
+      await bumpRevision(seat.stationId, transaction);
+      return true;
+    });
+    if (gone) {
+      left.add(seat);
+      changed.add(seat.stationId);
+    }
+  }
+
+  const stillAway = new Map<string, string[]>();
+  for (const seat of away) {
+    if (left.has(seat)) continue;
+    stillAway.set(seat.stationId, [...(stillAway.get(seat.stationId) ?? []), seat.userId]);
+  }
+  for (const stationId of new Set([...awayAtLastSweep.keys(), ...stillAway.keys()])) {
+    const now = (stillAway.get(stationId) ?? []).sort().join(',');
+    if (now === (awayAtLastSweep.get(stationId) ?? '')) continue;
+    if (now) awayAtLastSweep.set(stationId, now);
+    else awayAtLastSweep.delete(stationId);
+    if (!changed.has(stationId)) {
+      await bumpRevision(stationId, db);
+      changed.add(stationId);
+    }
+  }
+  return [...changed];
+}
+
 /** Whether someone holds a seat in a station's rotation, or in any when no station is named. */
 export async function isInQueue(
   userId: string,
@@ -1702,6 +1827,8 @@ export type StationSettingsPatch = Partial<{
   skipRatioPercent: number;
   revealRequester: boolean;
   headerLink: StationLink | null;
+  awayGraceMinutes: number;
+  awayRemovalMinutes: number;
 }>;
 
 export async function updateStationSettings(
@@ -1717,6 +1844,20 @@ export async function updateStationSettings(
   // this can store an address the header would refuse to show.
   const { headerLink, ...columns } = patch;
   const link = headerLink === undefined || headerLink === null ? headerLink : stationLinkSchema.parse(headerLink);
+  if (patch.awayGraceMinutes !== undefined || patch.awayRemovalMinutes !== undefined) {
+    const stored = await getSettings(stationId, db);
+    const grace = patch.awayGraceMinutes ?? stored.awayGraceMinutes;
+    const removal = patch.awayRemovalMinutes ?? stored.awayRemovalMinutes;
+    if (grace < 1 || grace > 60) {
+      throw new StationError('INVALID_AWAY_GRACE', 'Someone counts as away after 1 to 60 minutes.');
+    }
+    if (removal !== 0 && (removal < grace || removal > 240)) {
+      throw new StationError(
+        'INVALID_AWAY_REMOVAL',
+        `Leaving the queue takes ${grace} to 240 minutes, no less than counting as away, or 0 for never.`,
+      );
+    }
+  }
   await db
     .update(stationSettings)
     .set({
@@ -1781,7 +1922,7 @@ export async function getStationSnapshot(
     queueNotice = result.rows[0]?.queue_notice ?? null;
   }
 
-  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole, previous] = await Promise.all([
+  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole, previous, away] = await Promise.all([
     db
       .select({ slug: stations.slug, name: stations.name, owner: stationOwnerName() })
       .from(stations)
@@ -1811,6 +1952,7 @@ export async function getStationSnapshot(
     me ? listMyNotices(me.id, db) : [],
     stationRoleOf(me, stationId, db),
     previousTrack(stationId, db),
+    awaySeatHolders(stationId, db),
   ]);
 
   if (!station) throw new StationError('STATION_NOT_FOUND', 'That station does not exist.', 404);
@@ -1868,7 +2010,10 @@ export async function getStationSnapshot(
           db,
         )
       : null,
-    queue: stationQueueRows.map((row) => hide(byId.get(row.id)!, false)),
+    queue: stationQueueRows.map((row) => ({
+      ...hide(byId.get(row.id)!, false),
+      away: away.has(row.requestedBy.id),
+    })),
     myQueue: myQueueRows.map((row) => byId.get(row.id)!),
     myNotices,
     selectorStats: stats,

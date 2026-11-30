@@ -1,0 +1,4 @@
+ALTER TABLE "station_settings" ADD COLUMN "away_grace_minutes" integer DEFAULT 5 NOT NULL;--> statement-breakpoint
+ALTER TABLE "station_settings" ADD COLUMN "away_removal_minutes" integer DEFAULT 30 NOT NULL;--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_away_grace" CHECK ("station_settings"."away_grace_minutes" between 1 and 60);--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_away_removal" CHECK ("station_settings"."away_removal_minutes" = 0 or "station_settings"."away_removal_minutes" between "station_settings"."away_grace_minutes" and 240);

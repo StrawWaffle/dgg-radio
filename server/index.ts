@@ -12,7 +12,9 @@ import {
   currentRevision,
   ensureStationExists,
   listStationIds,
+  sweepAwaySeats,
 } from '../src/server/station';
+import { setSocketPresence } from '../src/server/presence';
 import { findStationIdBySlug, MAIN_STATION_ID } from '../src/server/stations';
 import { stationConnectionRequestSchema } from '../src/shared/stationConnection';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -20,6 +22,8 @@ import { ConnectionRegistry } from './connections';
 
 const env = getEnv();
 const connections = new ConnectionRegistry<WebSocket>();
+// The DJ rotation asks who has a station open when it decides whose turn it is.
+setSocketPresence((stationId) => connections.signedInUserIds(stationId));
 const processStartedAt = new Date();
 let clockChecks = 0;
 let clockAdvances = 0;
@@ -271,6 +275,24 @@ const clock = setInterval(() => {
     });
 }, 1_000);
 
+// Away seat holders: once every 30 s, those gone past their station's removal
+// time leave the queue, and stations whose away marks changed get a new
+// revision. Passing someone over needs no clock; the rotation checks when it
+// picks the next turn.
+let awayBusy = false;
+const awayClock = setInterval(() => {
+  if (awayBusy) return;
+  awayBusy = true;
+  void sweepAwaySeats()
+    .then((changed) => {
+      for (const stationId of changed) broadcastStationChanged(stationId);
+    })
+    .catch((error) => console.error('Away sweep failed', error))
+    .finally(() => {
+      awayBusy = false;
+    });
+}, 30_000);
+
 let shuttingDown = false;
 async function shutdown(): Promise<void> {
   if (shuttingDown) return;
@@ -278,6 +300,7 @@ async function shutdown(): Promise<void> {
   clearInterval(clock);
   clearInterval(watchersClock);
   clearInterval(heartbeat);
+  clearInterval(awayClock);
   watchTracker.stop();
   for (const client of connections.clients()) client.close(1001, 'Server shutting down');
   await new Promise<void>((resolve) => server.close(() => resolve()));

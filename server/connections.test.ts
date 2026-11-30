@@ -155,6 +155,22 @@ describe('presence', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it('says who has a station open, signed in, on that station only, whether or not they play it', () => {
+    const registry = new ConnectionRegistry<object>();
+    const tab = {};
+    registry.add(tab, { kind: 'station', stationId: 'station-a', userId: 'user-1', username: 'one', visitorId: 'visitor-1' });
+    registry.add({}, { kind: 'embed-listen', stationId: 'station-a', userId: 'user-2', username: 'two', visitorId: null });
+    registry.add({}, { kind: 'station', stationId: 'station-b', userId: 'user-3', username: 'three', visitorId: 'visitor-3' });
+    registry.add({}, { kind: 'station', stationId: 'station-a', userId: null, username: null, visitorId: 'visitor-4' });
+    registry.add({}, { kind: 'embed-queue', stationId: 'station-a', userId: 'user-5', username: 'five', visitorId: null });
+
+    expect([...registry.signedInUserIds('station-a')].sort()).toEqual(['user-1', 'user-2']);
+    expect([...registry.signedInUserIds('station-b')]).toEqual(['user-3']);
+
+    registry.delete(tab);
+    expect([...registry.signedInUserIds('station-a')]).toEqual(['user-2']);
+  });
+
   it('lists a signed-in listener while they say they are playing, and drops them when they stop', () => {
     const registry = new ConnectionRegistry<object>();
     const client = {};

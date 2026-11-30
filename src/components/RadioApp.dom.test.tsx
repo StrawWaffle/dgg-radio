@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { QueueItem, StationSnapshot } from '../shared/contracts';
+import type { QueueItem, StationQueueEntry, StationSnapshot } from '../shared/contracts';
 import RadioApp from './RadioApp';
 
 const API = 'http://api.test';
@@ -65,6 +65,8 @@ function snapshot(slug: string, name: string): StationSnapshot {
       skipRatioPercent: 50,
       revealRequester: true,
       headerLink: null,
+      awayGraceMinutes: 5,
+      awayRemovalMinutes: 30,
     },
     me: session.me,
     myStationRole: null,
@@ -452,8 +454,8 @@ describe('arranging the station page', () => {
 
 describe('the queue while someone is playing', () => {
   const person = (id: string, username: string) => ({ ...listener, id, username });
-  const track = (id: string, title: string, by: ReturnType<typeof person>) =>
-    ({ ...current, id, media: { ...current.media, id: `${id.slice(0, -1)}9`, title }, requestedBy: by }) as unknown as QueueItem;
+  const track = (id: string, title: string, by: ReturnType<typeof person>, away = false) =>
+    ({ ...current, id, media: { ...current.media, id: `${id.slice(0, -1)}9`, title }, requestedBy: by, away }) as unknown as StationQueueEntry;
 
   it("marks the playing listener's next track and shows where newcomers join", async () => {
     const bob = person('44444444-4444-4444-8444-444444444444', 'Bob');
@@ -474,6 +476,22 @@ describe('the queue while someone is playing', () => {
     const carolRow = screen.getByText('Carol Song').closest('li')!;
     expect(carolRow.textContent).not.toContain('playing now');
     expect(screen.getAllByText('New listeners join here')).toHaveLength(1);
+  });
+
+  it('marks a requester who is away, and nobody else', async () => {
+    const bob = person('44444444-4444-4444-8444-444444444444', 'Bob');
+    const carol = person('55555555-5555-4555-8555-555555555555', 'Carol');
+    station = {
+      queue: [
+        track('66666666-6666-4666-8666-666666666666', 'Carol Song', carol, true),
+        track('77777777-7777-4777-8777-777777777777', 'Bob Song', bob),
+      ],
+    };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const carolRow = (await screen.findByText('Carol Song')).closest('li')!;
+    expect(carolRow.querySelector('.queue-away')?.textContent).toBe('away');
+    expect(screen.getByText('Bob Song').closest('li')!.querySelector('.queue-away')).toBeNull();
   });
 });
 

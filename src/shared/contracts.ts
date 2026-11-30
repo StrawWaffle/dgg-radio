@@ -310,6 +310,10 @@ export const stationSettingsSchema = z.object({
   revealRequester: z.boolean().optional(),
   /** Null takes the link down. */
   headerLink: stationLinkSchema.nullable().optional(),
+  /** Minutes unseen before a seat holder's turn is passed over. */
+  awayGraceMinutes: z.number().int().min(1).max(60).optional(),
+  /** Minutes unseen before an away seat holder leaves the queue; 0 never. At least the grace, checked with it. */
+  awayRemovalMinutes: z.number().int().min(0).max(240).optional(),
 });
 
 /** A country YouTube will run its availability checks against. */
@@ -525,6 +529,15 @@ export interface QueueItem {
   upvotes: number;
   downvotes: number;
   myVote: -1 | 0 | 1;
+}
+
+/**
+ * A track in the station's up-next. `away`: its requester has been gone longer
+ * than the station's away grace, so the rotation passes over their turn until
+ * they are back.
+ */
+export interface StationQueueEntry extends QueueItem {
+  away: boolean;
 }
 
 export interface SelectorStats {
@@ -1067,6 +1080,10 @@ export interface StationSnapshot {
     revealRequester: boolean;
     /** The station's own link in the page header, or null for none. */
     headerLink: StationLink | null;
+    /** Minutes a seat holder can be gone before the rotation passes over their turn. */
+    awayGraceMinutes: number;
+    /** Minutes gone before an away seat holder leaves the queue; 0 never removes them. */
+    awayRemovalMinutes: number;
   };
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */
@@ -1092,7 +1109,7 @@ export interface StationSnapshot {
    */
   currentGenres: TrackGenres | null;
   /** One track per person waiting, in the order the station will reach them. */
-  queue: QueueItem[];
+  queue: StationQueueEntry[];
   /** Everything the signed-in user has waiting, in their own order. */
   myQueue: QueueItem[];
   /** Unread explanations for the signed-in user's own requests, newest first. */

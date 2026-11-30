@@ -94,7 +94,8 @@ cached.
 This is the expensive one, which is why the revision exists. Signed in it runs
 about 19 statements: the session and slug lookups, four
 `insert ... on conflict do nothing` that make sure the station's rows exist,
-an `update users` that records `last_seen_at`, and then the station, its
+an `update users` that records `last_seen_at` (which also keeps a listener
+in the queue from counting as away: the card's fetches count), and then the station, its
 state, settings, queue, the person's queue, rules, notices, role, votes, tuned
 station and rotation seat. One of them is the station's all-time top
 selectors (`selectorStats`), an aggregate over every play the station has had
@@ -135,15 +136,19 @@ What the bar uses from it:
   is `null` for a vote. The requester's name shows here even on a station
   that hides requesters: the track has ended, and the station shows the name
   in a track's last seconds anyway. One indexed read per snapshot.
-- `queue`: the station's up-next, one track per person, in the order the
-  station reaches them.
+- `queue`: the station's up-next, one track per person, in seat order. Each
+  entry is a `QueueItem` plus `away`: its requester is away (no station page
+  open on this station and not seen for the station's away grace), so the
+  station passes over their turn, keeping their place, until they are back.
+  The station shows "away" next to the name. The marks follow the revision:
+  a sweep every 30 s moves it when someone becomes away or comes back.
 - `myQueue`: everything the listener has waiting, in their own order. It is
   their queue wherever it waits, which may be another station.
 - `inQueue`: whether they hold a seat in this station's rotation. Adding
   tracks doesn't take a seat; only Join queue does.
 - `tunedStation`: where their requests go.
 - `queueNotice`: a one-time message, such as a mod taking them out of the
-  rotation. Reading the snapshot hands it over and clears it on the server, so
+  rotation or the station letting go of their seat after they were away. Reading the snapshot hands it over and clears it on the server, so
   the bar must show it when it is non-null, or the listener never sees it.
 - `myNotices`: why their own tracks were removed, newest first. Dismiss one
   with `DELETE /api/queue/:id/notice`.

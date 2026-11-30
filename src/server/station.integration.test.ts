@@ -73,6 +73,8 @@ const { listPlaylistTrackUrls, MediaLookupError } = await import('./media');
 const {
   advanceCurrentTrack,
   advanceIfExpired,
+  awaySeatHolders,
+  sweepAwaySeats,
   clearUserQueue,
   dismissQueueNotice,
   moveMyTracks,
@@ -112,6 +114,7 @@ const {
   revertRuleChange,
 } = await import('./rules');
 const schema = await import('./db/schema');
+const { setSocketPresence } = await import('./presence');
 const { clearQueueJobs, dismissQueueJob, needsConfirmation, providerPlaylistSource, settledQueueJob, startQueueJob } =
   await import('./queue-jobs');
 const { jobs } = await import('./queue-job-registry');
@@ -155,6 +158,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     cachedUrls.clear();
     clearQueueJobs();
     playbackIssues.clear();
+    setSocketPresence(() => new Set());
   });
 
   /** A station besides the main one, with its settings and state in place. */
@@ -1869,6 +1873,206 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
 
       expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current).toBeNull();
       expect((await getStationSnapshot(other, null, 0, db)).current?.id).toBe(inOther.id);
+    });
+  });
+
+  describe('away from the queue', () => {
+    /** Last seen on the site this many minutes ago. */
+    async function lastSeen(user: AuthenticatedUser, minutesAgo: number) {
+      await db
+        .update(users)
+        .set({ lastSeenAt: sql`now() - make_interval(mins => ${minutesAgo})` })
+        .where(eq(users.id, user.id));
+    }
+    /** Who has which station open on a socket, as the API process would say. */
+    function sockets(open: Record<string, AuthenticatedUser[]>) {
+      setSocketPresence((stationId) => new Set((open[stationId] ?? []).map(({ id }) => id)));
+    }
+    const titles = (items: { media: { title: string } }[]) => items.map((item) => item.media.title);
+    const seatOf = async (user: AuthenticatedUser) =>
+      db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, user.id));
+
+    /** Nathan playing with a second track; swagy then carol waiting, in that order. */
+    async function threeInLine() {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy');
+      const carol = await createUser('carol');
+      const tracks = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb'), track('ccccccccccc'), track('ddddddddddd')];
+      resolveTracks(...tracks);
+      const playing = await requestInQueue(MAIN_STATION_ID, tracks[0]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[1]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[2]!.canonicalUrl, swagy);
+      await requestInQueue(MAIN_STATION_ID, tracks[3]!.canonicalUrl, carol);
+      return { nathan, swagy, carol, playing };
+    }
+
+    it('counts a seat holder as away with no socket on that station and not seen for the grace', async () => {
+      const other = await createStation('other');
+      const { swagy, carol } = await threeInLine();
+
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set());
+
+      await lastSeen(swagy, 6);
+      await lastSeen(carol, 4);
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set([swagy.id]));
+
+      // A socket on another station is not this one.
+      sockets({ [other]: [swagy] });
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set([swagy.id]));
+
+      // The station open on a socket is here, however long since a snapshot.
+      sockets({ [MAIN_STATION_ID]: [swagy] });
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set());
+
+      // The grace is the station's own.
+      sockets({});
+      await updateStationSettings(MAIN_STATION_ID, { awayGraceMinutes: 10 }, await createUser('owner', 'admin'), db);
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set());
+    });
+
+    it('marks away requesters in the station queue', async () => {
+      const { swagy } = await threeInLine();
+      await lastSeen(swagy, 6);
+      const seen = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(seen.queue.map(({ media: { title }, away }) => [title, away])).toEqual([
+        ['Track ccccccccccc', true],
+        ['Track ddddddddddd', false],
+        ['Track bbbbbbbbbbb', false],
+      ]);
+    });
+
+    it('passes over an away turn, keeping their seat and place, and plays it once they are back', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      await lastSeen(swagy, 6);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      let seen = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(seen.current?.requestedBy?.id).toBe(carol.id);
+      // Swagy is still at the front, then nathan; carol is playing.
+      expect(titles(seen.queue)).toEqual(['Track ccccccccccc', 'Track bbbbbbbbbbb']);
+      expect(await seatOf(swagy)).toHaveLength(1);
+
+      // Still away: nathan's turn comes next.
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, seen.current!.id, db);
+      seen = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(seen.current?.requestedBy?.id).toBe(nathan.id);
+      expect(titles(seen.queue)).toEqual(['Track ccccccccccc']);
+
+      // Back (loading the station), swagy plays straight after.
+      await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set());
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, seen.current!.id, db);
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('plays the front seat anyway when everyone waiting is away', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      for (const user of [nathan, swagy, carol]) await lastSeen(user, 20);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      const seen = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(seen.current?.requestedBy?.id).toBe(swagy.id);
+      // Nathan's turn ended as always, sending him to the back.
+      expect(titles(seen.queue)).toEqual(['Track ddddddddddd', 'Track bbbbbbbbbbb']);
+    });
+
+    it('takes someone away past the removal time out of the queue, keeping their tracks, and tells them once', async () => {
+      const { swagy, carol } = await threeInLine();
+      await lastSeen(swagy, 31);
+      await lastSeen(carol, 29);
+
+      const changed = await sweepAwaySeats(db);
+      expect(changed).toContain(MAIN_STATION_ID);
+      expect(await seatOf(swagy)).toEqual([]);
+      expect(await seatOf(carol)).toHaveLength(1);
+      // Away still, not yet gone.
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set([carol.id]));
+
+      const told = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+      expect(told.inQueue).toBe(false);
+      expect(titles(told.myQueue)).toEqual(['Track ccccccccccc']);
+      expect(told.queueNotice).toBe('You were away, so you left the queue. Join again to get a turn.');
+      expect((await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db)).queueNotice).toBeNull();
+
+      // Nothing new on the next sweep, so no new revision.
+      expect(await sweepAwaySeats(db)).toEqual([]);
+      await joinQueue(MAIN_STATION_ID, swagy, db);
+      expect(await seatOf(swagy)).toHaveLength(1);
+    });
+
+    it('keeps the seat of someone with the station open, or when the station never removes', async () => {
+      const { swagy, carol } = await threeInLine();
+      await lastSeen(swagy, 300);
+      await lastSeen(carol, 300);
+      sockets({ [MAIN_STATION_ID]: [swagy] });
+      await sweepAwaySeats(db);
+      expect(await seatOf(swagy)).toHaveLength(1);
+      expect(await seatOf(carol)).toEqual([]);
+
+      sockets({});
+      await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 0 }, await createUser('owner', 'admin'), db);
+      await sweepAwaySeats(db);
+      expect(await seatOf(swagy)).toHaveLength(1);
+      expect(await awaySeatHolders(MAIN_STATION_ID, db)).toEqual(new Set([swagy.id]));
+    });
+
+    it('moves the revision when someone becomes away or comes back, so pollers see the mark', async () => {
+      const { swagy } = await threeInLine();
+      await sweepAwaySeats(db);
+      const before = (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision;
+      await lastSeen(swagy, 6);
+      expect(await sweepAwaySeats(db)).toEqual([MAIN_STATION_ID]);
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision).toBe(before + 1);
+      expect(await sweepAwaySeats(db)).toEqual([]);
+      await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+      expect(await sweepAwaySeats(db)).toEqual([MAIN_STATION_ID]);
+    });
+
+    describe('settings', () => {
+      it('defaults to 5 minutes away and 30 to leave', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const { settings } = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+        expect([settings.awayGraceMinutes, settings.awayRemovalMinutes]).toEqual([5, 30]);
+      });
+
+      it('stores valid times, logs the change, and refuses removal shorter than the grace', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const owner = await createUser('owner', 'admin');
+        await updateStationSettings(MAIN_STATION_ID, { awayGraceMinutes: 15, awayRemovalMinutes: 0 }, owner, db);
+        let { settings } = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+        expect([settings.awayGraceMinutes, settings.awayRemovalMinutes]).toEqual([15, 0]);
+        const [logged] = await db
+          .select()
+          .from(moderationActions)
+          .where(eq(moderationActions.action, 'update_settings'));
+        expect(logged?.details).toMatchObject({ awayGraceMinutes: 15, awayRemovalMinutes: 0 });
+
+        // Checked against the stored grace when only the removal changes.
+        await expect(
+          updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 10 }, owner, db),
+        ).rejects.toMatchObject({ code: 'INVALID_AWAY_REMOVAL' });
+        await expect(
+          updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 241 }, owner, db),
+        ).rejects.toMatchObject({ code: 'INVALID_AWAY_REMOVAL' });
+        await expect(
+          updateStationSettings(MAIN_STATION_ID, { awayGraceMinutes: 61 }, owner, db),
+        ).rejects.toMatchObject({ code: 'INVALID_AWAY_GRACE' });
+        await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 15 }, owner, db);
+        ({ settings } = await getStationSnapshot(MAIN_STATION_ID, null, 0, db));
+        expect(settings.awayRemovalMinutes).toBe(15);
+      });
+
+      it('has the database refuse times the settings form would refuse', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const set = (values: Partial<typeof stationSettings.$inferInsert>) =>
+          db.update(stationSettings).set(values).where(eq(stationSettings.stationId, MAIN_STATION_ID));
+        await expect(set({ awayGraceMinutes: 0 })).rejects.toThrow();
+        await expect(set({ awayGraceMinutes: 10, awayRemovalMinutes: 9 })).rejects.toThrow();
+        await expect(set({ awayRemovalMinutes: 241 })).rejects.toThrow();
+        await set({ awayGraceMinutes: 60, awayRemovalMinutes: 0 });
+        await set({ awayGraceMinutes: 60, awayRemovalMinutes: 60 });
+      });
     });
   });
 });

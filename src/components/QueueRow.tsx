@@ -33,6 +33,8 @@ export interface QueueRowProps {
   canMoveBottom?: boolean;
   /** Set on the track of whoever is playing now, which waits at the back. */
   onAirNote?: string;
+  /** Its requester is away, so the rotation passes over their turn until they are back. */
+  away?: boolean;
   /** For the listener's own queue: whether this row is selected, and how a click on its empty area changes that. */
   selection?: RowSelect;
   /** A drag handle ahead of the artwork, with what the sortable list needs on the row. */
@@ -55,6 +57,7 @@ export default function QueueRow({
   canMoveTop,
   canMoveBottom,
   onAirNote,
+  away = false,
   selection,
   drag,
 }: QueueRowProps) {
@@ -91,6 +94,14 @@ export default function QueueRow({
             </a>
           ) : (
             <em>requester hidden</em>
+          )}
+          {away && (
+            <span
+              className="queue-away"
+              title="Not here for a while, so their turn is passed over until they come back"
+            >
+              away
+            </span>
           )}
         </span>
         {onAirNote && <span className="queue-on-air-note">{onAirNote}</span>}

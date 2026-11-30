@@ -609,6 +609,13 @@ export const stationSettings = pgTable(
      */
     headerLinkLabel: text('header_link_label'),
     headerLinkUrl: text('header_link_url'),
+    /**
+     * A seat holder with no socket open on the station and not seen for this
+     * long is away: the rotation passes over their turn until they are back.
+     */
+    awayGraceMinutes: integer('away_grace_minutes').notNull().default(5),
+    /** Not seen for this long, an away seat holder leaves the queue. 0 never removes. */
+    awayRemovalMinutes: integer('away_removal_minutes').notNull().default(30),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
   },
@@ -632,6 +639,11 @@ export const stationSettings = pgTable(
     check(
       'station_settings_header_link_shape',
       sql`${table.headerLinkUrl} is null or (char_length(${table.headerLinkLabel}) between 1 and 40 and ${table.headerLinkUrl} ~ '^https?://')`,
+    ),
+    check('station_settings_away_grace', sql`${table.awayGraceMinutes} between 1 and 60`),
+    check(
+      'station_settings_away_removal',
+      sql`${table.awayRemovalMinutes} = 0 or ${table.awayRemovalMinutes} between ${table.awayGraceMinutes} and 240`,
     ),
   ],
 );

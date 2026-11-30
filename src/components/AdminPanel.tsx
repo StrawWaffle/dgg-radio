@@ -2948,6 +2948,36 @@ function SettingsSection({
           </small>
         </label>
 
+        <label>
+          Away after (minutes)
+          <input
+            type="number"
+            min={1}
+            max={60}
+            value={draft.awayGraceMinutes}
+            onChange={(event) => setDraft({ ...draft, awayGraceMinutes: Number(event.currentTarget.value) })}
+          />
+          <small>
+            Someone in the queue with the station closed this long is away: their turn is passed over,
+            keeping their place, until they come back. 1 to 60.
+          </small>
+        </label>
+
+        <label>
+          Leave the queue after (minutes)
+          <input
+            type="number"
+            min={0}
+            max={240}
+            value={draft.awayRemovalMinutes}
+            onChange={(event) => setDraft({ ...draft, awayRemovalMinutes: Number(event.currentTarget.value) })}
+          />
+          <small>
+            Gone this long, they leave the queue and keep their tracks. At least the away time and up to
+            240, or 0 to only pass them over.
+          </small>
+        </label>
+
         <button type="submit" disabled={busy}>
           <Check size={16} /> Save settings
         </button>

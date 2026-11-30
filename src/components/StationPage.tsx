@@ -921,6 +921,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         canMoveTop={moderator && canMoveStationItem(station, item, index, 'top')}
                         canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
                         onAirNote={onAir ? `${item.requestedBy?.username ?? 'This listener'} is playing now, so their next track waits for everyone else's turn` : undefined}
+                        away={item.away}
                       />
                     </Fragment>
                   );

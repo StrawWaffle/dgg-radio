@@ -17,3 +17,22 @@ export function listenersTag(nicks: readonly string[]): string {
   }
   return hash.toString(16).padStart(8, '0');
 }
+
+/**
+ * Who has a station open right now: the signed-in people with a listening
+ * socket on it. The sockets live in the API process (server/connections.ts),
+ * which installs this at start; until then, and in tests that don't set it,
+ * nobody has one and only `users.last_seen_at` counts.
+ */
+type SocketPresence = (stationId: string) => ReadonlySet<string>;
+
+let socketPresence: SocketPresence = () => new Set();
+
+export function setSocketPresence(presence: SocketPresence): void {
+  socketPresence = presence;
+}
+
+/** The ids of the signed-in people with this station open on a socket. */
+export function usersWithSocket(stationId: string): ReadonlySet<string> {
+  return socketPresence(stationId);
+}

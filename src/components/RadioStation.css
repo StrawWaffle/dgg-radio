@@ -767,6 +767,14 @@
   color: var(--muted);
 }
 
+.queue-copy .queue-away {
+  margin-left: 7px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  color: var(--faint);
+  font-size: 12px;
+}
+
 .row-controls {
   display: flex;
   align-items: center;
