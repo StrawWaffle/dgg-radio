@@ -2978,6 +2978,51 @@ function SettingsSection({
           </small>
         </label>
 
+        <label>
+          Ask "Keep my spot?" after (idle minutes)
+          <input
+            type="number"
+            min={0}
+            max={240}
+            value={draft.afkMinutes}
+            onChange={(event) => setDraft({ ...draft, afkMinutes: Number(event.currentTarget.value) })}
+          />
+          <small>
+            Someone in the queue who hasn't voted, requested, saved or changed their queue or playlists for
+            this long is asked whether to keep their spot as their turn comes near. 10 to 240, or 0 to never ask.
+          </small>
+        </label>
+
+        <label>
+          Time to answer (minutes)
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={draft.stillHereAnswerMinutes}
+            onChange={(event) =>
+              setDraft({ ...draft, stillHereAnswerMinutes: Number(event.currentTarget.value) })
+            }
+          />
+          <small>
+            Unanswered by then, their turn is passed over like an away person's, keeping their place. An answer
+            later still puts them back in turn. 1 to 10.
+          </small>
+        </label>
+
+        <label className="admin-check">
+          <input
+            type="checkbox"
+            checked={draft.countChatActivity}
+            onChange={(event) => setDraft({ ...draft, countChatActivity: event.currentTarget.checked })}
+          />
+          Count chat messages as activity
+          <small>
+            A public destiny.gg chat message from someone in the queue counts as being here. Only the time of
+            their last message is kept, in the server's memory; nothing is stored.
+          </small>
+        </label>
+
         <button type="submit" disabled={busy}>
           <Check size={16} /> Save settings
         </button>

@@ -27,6 +27,19 @@ vi.mock('./station', async (importOriginal) => ({
   voteOnCurrentTrack: vi.fn(),
   withdrawQueuedTracks: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
   moveMyTracks: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+  recordActivity: vi.fn().mockResolvedValue(null),
+  enqueueMedia: vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000002', provider: 'youtube', durationSeconds: 200 }),
+  joinQueue: vi.fn(),
+  leaveQueue: vi.fn(),
+  tuneIn: vi.fn(),
+  moveQueue: vi.fn().mockResolvedValue({ from: null, tracks: [] }),
+  shuffleMyQueue: vi.fn().mockResolvedValue('00000000-0000-4000-8000-000000000001'),
+  getStationSnapshot: vi.fn().mockResolvedValue({ revision: 1 }),
+}));
+
+vi.mock('./legacy', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./legacy')>()),
+  enqueueLegacyPlay: vi.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000002', provider: 'youtube', durationSeconds: 200 }),
 }));
 
 vi.mock('./rules', async (importOriginal) => ({
@@ -61,6 +74,7 @@ vi.mock('./queue-jobs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./queue-jobs')>()),
   dismissQueueJob: vi.fn(),
   startQueueJob: vi.fn(),
+  providerPlaylistSource: vi.fn(),
 }));
 
 vi.mock('./storage', () => ({
@@ -75,6 +89,13 @@ vi.mock('./playlists', async (importOriginal) => ({
   playlistQueueSource: vi.fn(),
   queuePlaylistTrack: vi.fn(),
   removePlaylistTracks: vi.fn(),
+  importQueupPlaylists: vi.fn().mockResolvedValue({ playlists: [] }),
+  renamePlaylist: vi.fn(),
+  deletePlaylist: vi.fn(),
+  addPlaylistTrack: vi.fn(),
+  removePlaylistTrack: vi.fn(),
+  addLegacyPlayToPlaylist: vi.fn().mockResolvedValue({}),
+  listPlaylists: vi.fn().mockResolvedValue({ playlists: [] }),
 }));
 
 vi.mock('./watcher-embeds', () => ({
@@ -125,6 +146,7 @@ const {
   voteOnCurrentTrack,
   withdrawQueuedTracks,
   moveMyTracks,
+  recordActivity,
 } = await import('./station');
 const { createApp } = await import('./app');
 const { listenersTag } = await import('./presence');
@@ -767,6 +789,84 @@ describe('personal watcher sources', () => {
     expect((await request('/api/stations/main/watcher-embed', 'PATCH', { layout: 'safe' })).status).toBe(403);
     expect(getOrCreateWatcherEmbedSettings).not.toHaveBeenCalled();
     expect(updateWatcherEmbedSettings).not.toHaveBeenCalled();
+  });
+});
+
+describe('activity, for the "Keep my spot?" check', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue('mod');
+    vi.mocked(queuePlaylistTrack).mockResolvedValue({ id: QUEUE_ID, provider: 'youtube', durationSeconds: 200 } as never);
+    vi.mocked(startQueueJob).mockResolvedValue({ status: 'confirm' } as never);
+    vi.mocked(addPlaylistTrackByUrl).mockResolvedValue({} as never);
+    vi.mocked(createPlaylist).mockResolvedValue(PLAYLIST_ID);
+  });
+
+  const link = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' };
+  // Every route that changes something for the caller, as the station page and Glorp send them.
+  const writes: [string, 'POST' | 'PATCH' | 'PUT' | 'DELETE', unknown][] = [
+    [`/api/queue/${QUEUE_ID}/vote`, 'POST', { value: 1 }],
+    [`/api/queue/${QUEUE_ID}/vote`, 'POST', { value: -1 }],
+    [`/api/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}`, 'PUT', undefined],
+    [`/api/playlists/${PLAYLIST_ID}/tracks`, 'POST', link],
+    [`/api/playlists/${PLAYLIST_ID}/legacy/abc123`, 'PUT', undefined],
+    [`/api/queue/${QUEUE_ID}/skip`, 'POST', undefined],
+    ['/api/stations/main/queue', 'POST', link],
+    ['/api/stations/main/queue/legacy/abc123', 'POST', undefined],
+    [`/api/stations/main/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}/queue`, 'POST', undefined],
+    [`/api/stations/main/playlists/${PLAYLIST_ID}/queue`, 'POST', {}],
+    ['/api/stations/main/queue/playlist', 'POST', { url: 'https://www.youtube.com/playlist?list=PL123' }],
+    ['/api/queue/withdraw', 'POST', { ids: [QUEUE_ID] }],
+    ['/api/queue/order', 'PATCH', { ids: [QUEUE_ID], to: 0 }],
+    ['/api/queue/shuffle', 'POST', undefined],
+    ['/api/stations/main/queue/station-order', 'PATCH', { orderedIds: [QUEUE_ID] }],
+    ['/api/stations/main/queue/seat', 'PUT', undefined],
+    ['/api/stations/main/queue/seat', 'DELETE', undefined],
+    ['/api/stations/main/queue/move', 'POST', undefined],
+    ['/api/stations/main/tune-in', 'PUT', undefined],
+    ['/api/playlists', 'POST', { name: 'Late night' }],
+    [`/api/playlists/${PLAYLIST_ID}`, 'PATCH', { name: 'Later night' }],
+    [`/api/playlists/${PLAYLIST_ID}`, 'DELETE', undefined],
+    [`/api/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}`, 'DELETE', undefined],
+    [`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: [MEDIA_ID] }],
+    [`/api/playlists/${PLAYLIST_ID}/order`, 'PATCH', { mediaIds: [MEDIA_ID], to: 0 }],
+    ['/api/playlists/import', 'POST', { source: 'queup', kind: 'playlists', playlists: [{ name: 'Old', tracks: [{ provider: 'youtube', providerMediaId: 'dQw4w9WgXcQ' }] }] }],
+    ['/api/stations/main/queue/still-here', 'POST', undefined],
+  ];
+
+  it.each(writes)('%s %s counts as activity', async (path, method, body) => {
+    const response = await request(path, method, body);
+    expect(response.status).toBeLessThan(400);
+    expect(recordActivity).toHaveBeenCalledExactlyOnceWith(USER_ID);
+  });
+
+  it('never counts a read', async () => {
+    vi.mocked(stationRevisionBySlug).mockResolvedValue({ stationId: MAIN_STATION_ID, revision: 1 } as never);
+    for (const path of ['/api/stations/main', '/api/stations/main/revision', '/api/me', '/api/playlists', '/api/stations/main/listeners']) {
+      expect((await app.request(path)).status, path).toBeLessThan(400);
+    }
+    expect(recordActivity).not.toHaveBeenCalled();
+  });
+
+  it('does not count a request that failed', async () => {
+    vi.mocked(voteOnCurrentTrack).mockRejectedValueOnce(new StationError('NOT_PLAYING', 'That track is not playing.'));
+    expect((await request(`/api/queue/${QUEUE_ID}/vote`, 'POST', { value: 1 })).status).toBe(400);
+    expect(recordActivity).not.toHaveBeenCalled();
+  });
+
+  it('tells the station when activity answers a "Keep my spot?"', async () => {
+    expect((await request('/api/stations/main/queue/still-here', 'POST', undefined)).status).toBe(200);
+    expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+
+    onStationChanged.mockClear();
+    vi.mocked(recordActivity).mockResolvedValueOnce('00000000-0000-4000-8000-0000000000aa');
+    expect((await request(`/api/playlists/${PLAYLIST_ID}`, 'PATCH', { name: 'Renamed' })).status).toBe(200);
+    expect(onStationChanged).toHaveBeenCalledWith('00000000-0000-4000-8000-0000000000aa');
+
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request('/api/stations/main/queue/still-here', 'POST', undefined)).status).toBe(401);
   });
 });
 

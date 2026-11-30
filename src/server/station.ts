@@ -40,6 +40,7 @@ import {
 import { getEnv } from './env';
 import { listJammers } from './community';
 import { usersWithSocket } from './presence';
+import { lastChatMessageAt } from './chat-activity';
 import { randomInt } from 'node:crypto';
 import { formatDuration } from '../shared/duration';
 import { enrichTrack } from './enrichment';
@@ -76,6 +77,12 @@ const STATION_LOCK_ID = 1_349_922;
 /** How close to the end a track must be before a hidden requester is revealed. */
 const REVEAL_REQUESTER_WITHIN_SECONDS = 15;
 
+/**
+ * How close to the end of the playing track an idle seat holder who is next
+ * gets asked "Keep my spot?", so they can answer before their turn comes.
+ */
+const STILL_HERE_LEAD_SECONDS = 60;
+
 export class StationError extends Error {
   constructor(
     public readonly code: string,
@@ -100,6 +107,7 @@ interface QueueRow {
   requestedAt: Date;
   startedAt: Date | null;
   requesterLastPlayedAt: Date | null;
+  requesterLastActiveAt: Date;
   media: StationMedia;
   requestedBy: StationUser;
 }
@@ -113,6 +121,7 @@ function queueRowSelection() {
     requestedAt: queueItems.requestedAt,
     startedAt: queueItems.startedAt,
     requesterLastPlayedAt: users.lastPlayedAt,
+    requesterLastActiveAt: users.lastActiveAt,
     mediaId: media.id,
     provider: media.provider,
     providerMediaId: media.providerMediaId,
@@ -141,6 +150,7 @@ function toQueueRow(row: ReturnType<typeof queueRowSelection> extends never ? ne
     requestedAt: row.requestedAt,
     startedAt: row.startedAt,
     requesterLastPlayedAt: row.requesterLastPlayedAt,
+    requesterLastActiveAt: row.requesterLastActiveAt,
     media: {
       id: row.mediaId,
       provider: row.provider,
@@ -254,14 +264,166 @@ export async function awaySeatHolders(stationId: string, db: Executor = getDatab
 }
 
 /**
- * The first track of whoever is at the front of the rotation and here. An
- * away seat holder is passed over without losing their place, so they play
- * next once they are back. When everyone waiting is away, the front seat plays
- * anyway, as it would with nobody away: the station keeps going for whoever is
- * listening without a seat, and removal clears the seats in time.
+ * When someone last did something: their last change on the site
+ * (`users.last_active_at`), or their last public destiny.gg chat message when
+ * the station counts chat and the chat follower saw one (memory only).
  */
-async function nextQueuedRow(stationId: string, db: Database): Promise<QueueRow | null> {
-  const away = [...(await awaySeatHolders(stationId, db))];
+function lastActivity(lastActiveAt: Date, username: string, countChat: boolean): Date {
+  const chat = countChat ? lastChatMessageAt(username) : null;
+  return chat !== null && chat > lastActiveAt ? chat : lastActiveAt;
+}
+
+/** A seat holder asked "Keep my spot?" who has not answered. Open until `expiresAt`, passed over after. */
+interface StillHerePrompt {
+  userId: string;
+  stationId: string;
+  expiresAt: Date;
+}
+
+/**
+ * Every unanswered "Keep my spot?" in one station, or across every station.
+ * Anything they did after being asked answers it: answering itself, any other
+ * change (which also clears the column), or a chat message where chat counts.
+ * A station with the check off (AFK time 0) has none.
+ */
+async function unansweredPrompts(db: Executor, stationId?: string): Promise<StillHerePrompt[]> {
+  const rows = await db
+    .select({
+      userId: stationSeats.userId,
+      stationId: stationSeats.stationId,
+      askedAt: stationSeats.stillHereAskedAt,
+      lastActiveAt: users.lastActiveAt,
+      username: users.username,
+      answerMinutes: stationSettings.stillHereAnswerMinutes,
+      countChat: stationSettings.countChatActivity,
+    })
+    .from(stationSeats)
+    .innerJoin(users, eq(users.id, stationSeats.userId))
+    .innerJoin(stationSettings, eq(stationSettings.stationId, stationSeats.stationId))
+    .where(
+      and(
+        stationId === undefined ? undefined : eq(stationSeats.stationId, stationId),
+        isNotNull(stationSeats.stillHereAskedAt),
+        sql`${stationSettings.afkMinutes} > 0`,
+        sql`${users.lastActiveAt} < ${stationSeats.stillHereAskedAt}`,
+      ),
+    );
+  return rows
+    .filter((row) => lastActivity(row.lastActiveAt, row.username, row.countChat) < row.askedAt!)
+    .map((row) => ({
+      userId: row.userId,
+      stationId: row.stationId,
+      expiresAt: new Date(row.askedAt!.getTime() + row.answerMinutes * 60_000),
+    }));
+}
+
+/**
+ * Who the rotation passes over in this station now: the away, and those asked
+ * "Keep my spot?" who haven't answered, whether the question is still open or
+ * has run out. `marked` is who the station queue shows as away: the away and
+ * those whose question ran out.
+ */
+async function passedOverSeatHolders(stationId: string, db: Executor) {
+  const [away, prompts] = await Promise.all([awaySeatHolders(stationId, db), unansweredPrompts(db, stationId)]);
+  const now = Date.now();
+  const expired = prompts.filter(({ expiresAt }) => expiresAt.getTime() <= now).map(({ userId }) => userId);
+  return {
+    passed: new Set([...away, ...prompts.map(({ userId }) => userId)]),
+    marked: new Set([...away, ...expired]),
+    prompts,
+  };
+}
+
+/** The AFK check's settings, read on their own for the clock's sake. */
+async function afkSettings(stationId: string, db: Executor) {
+  const [settings] = await db
+    .select({ afkMinutes: stationSettings.afkMinutes, countChatActivity: stationSettings.countChatActivity })
+    .from(stationSettings)
+    .where(eq(stationSettings.stationId, stationId));
+  return settings ?? { afkMinutes: 0, countChatActivity: false };
+}
+
+/** Whether a seat holder has done nothing for the station's AFK time. Never, with the check off. */
+function isIdle(row: QueueRow, settings: { afkMinutes: number; countChatActivity: boolean }): boolean {
+  if (settings.afkMinutes === 0) return false;
+  const last = lastActivity(row.requesterLastActiveAt, row.requestedBy.username, settings.countChatActivity);
+  return last.getTime() < Date.now() - settings.afkMinutes * 60_000;
+}
+
+/** Opens "Keep my spot?" for a seat holder, which passes over their turn until they answer. */
+async function askStillHere(stationId: string, userId: string, db: Database): Promise<void> {
+  await db.transaction(async (transaction) => {
+    await lockStation(stationId, transaction);
+    await transaction
+      .update(stationSeats)
+      .set({ stillHereAskedAt: sql`now()` })
+      .where(and(eq(stationSeats.userId, userId), eq(stationSeats.stationId, stationId)));
+    await bumpRevision(stationId, transaction);
+  });
+}
+
+/**
+ * Run by the clock while a track has its last minute to go: asks whoever is
+ * next whether they are still here, if they have been idle for the station's
+ * AFK time. Someone away is never asked (they are passed over already), nor is
+ * whoever is playing now. Says whether it asked.
+ */
+async function askNextIfIdle(stationId: string, playingUserId: string, db: Database): Promise<boolean> {
+  const settings = await afkSettings(stationId, db);
+  if (settings.afkMinutes === 0) return false;
+  const next = await nextQueuedRow(stationId, db, new Set([playingUserId]));
+  if (!next?.here || !isIdle(next.row, settings)) return false;
+  await askStillHere(stationId, next.row.requestedBy.id, db);
+  return true;
+}
+
+/**
+ * Someone changed something on the site (a vote, a request, a queue or
+ * playlist edit, answering "Keep my spot?"): the time is their last activity,
+ * and it answers a "Keep my spot?" put to them, putting them back in turn.
+ * Says which station's question it answered, if any, for its sockets to hear.
+ */
+export async function recordActivity(userId: string, db: Database = getDatabase()): Promise<string | null> {
+  await db.update(users).set({ lastActiveAt: sql`now()` }).where(eq(users.id, userId));
+  const [answered] = await db
+    .update(stationSeats)
+    .set({ stillHereAskedAt: null })
+    .where(and(eq(stationSeats.userId, userId), isNotNull(stationSeats.stillHereAskedAt)))
+    .returning({ stationId: stationSeats.stationId });
+  if (!answered) return null;
+  await bumpRevision(answered.stationId, db);
+  return answered.stationId;
+}
+
+/**
+ * Lowercase usernames of the seat holders in stations that count chatting as
+ * activity, for the chat follower to note their public messages by.
+ */
+export async function chatCountedSeatHolders(db: Database = getDatabase()): Promise<string[]> {
+  const rows = await db
+    .select({ username: users.username })
+    .from(stationSeats)
+    .innerJoin(users, eq(users.id, stationSeats.userId))
+    .innerJoin(stationSettings, eq(stationSettings.stationId, stationSeats.stationId))
+    .where(and(eq(stationSettings.countChatActivity, true), sql`${stationSettings.afkMinutes} > 0`));
+  return rows.map(({ username }) => username.toLowerCase());
+}
+
+/**
+ * The first track of whoever is at the front of the rotation and here, and
+ * whether they are. An away seat holder, or one asked "Keep my spot?" who
+ * hasn't answered, is passed over without losing their place, so they play
+ * next once they are back. When everyone waiting is passed over, the front
+ * seat plays anyway (`here` false), as it would with nobody away: the station
+ * keeps going for whoever is listening without a seat, and removal clears the
+ * seats in time. `also` passes over more people, such as whoever is playing.
+ */
+async function nextQueuedRow(
+  stationId: string,
+  db: Database,
+  also: ReadonlySet<string> = new Set(),
+): Promise<{ row: QueueRow; here: boolean } | null> {
+  const away = [...new Set([...(await passedOverSeatHolders(stationId, db)).passed, ...also])];
   const [row] = await selectQueueRows(db)
     .where(
       and(
@@ -278,7 +440,7 @@ async function nextQueuedRow(stationId: string, db: Database): Promise<QueueRow 
       asc(queueItems.requestedAt),
     )
     .limit(1);
-  return row ? toQueueRow(row) : null;
+  return row ? { row: toQueueRow(row), here: !away.includes(row.requesterId) } : null;
 }
 
 async function hasQueuedTracks(userId: string, db: Executor): Promise<boolean> {
@@ -367,6 +529,9 @@ async function getSettings(stationId: string, db: Database) {
       headerLinkUrl: stationSettings.headerLinkUrl,
       awayGraceMinutes: stationSettings.awayGraceMinutes,
       awayRemovalMinutes: stationSettings.awayRemovalMinutes,
+      afkMinutes: stationSettings.afkMinutes,
+      stillHereAnswerMinutes: stationSettings.stillHereAnswerMinutes,
+      countChatActivity: stationSettings.countChatActivity,
     })
     .from(stationSettings)
     .where(eq(stationSettings.stationId, stationId));
@@ -463,8 +628,20 @@ export async function startNextTrack(
       .where(eq(stationState.stationId, stationId));
     if (state?.currentQueueItemId || !state?.onAir) return false;
 
-    const candidate = await nextQueuedRow(stationId, db);
-    if (!candidate) return false;
+    const next = await nextQueuedRow(stationId, db);
+    if (!next) return false;
+    const candidate = next.row;
+
+    // Idle with nobody having asked yet, as when a skip ends a track before its
+    // last minute: ask now, and let the next one here play meanwhile. With
+    // nobody else here, holding the turn would stall the station, so they play.
+    if (next.here && isIdle(candidate, settings)) {
+      const other = await nextQueuedRow(stationId, db, new Set([candidate.requestedBy.id]));
+      if (other?.here) {
+        await askStillHere(stationId, candidate.requestedBy.id, db);
+        continue;
+      }
+    }
 
     let checked: MediaMetadata;
     try {
@@ -597,6 +774,7 @@ export async function advanceIfExpired(
       id: queueItems.id,
       startedAt: queueItems.startedAt,
       durationSeconds: media.durationSeconds,
+      requesterId: queueItems.requestedByUserId,
     })
     .from(stationState)
     .innerJoin(queueItems, eq(stationState.currentQueueItemId, queueItems.id))
@@ -606,10 +784,11 @@ export async function advanceIfExpired(
   if (!current?.startedAt) {
     return startNextTrack(stationId, db);
   }
-  const endsAt = current.startedAt.getTime() + current.durationSeconds * 1_000;
-  return Date.now() >= endsAt
-    ? advanceCurrentTrack(stationId, 'played', null, current.id, db)
-    : false;
+  const left = current.startedAt.getTime() + current.durationSeconds * 1_000 - Date.now();
+  if (left <= 0) return advanceCurrentTrack(stationId, 'played', null, current.id, db);
+  // In the last minute, whoever is next is asked whether they are still here
+  // if they have been idle, so an answer keeps their turn.
+  return left <= STILL_HERE_LEAD_SECONDS * 1_000 ? askNextIfIdle(stationId, current.requesterId, db) : false;
 }
 
 /** Writes the freshest provider answer into `media` and hands back its row ID. */
@@ -1135,7 +1314,8 @@ const awayAtLastSweep = new Map<string, string>();
  * everyone away past their station's removal time, as though they had pressed
  * Leave queue (their own queue keeps its tracks, and `users.queue_notice` tells
  * them once), and moves the revision of each station whose away marks changed,
- * so the queue display and Glorp's revision poll catch up. Says which stations
+ * so the queue display and Glorp's revision poll catch up. A "Keep my spot?"
+ * that ran out unanswered marks its seat holder away too. Says which stations
  * changed.
  */
 export async function sweepAwaySeats(db: Database = getDatabase()): Promise<string[]> {
@@ -1170,15 +1350,20 @@ export async function sweepAwaySeats(db: Database = getDatabase()): Promise<stri
     }
   }
 
-  const stillAway = new Map<string, string[]>();
+  const stillAway = new Map<string, Set<string>>();
+  const mark = ({ stationId, userId }: { stationId: string; userId: string }) =>
+    stillAway.set(stationId, (stillAway.get(stationId) ?? new Set()).add(userId));
   for (const seat of away) {
-    if (left.has(seat)) continue;
-    stillAway.set(seat.stationId, [...(stillAway.get(seat.stationId) ?? []), seat.userId]);
+    if (!left.has(seat)) mark(seat);
+  }
+  const now = Date.now();
+  for (const prompt of await unansweredPrompts(db)) {
+    if (prompt.expiresAt.getTime() <= now) mark(prompt);
   }
   for (const stationId of new Set([...awayAtLastSweep.keys(), ...stillAway.keys()])) {
-    const now = (stillAway.get(stationId) ?? []).sort().join(',');
-    if (now === (awayAtLastSweep.get(stationId) ?? '')) continue;
-    if (now) awayAtLastSweep.set(stationId, now);
+    const marks = [...(stillAway.get(stationId) ?? [])].sort().join(',');
+    if (marks === (awayAtLastSweep.get(stationId) ?? '')) continue;
+    if (marks) awayAtLastSweep.set(stationId, marks);
     else awayAtLastSweep.delete(stationId);
     if (!changed.has(stationId)) {
       await bumpRevision(stationId, db);
@@ -1829,6 +2014,9 @@ export type StationSettingsPatch = Partial<{
   headerLink: StationLink | null;
   awayGraceMinutes: number;
   awayRemovalMinutes: number;
+  afkMinutes: number;
+  stillHereAnswerMinutes: number;
+  countChatActivity: boolean;
 }>;
 
 export async function updateStationSettings(
@@ -1857,6 +2045,15 @@ export async function updateStationSettings(
         `Leaving the queue takes ${grace} to 240 minutes, no less than counting as away, or 0 for never.`,
       );
     }
+  }
+  if (patch.afkMinutes !== undefined && patch.afkMinutes !== 0 && (patch.afkMinutes < 10 || patch.afkMinutes > 240)) {
+    throw new StationError('INVALID_AFK_MINUTES', 'Asking "Keep my spot?" takes 10 to 240 idle minutes, or 0 for never.');
+  }
+  if (
+    patch.stillHereAnswerMinutes !== undefined &&
+    (patch.stillHereAnswerMinutes < 1 || patch.stillHereAnswerMinutes > 10)
+  ) {
+    throw new StationError('INVALID_STILL_HERE_ANSWER', 'There are 1 to 10 minutes to answer "Keep my spot?".');
   }
   await db
     .update(stationSettings)
@@ -1922,7 +2119,7 @@ export async function getStationSnapshot(
     queueNotice = result.rows[0]?.queue_notice ?? null;
   }
 
-  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole, previous, away] = await Promise.all([
+  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole, previous, passedOver] = await Promise.all([
     db
       .select({ slug: stations.slug, name: stations.name, owner: stationOwnerName() })
       .from(stations)
@@ -1952,8 +2149,9 @@ export async function getStationSnapshot(
     me ? listMyNotices(me.id, db) : [],
     stationRoleOf(me, stationId, db),
     previousTrack(stationId, db),
-    awaySeatHolders(stationId, db),
+    passedOverSeatHolders(stationId, db),
   ]);
+  const myPrompt = me ? passedOver.prompts.find(({ userId }) => userId === me.id) : undefined;
 
   if (!station) throw new StationError('STATION_NOT_FOUND', 'That station does not exist.', 404);
   if (!state) throw new StationError('STATION_NOT_READY', 'The station has not been initialized.', 500);
@@ -2012,8 +2210,9 @@ export async function getStationSnapshot(
       : null,
     queue: stationQueueRows.map((row) => ({
       ...hide(byId.get(row.id)!, false),
-      away: away.has(row.requestedBy.id),
+      away: passedOver.marked.has(row.requestedBy.id),
     })),
+    stillHere: myPrompt ? { expiresAt: myPrompt.expiresAt.toISOString() } : null,
     myQueue: myQueueRows.map((row) => byId.get(row.id)!),
     myNotices,
     selectorStats: stats,

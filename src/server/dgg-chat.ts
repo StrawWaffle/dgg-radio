@@ -234,7 +234,14 @@ export class ChatTracker {
   private readonly rosters = new Map<string, WatcherRoster>();
   private socket: DggSocket | null = null;
 
-  constructor(private readonly readEmote?: EmoteReader) {}
+  /**
+   * @param onMessage told the nick of each live public message (`MSG`, not the
+   *   backlog sent on connect), and nothing else about it.
+   */
+  constructor(
+    private readonly readEmote?: EmoteReader,
+    private readonly onMessage: (nick: string) => void = () => undefined,
+  ) {}
 
   /**
    * Follow exactly these channels. A channel no longer followed loses its
@@ -300,6 +307,10 @@ export class ChatTracker {
     if (frame.event === 'PING') {
       this.socket?.send(`PONG ${raw.slice('PING '.length)}`);
       return;
+    }
+    if (frame.event === 'MSG') {
+      const nick = z.object({ nick: z.string().min(1) }).safeParse(frame.data);
+      if (nick.success) this.onMessage(nick.data.nick);
     }
     for (const roster of this.rosters.values()) roster.apply(frame);
   }

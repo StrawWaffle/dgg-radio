@@ -140,8 +140,24 @@ What the bar uses from it:
   entry is a `QueueItem` plus `away`: its requester is away (no station page
   open on this station and not seen for the station's away grace), so the
   station passes over their turn, keeping their place, until they are back.
-  The station shows "away" next to the name. The marks follow the revision:
-  a sweep every 30 s moves it when someone becomes away or comes back.
+  The station shows "away" next to the name. Someone who let a "Keep my
+  spot?" run out unanswered (see `stillHere`) is marked away too. The marks
+  follow the revision: a sweep every 30 s moves it when someone becomes away
+  or comes back.
+- `stillHere`: `{ "expiresAt": "<ISO time>" }` when the station has asked
+  this listener "Keep my spot?", otherwise `null`. Only their own snapshot
+  carries it. The station asks a seat holder who has changed nothing (voted,
+  requested, saved, edited their queue or playlists) for its AFK time as
+  their turn comes near; reading the snapshot or having a page open doesn't
+  count. While `expiresAt` is ahead the question is open: show "It's almost
+  your turn. Want to keep your spot?" with a Keep my spot button and the
+  seconds left. After it, their turn is passed over like an away person's,
+  keeping their seat and place, and the same button still puts them back in
+  turn, so keep offering it while this is non-null. Answer with
+  `POST /api/stations/:slug/queue/still-here` (below). Any other change they
+  make answers it as well. The revision moves when a question opens and when
+  it is answered, so a revision poller sees both. Compare `expiresAt` with
+  `serverTime` rather than the computer's clock.
 - `myQueue`: everything the listener has waiting, in their own order. It is
   their queue wherever it waits, which may be another station.
 - `inQueue`: whether they hold a seat in this station's rotation. Adding
@@ -342,6 +358,14 @@ counts as explicit) or `failed`. `502 SEARCH_FAILED` when both sources fail, or 
 `PUT /api/stations/:slug/queue/seat` takes a seat at the back, `DELETE` gives
 it up. Signed in, `{ "ok": true }`. `409 QUEUE_EMPTY` when they have nothing
 waiting to play.
+
+### Keep my spot
+
+`POST /api/stations/:slug/queue/still-here`, no body: the answer to
+`stillHere`. Signed in, `{ "ok": true }`, no rate limit. It counts as their
+activity, which closes the question wherever it shows (the station page and
+the bar both read it from the snapshot) and puts them back in turn: still at
+the front, they play next. Asking it with no question open is harmless.
 
 ### Changing one's own queue
 

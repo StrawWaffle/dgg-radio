@@ -105,6 +105,7 @@ import {
   leaveQueue,
   moveQueue,
   planQueueMove,
+  recordActivity,
   setOnAir,
   removeQueuedTrack,
   stationOfQueueItem,
@@ -340,6 +341,21 @@ export function createApp(dependencies: AppDependencies) {
     if (!user) return context.json(errorBody('AUTH_REQUIRED', 'Sign in with Destiny to do that.'), 401);
     context.set('user', user);
     await next();
+  };
+
+  /**
+   * Counts a request that went through as the caller's activity
+   * (`recordActivity`), which is what the DJ rotation's "Keep my spot?" check
+   * reads. Only on routes that change something for the caller: votes, saves,
+   * requests, queue and playlist edits, answering the check. Reads, sockets
+   * and anything that stays in the browser never count.
+   */
+  const countsAsActivity = async (context: any, next: () => Promise<void>) => {
+    await next();
+    const user: AuthenticatedUser | undefined = context.get('user');
+    if (!user || context.res.status >= 400) return;
+    const answered = await recordActivity(user.id);
+    if (answered) dependencies.onStationChanged(answered);
   };
 
   const requireAdmin = async (context: any, next: () => Promise<void>) => {
@@ -661,7 +677,7 @@ export function createApp(dependencies: AppDependencies) {
     // provider lookups, so it is limited like the other import routes.
     .post(
       '/api/playlists/import',
-      requireUser,
+      requireUser, countsAsActivity,
       limitPerUser('playlist-import', 5),
       zValidator('json', queupImportSchema),
       async (context) => {
@@ -679,7 +695,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/playlists',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('json', personalPlaylistSchema),
       async (context) => {
         const id = await createPlaylist(
@@ -692,7 +708,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .patch(
       '/api/playlists/:id',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       zValidator('json', personalPlaylistSchema),
       async (context) => {
@@ -706,7 +722,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .delete(
       '/api/playlists/:id',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       async (context) => {
         await deletePlaylist(context.req.valid('param').id, context.get('user').id);
@@ -715,7 +731,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/playlists/:id/tracks',
-      requireUser,
+      requireUser, countsAsActivity,
       limitPerUser('lookup', 20),
       zValidator('param', idParamSchema),
       zValidator('json', submitRequestSchema),
@@ -731,7 +747,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .put(
       '/api/playlists/:id/tracks/:mediaId',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', playlistTrackParamSchema),
       async (context) => {
         const { id, mediaId } = context.req.valid('param');
@@ -742,7 +758,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .delete(
       '/api/playlists/:id/tracks/:mediaId',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', playlistTrackParamSchema),
       async (context) => {
         const { id, mediaId } = context.req.valid('param');
@@ -755,7 +771,7 @@ export function createApp(dependencies: AppDependencies) {
     // it is limited like everything else that spends a lookup.
     .put(
       '/api/playlists/:id/legacy/:sourceId',
-      requireUser,
+      requireUser, countsAsActivity,
       limitPerUser('legacy-save', 30),
       zValidator('param', legacyTrackParamSchema),
       async (context) => {
@@ -771,7 +787,7 @@ export function createApp(dependencies: AppDependencies) {
     // row's move buttons or a drag, or a selection to the top or bottom.
     .patch(
       '/api/playlists/:id/order',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       zValidator('json', playlistMoveSchema),
       async (context) => {
@@ -783,7 +799,7 @@ export function createApp(dependencies: AppDependencies) {
     // Tracks out of the caller's playlist at once, all or none.
     .post(
       '/api/playlists/:id/tracks/remove',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       zValidator('json', playlistTracksSchema),
       async (context) => {
@@ -794,7 +810,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/stations/:slug/playlists/:id/tracks/:mediaId/queue',
-      requireUser,
+      requireUser, countsAsActivity,
       inStation,
       zValidator('param', playlistTrackParamSchema.extend({ slug: z.string() })),
       zValidator('query', queuePlacementSchema),
@@ -818,7 +834,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/stations/:slug/playlists/:id/queue',
-      requireUser,
+      requireUser, countsAsActivity,
       inStation,
       limitPerUser('playlist-import', 5),
       zValidator('param', idParamSchema.extend({ slug: z.string() })),
@@ -846,7 +862,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/stations/:slug/queue',
-      requireUser,
+      requireUser, countsAsActivity,
       inStation,
       limitPerUser('lookup', 20),
       zValidator('json', submitRequestSchema),
@@ -869,7 +885,7 @@ export function createApp(dependencies: AppDependencies) {
     // station's ordinary request path, rules and cooldown included.
     .post(
       '/api/stations/:slug/queue/legacy/:sourceId',
-      requireUser,
+      requireUser, countsAsActivity,
       inStation,
       limitPerUser('lookup', 20),
       zValidator('param', legacySourceParamSchema.extend({ slug: z.string() })),
@@ -893,7 +909,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/queue/:id/vote',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       zValidator('json', voteSchema),
       async (context) => {
@@ -931,26 +947,32 @@ export function createApp(dependencies: AppDependencies) {
     // moving would bring and leave behind, and the POST does it.
     // Tuning in with nothing waiting. With tracks waiting elsewhere it is
     // refused, and the queue move below is how to bring them along.
-    .put('/api/stations/:slug/tune-in', requireUser, inStation, async (context) => {
+    .put('/api/stations/:slug/tune-in', requireUser, countsAsActivity, inStation, async (context) => {
       await tuneIn(context.get('stationId'), context.get('user'));
       return context.json({ ok: true });
     })
     // Being in the rotation is its own choice, apart from listening and from
     // adding tracks: PUT takes a seat at the back, DELETE gives it up.
-    .put('/api/stations/:slug/queue/seat', requireUser, inStation, async (context) => {
+    .put('/api/stations/:slug/queue/seat', requireUser, countsAsActivity, inStation, async (context) => {
       await joinQueue(context.get('stationId'), context.get('user'));
       dependencies.onStationChanged(context.get('stationId'));
       return context.json({ ok: true });
     })
-    .delete('/api/stations/:slug/queue/seat', requireUser, inStation, async (context) => {
+    .delete('/api/stations/:slug/queue/seat', requireUser, countsAsActivity, inStation, async (context) => {
       await leaveQueue(context.get('stationId'), context.get('user'));
+      dependencies.onStationChanged(context.get('stationId'));
+      return context.json({ ok: true });
+    })
+    // Answering "Keep my spot?": counting as activity is all it does, which
+    // closes the question and puts them back in turn.
+    .post('/api/stations/:slug/queue/still-here', requireUser, countsAsActivity, inStation, async (context) => {
       dependencies.onStationChanged(context.get('stationId'));
       return context.json({ ok: true });
     })
     .get('/api/stations/:slug/queue/move', requireUser, inStation, async (context) =>
       context.json(await planQueueMove(context.get('stationId'), context.get('user'))),
     )
-    .post('/api/stations/:slug/queue/move', requireUser, inStation, async (context) => {
+    .post('/api/stations/:slug/queue/move', requireUser, countsAsActivity, inStation, async (context) => {
       const plan = await moveQueue(context.get('stationId'), context.get('user'));
       captureServerEvent(context.get('user').id, 'queue_moved', {
         moved: plan.tracks.filter((track) => track.refused === null).length,
@@ -963,7 +985,7 @@ export function createApp(dependencies: AppDependencies) {
     })
     .post(
       '/api/stations/:slug/queue/playlist',
-      requireUser,
+      requireUser, countsAsActivity,
       inStation,
       limitPerUser('playlist-import', 5),
       zValidator('json', playlistSchema),
@@ -982,7 +1004,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     // Taking back one's own waiting tracks, one or a selection: all of them or
     // none, and one broadcast either way.
-    .post('/api/queue/withdraw', requireUser, zValidator('json', withdrawTracksSchema), async (context) => {
+    .post('/api/queue/withdraw', requireUser, countsAsActivity, zValidator('json', withdrawTracksSchema), async (context) => {
       const { ids } = context.req.valid('json');
       const stationId = await withdrawQueuedTracks(ids, context.get('user'));
       captureServerEvent(context.get('user').id, 'queue_track_withdrawn', { tracks: ids.length });
@@ -993,7 +1015,7 @@ export function createApp(dependencies: AppDependencies) {
     // that the track is theirs and still playing.
     .post(
       '/api/queue/:id/skip',
-      requireUser,
+      requireUser, countsAsActivity,
       zValidator('param', idParamSchema),
       async (context) => {
         const stationId = await skipOwnTrack(context.req.valid('param').id, context.get('user'));
@@ -1025,20 +1047,20 @@ export function createApp(dependencies: AppDependencies) {
     )
     // Some of the listener's own tracks, as one block, to a new place in their
     // queue: one row's move buttons, or a drag of a selection.
-    .patch('/api/queue/order', requireUser, zValidator('json', moveMyTracksSchema), async (context) => {
+    .patch('/api/queue/order', requireUser, countsAsActivity, zValidator('json', moveMyTracksSchema), async (context) => {
       const { ids, to } = context.req.valid('json');
       dependencies.onStationChanged(await moveMyTracks(ids, to, context.get('user')));
       return context.json({ ok: true });
     })
     // The listener's own queue in a random order; only theirs, only what waits.
-    .post('/api/queue/shuffle', requireUser, async (context) => {
+    .post('/api/queue/shuffle', requireUser, countsAsActivity, async (context) => {
       const stationId = await shuffleMyQueue(context.get('user'));
       if (stationId) dependencies.onStationChanged(stationId);
       return context.json({ ok: true });
     })
     .patch(
       '/api/stations/:slug/queue/station-order',
-      requireStationModerator,
+      requireStationModerator, countsAsActivity,
       zValidator('json', reorderSchema),
       async (context) => {
         await reorderStationQueue(

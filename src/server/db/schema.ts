@@ -124,6 +124,13 @@ export const users = pgTable(
     lastPlayedAt: timestamp('last_played_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The last time they changed something: a vote, a request, a queue or
+     * playlist edit, answering "Keep my spot". Reads and open sockets don't move
+     * it. The DJ rotation asks a seat holder idle past the station's AFK time
+     * whether they are still here (`station_seats.still_here_asked_at`).
+     */
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex('users_dgg_user_id_unique').on(table.dggUserId),
@@ -395,6 +402,12 @@ export const stationSeats = pgTable(
     seq: bigint('seq', { mode: 'number' })
       .notNull()
       .default(sql`nextval('dj_rotation_seq')`),
+    /**
+     * When the station asked this seat holder whether they are still here,
+     * because they were idle as their turn came near. Activity after it answers
+     * it; until then the rotation passes over their turn, keeping their place.
+     */
+    stillHereAskedAt: timestamp('still_here_asked_at', { withTimezone: true }),
   },
   (table) => [index('station_seats_station_seq_index').on(table.stationId, table.seq)],
 );
@@ -616,6 +629,15 @@ export const stationSettings = pgTable(
     awayGraceMinutes: integer('away_grace_minutes').notNull().default(5),
     /** Not seen for this long, an away seat holder leaves the queue. 0 never removes. */
     awayRemovalMinutes: integer('away_removal_minutes').notNull().default(30),
+    /**
+     * A seat holder with no activity for this long is asked "Keep my spot?" as
+     * their turn comes near. 0 never asks.
+     */
+    afkMinutes: integer('afk_minutes').notNull().default(60),
+    /** How long that question stays open before their turn is passed over. */
+    stillHereAnswerMinutes: integer('still_here_answer_minutes').notNull().default(2),
+    /** Whether a public destiny.gg chat message counts as activity (noted in memory only, never stored). */
+    countChatActivity: boolean('count_chat_activity').notNull().default(false),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
     updatedByUserId: uuid('updated_by_user_id').references(() => users.id),
   },
@@ -645,6 +667,8 @@ export const stationSettings = pgTable(
       'station_settings_away_removal',
       sql`${table.awayRemovalMinutes} = 0 or ${table.awayRemovalMinutes} between ${table.awayGraceMinutes} and 240`,
     ),
+    check('station_settings_afk', sql`${table.afkMinutes} = 0 or ${table.afkMinutes} between 10 and 240`),
+    check('station_settings_still_here_answer', sql`${table.stillHereAnswerMinutes} between 1 and 10`),
   ],
 );
 

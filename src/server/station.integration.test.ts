@@ -75,6 +75,8 @@ const {
   advanceIfExpired,
   awaySeatHolders,
   sweepAwaySeats,
+  chatCountedSeatHolders,
+  recordActivity,
   clearUserQueue,
   dismissQueueNotice,
   moveMyTracks,
@@ -115,6 +117,7 @@ const {
 } = await import('./rules');
 const schema = await import('./db/schema');
 const { setSocketPresence } = await import('./presence');
+const { noteChatMessage, setChatActivityNicks } = await import('./chat-activity');
 const { clearQueueJobs, dismissQueueJob, needsConfirmation, providerPlaylistSource, settledQueueJob, startQueueJob } =
   await import('./queue-jobs');
 const { jobs } = await import('./queue-job-registry');
@@ -2072,6 +2075,276 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         await expect(set({ awayRemovalMinutes: 241 })).rejects.toThrow();
         await set({ awayGraceMinutes: 60, awayRemovalMinutes: 0 });
         await set({ awayGraceMinutes: 60, awayRemovalMinutes: 60 });
+      });
+    });
+  });
+
+  describe('Keep my spot?', () => {
+    afterEach(() => setChatActivityNicks([]));
+
+    /** Their last change on the site this many minutes ago. */
+    async function lastActive(user: AuthenticatedUser, minutesAgo: number) {
+      await db
+        .update(users)
+        .set({ lastActiveAt: sql`now() - make_interval(mins => ${minutesAgo})` })
+        .where(eq(users.id, user.id));
+    }
+    async function lastSeen(user: AuthenticatedUser, minutesAgo: number) {
+      await db
+        .update(users)
+        .set({ lastSeenAt: sql`now() - make_interval(mins => ${minutesAgo})` })
+        .where(eq(users.id, user.id));
+    }
+    /** The playing track into its last half minute. */
+    async function lastMinute(item: { id: string }) {
+      await db
+        .update(queueItems)
+        .set({ startedAt: sql`now() - interval '90 seconds'` })
+        .where(eq(queueItems.id, item.id));
+    }
+    /** The question put to them this many minutes ago. */
+    async function askedAgo(user: AuthenticatedUser, minutes: number) {
+      await db
+        .update(schema.stationSeats)
+        .set({ stillHereAskedAt: sql`now() - make_interval(mins => ${minutes})` })
+        .where(eq(schema.stationSeats.userId, user.id));
+    }
+    const stillHere = async (user: AuthenticatedUser) =>
+      (await getStationSnapshot(MAIN_STATION_ID, user, 1, db)).stillHere;
+    const playingNow = async () => (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).current;
+    const marks = async () =>
+      (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).queue.map(({ requestedBy, away }) => [
+        requestedBy?.username,
+        away,
+      ]);
+
+    /** Nathan playing with a second track; swagy then carol waiting, in that order. */
+    async function threeInLine() {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy');
+      const carol = await createUser('carol');
+      const tracks = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb'), track('ccccccccccc'), track('ddddddddddd')];
+      resolveTracks(...tracks);
+      const playing = await requestInQueue(MAIN_STATION_ID, tracks[0]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[1]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[2]!.canonicalUrl, swagy);
+      await requestInQueue(MAIN_STATION_ID, tracks[3]!.canonicalUrl, carol);
+      return { nathan, swagy, carol, playing };
+    }
+
+    it('records activity, and loading the station is not activity', async () => {
+      const { swagy } = await threeInLine();
+      await lastActive(swagy, 90);
+      const activeAt = async () =>
+        (await db.select({ at: users.lastActiveAt }).from(users).where(eq(users.id, swagy.id)))[0]!.at.getTime();
+      const before = await activeAt();
+      await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+      expect(await activeAt()).toBe(before);
+      expect(await recordActivity(swagy.id, db)).toBeNull();
+      expect(await activeAt()).toBeGreaterThan(Date.now() - 5_000);
+    });
+
+    it('asks whoever is next, idle past the AFK time, once the playing track has a minute left', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      for (const user of [nathan, swagy, carol]) await lastActive(user, 61);
+
+      // Two minutes left: not yet.
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
+      expect(await stillHere(swagy)).toBeNull();
+
+      await lastMinute(playing);
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(true);
+      const asked = await stillHere(swagy);
+      const left = Date.parse(asked!.expiresAt) - Date.now();
+      expect(left).toBeGreaterThan(110_000);
+      expect(left).toBeLessThanOrEqual(120_000);
+      // Only them: not whoever is playing, nor anyone behind, nor anybody else's snapshot.
+      expect(await stillHere(nathan)).toBeNull();
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).stillHere).toBeNull();
+      // An open question is no away mark.
+      expect(await marks()).toEqual([['swagy', false], ['carol', false], ['picklesnathan', false]]);
+
+      // The next tick asks the next one here, carol, since swagy is passed over while asked.
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(true);
+      expect(await stillHere(carol)).not.toBeNull();
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
+    });
+
+    it('does not ask someone active, someone away, or anyone with the check off', async () => {
+      const { swagy, carol, playing } = await threeInLine();
+      await lastMinute(playing);
+      await lastActive(carol, 61);
+      // Swagy is next and active.
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
+
+      // Swagy away and idle: passed over already, so not asked; carol, here and idle, is.
+      await lastActive(swagy, 61);
+      await lastSeen(swagy, 6);
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(true);
+      expect(await stillHere(carol)).not.toBeNull();
+      await lastSeen(swagy, 6);
+      expect(await stillHere(swagy)).toBeNull();
+
+      await recordActivity(carol.id, db);
+      await lastActive(carol, 61);
+      await updateStationSettings(MAIN_STATION_ID, { afkMinutes: 0 }, await createUser('owner', 'admin'), db);
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
+      expect(await stillHere(carol)).toBeNull();
+    });
+
+    it('keeps the turn of someone who answers', async () => {
+      const { swagy, playing } = await threeInLine();
+      await lastActive(swagy, 61);
+      await lastMinute(playing);
+      await advanceIfExpired(MAIN_STATION_ID, db);
+      const revision = (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision;
+
+      expect(await recordActivity(swagy.id, db)).toBe(MAIN_STATION_ID);
+      expect(await stillHere(swagy)).toBeNull();
+      expect((await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).revision).toBeGreaterThan(revision);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('passes over an unanswered turn to the next one here, and a late answer puts them back in turn', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      await lastActive(swagy, 61);
+      await lastMinute(playing);
+      await advanceIfExpired(MAIN_STATION_ID, db);
+
+      // Still open when the track ends: carol plays, swagy keeps the front seat.
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      const carolTrack = await playingNow();
+      expect(carolTrack?.requestedBy?.id).toBe(carol.id);
+      expect(await marks()).toEqual([['swagy', false], ['picklesnathan', false]]);
+
+      // Run out: marked away like someone gone, and still offered.
+      await askedAgo(swagy, 3);
+      expect(await marks()).toEqual([['swagy', true], ['picklesnathan', false]]);
+      const late = await stillHere(swagy);
+      expect(Date.parse(late!.expiresAt)).toBeLessThan(Date.now());
+      expect(await sweepAwaySeats(db)).toContain(MAIN_STATION_ID);
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, carolTrack!.id, db);
+      const nathanTrack = await playingNow();
+      expect(nathanTrack?.requestedBy?.id).toBe(nathan.id);
+      // Kept their seat and tracks.
+      expect(
+        await db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, swagy.id)),
+      ).toHaveLength(1);
+
+      // Answering late: back in turn, playing next.
+      await recordActivity(swagy.id, db);
+      expect(await stillHere(swagy)).toBeNull();
+      expect(await marks()).toEqual([['swagy', false]]);
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, nathanTrack!.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('asks as the turn starts when nobody asked before, as after a skip, and plays the next one here', async () => {
+      const { swagy, carol, playing } = await threeInLine();
+      await lastActive(swagy, 61);
+      await advanceCurrentTrack(MAIN_STATION_ID, { skippedBy: 'moderator', userId: null }, 'skip', playing.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(carol.id);
+      expect(await stillHere(swagy)).not.toBeNull();
+    });
+
+    it('plays the front seat anyway when everyone else waiting is away or asked', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      await lastActive(swagy, 61);
+      await lastMinute(playing);
+      await advanceIfExpired(MAIN_STATION_ID, db);
+      await lastSeen(carol, 6);
+      await lastSeen(nathan, 6);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('plays someone idle when nobody else is here, rather than hold the station', async () => {
+      const { nathan, swagy, carol, playing } = await threeInLine();
+      for (const user of [swagy, carol]) await lastActive(user, 61);
+      await lastSeen(carol, 6);
+      await lastSeen(nathan, 6);
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+      expect(await stillHere(swagy)).toBeNull();
+    });
+
+    it('counts public chat as activity only where the station counts it, in memory', async () => {
+      const { swagy, playing } = await threeInLine();
+      await lastActive(swagy, 61);
+      await lastMinute(playing);
+      setChatActivityNicks(await chatCountedSeatHolders(db));
+      noteChatMessage('Swagy');
+      // Off by default: nobody's chat is noted, and swagy is asked.
+      expect(await chatCountedSeatHolders(db)).toEqual([]);
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(true);
+      expect(await stillHere(swagy)).not.toBeNull();
+
+      await updateStationSettings(MAIN_STATION_ID, { countChatActivity: true }, await createUser('owner', 'admin'), db);
+      setChatActivityNicks(await chatCountedSeatHolders(db));
+      expect((await chatCountedSeatHolders(db)).sort()).toEqual(['carol', 'picklesnathan', 'swagy']);
+      // A message after the question answers it, without touching the database.
+      noteChatMessage('Swagy', Date.now() + 1_000);
+      expect(await stillHere(swagy)).toBeNull();
+      const [seat] = await db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, swagy.id));
+      expect(seat?.stillHereAskedAt).not.toBeNull();
+      const [row] = await db.select({ at: users.lastActiveAt }).from(users).where(eq(users.id, swagy.id));
+      expect(row!.at.getTime()).toBeLessThan(Date.now() - 60 * 60_000);
+
+      // Recent chat keeps them from being asked at all.
+      await askedAgo(swagy, 70);
+      expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    describe('settings', () => {
+      it('defaults to asking after 60 idle minutes, 2 minutes to answer, chat not counted', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const { settings } = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+        expect([settings.afkMinutes, settings.stillHereAnswerMinutes, settings.countChatActivity]).toEqual([60, 2, false]);
+      });
+
+      it('stores valid values, logs the change, and refuses others', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const owner = await createUser('owner', 'admin');
+        await updateStationSettings(
+          MAIN_STATION_ID,
+          { afkMinutes: 10, stillHereAnswerMinutes: 10, countChatActivity: true },
+          owner,
+          db,
+        );
+        const { settings } = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+        expect([settings.afkMinutes, settings.stillHereAnswerMinutes, settings.countChatActivity]).toEqual([10, 10, true]);
+        const [logged] = await db.select().from(moderationActions).where(eq(moderationActions.action, 'update_settings'));
+        expect(logged?.details).toMatchObject({ afkMinutes: 10, stillHereAnswerMinutes: 10, countChatActivity: true });
+
+        await updateStationSettings(MAIN_STATION_ID, { afkMinutes: 0 }, owner, db);
+        for (const afkMinutes of [9, 241]) {
+          await expect(updateStationSettings(MAIN_STATION_ID, { afkMinutes }, owner, db)).rejects.toMatchObject({
+            code: 'INVALID_AFK_MINUTES',
+          });
+        }
+        for (const stillHereAnswerMinutes of [0, 11]) {
+          await expect(
+            updateStationSettings(MAIN_STATION_ID, { stillHereAnswerMinutes }, owner, db),
+          ).rejects.toMatchObject({ code: 'INVALID_STILL_HERE_ANSWER' });
+        }
+      });
+
+      it('has the database refuse the same values', async () => {
+        await ensureStationExists(MAIN_STATION_ID, db);
+        const set = (values: Partial<typeof stationSettings.$inferInsert>) =>
+          db.update(stationSettings).set(values).where(eq(stationSettings.stationId, MAIN_STATION_ID));
+        await expect(set({ afkMinutes: 5 })).rejects.toThrow();
+        await expect(set({ afkMinutes: 241 })).rejects.toThrow();
+        await expect(set({ stillHereAnswerMinutes: 0 })).rejects.toThrow();
+        await expect(set({ stillHereAnswerMinutes: 11 })).rejects.toThrow();
+        await set({ afkMinutes: 0, stillHereAnswerMinutes: 1 });
+        await set({ afkMinutes: 240, stillHereAnswerMinutes: 10 });
       });
     });
   });

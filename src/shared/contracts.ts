@@ -314,6 +314,12 @@ export const stationSettingsSchema = z.object({
   awayGraceMinutes: z.number().int().min(1).max(60).optional(),
   /** Minutes unseen before an away seat holder leaves the queue; 0 never. At least the grace, checked with it. */
   awayRemovalMinutes: z.number().int().min(0).max(240).optional(),
+  /** Idle minutes before a seat holder is asked "Keep my spot?" as their turn nears; 0 never asks. */
+  afkMinutes: z.union([z.literal(0), z.number().int().min(10).max(240)]).optional(),
+  /** Minutes to answer that before their turn is passed over. */
+  stillHereAnswerMinutes: z.number().int().min(1).max(10).optional(),
+  /** Whether a public destiny.gg chat message counts as activity. */
+  countChatActivity: z.boolean().optional(),
 });
 
 /** A country YouTube will run its availability checks against. */
@@ -1084,6 +1090,12 @@ export interface StationSnapshot {
     awayGraceMinutes: number;
     /** Minutes gone before an away seat holder leaves the queue; 0 never removes them. */
     awayRemovalMinutes: number;
+    /** Idle minutes before a seat holder is asked "Keep my spot?" as their turn nears; 0 never asks. */
+    afkMinutes: number;
+    /** Minutes to answer "Keep my spot?" before the turn is passed over. */
+    stillHereAnswerMinutes: number;
+    /** Whether a public destiny.gg chat message counts as activity here. */
+    countChatActivity: boolean;
   };
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */
@@ -1110,6 +1122,12 @@ export interface StationSnapshot {
   currentGenres: TrackGenres | null;
   /** One track per person waiting, in the order the station will reach them. */
   queue: StationQueueEntry[];
+  /**
+   * The signed-in user's unanswered "Keep my spot?", or null. Open while
+   * `expiresAt` is ahead; after it their turn is passed over until they answer
+   * (`POST /api/stations/:slug/queue/still-here`) or do anything else.
+   */
+  stillHere: { expiresAt: string } | null;
   /** Everything the signed-in user has waiting, in their own order. */
   myQueue: QueueItem[];
   /** Unread explanations for the signed-in user's own requests, newest first. */

@@ -205,4 +205,15 @@ describe('ChatTracker', () => {
     feed(tracker, NAMES);
     expect(tracker.watchers(KICK_DESTINY)).toEqual([]);
   });
+
+  it('tells whoever counts chat the nick of each live public message, and nothing about the rest', () => {
+    const said: string[] = [];
+    const tracker = new ChatTracker(undefined, (nick) => said.push(nick));
+    tracker.watch([KICK_DESTINY]);
+    // The backlog on connect is old news; joins, quits and lists are not messages.
+    feed(tracker, NAMES, JOIN_ELSEWHERE, QUIT, `HISTORY ${JSON.stringify([MSG])}`);
+    expect(said).toEqual([]);
+    feed(tracker, MSG);
+    expect(said).toEqual(['anpan']);
+  });
 });

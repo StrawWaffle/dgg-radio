@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { Fragment, useCallback, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { captureClientException } from '../client/analytics';
 import { DEFAULT_EMOTE, isPlaylistUrl } from '../shared/contracts';
 import { userClass } from './flair';
@@ -189,6 +189,45 @@ function onAirNextId(station: StationSnapshot): string | undefined {
 }
 
 /** Where the signed-in listener stands in the rotation, in a few words. */
+/**
+ * The station asking an idle seat holder "Keep my spot?" as their turn nears,
+ * with the seconds left to answer. Once they run out the turn is passed over,
+ * and the same button still puts them back in turn.
+ */
+export function StillHerePrompt({
+  expiresAt,
+  serverTime,
+  busy,
+  onAnswer,
+}: {
+  expiresAt: string;
+  serverTime: string;
+  busy: boolean;
+  onAnswer: () => void;
+}) {
+  // The server's clock, so a fast or slow computer still counts the right seconds.
+  const offset = useMemo(() => Date.parse(serverTime) - Date.now(), [serverTime]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const secondsLeft = Math.max(0, Math.ceil((Date.parse(expiresAt) - now - offset) / 1_000));
+  return (
+    <div className="still-here" role="status">
+      <p>
+        {secondsLeft > 0
+          ? "It's almost your turn. Want to keep your spot?"
+          : 'You seemed away, so your turn is being passed over. Want to keep your spot?'}
+        {secondsLeft > 0 && <span className="still-here-seconds">{secondsLeft} s left</span>}
+      </p>
+      <button type="button" disabled={busy} onClick={onAnswer}>
+        Keep my spot
+      </button>
+    </div>
+  );
+}
+
 function seatStatus(station: StationSnapshot): string {
   if (!station.inQueue) return 'you are not in the queue';
   const meId = station.me?.id;
@@ -482,6 +521,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   /** In or out of the rotation. Either way the listener keeps listening and keeps their queue. */
   const toggleQueue = async () => {
     await mutate(`${stationApi}/queue/seat`, station?.inQueue ? 'DELETE' : 'PUT');
+  };
+
+  /** "Keep my spot": counts as activity on the server, which closes the question. */
+  const keepSpot = async () => {
+    await mutate(`${stationApi}/queue/still-here`, 'POST');
   };
 
   const setOnAir = async (onAir: boolean) => {
@@ -865,6 +909,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                 {station?.queue.length ?? 0} waiting · one turn each
                 {station?.me && ` · ${seatStatus(station)}`}
               </span>
+              {station?.settings.countChatActivity && station.settings.afkMinutes > 0 && (
+                <span className="queue-chat-note">Chatting in destiny.gg counts as being here</span>
+              )}
             </div>
             <div className="queue-heading-actions">
               {station?.me ? (
@@ -895,6 +942,14 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
               />
             </div>
           </div>
+          {station?.stillHere && (
+            <StillHerePrompt
+              expiresAt={station.stillHere.expiresAt}
+              serverTime={station.serverTime}
+              busy={busy}
+              onAnswer={() => void keepSpot()}
+            />
+          )}
           <div id="up-next-body" className="queue-panel-body" hidden={layout.upNextCollapsed}>
             {station?.queue.length ? (
               <ol className="queue-list">

@@ -12,6 +12,8 @@ import { streamWatch, users } from './db/schema';
 import { ChatTracker, channelKey, type WatchedChannel } from './dgg-chat';
 import { EmbedsTracker } from './dgg-embeds';
 import { ensureEmoteCatalogue, lastEmoteIn, type EmoteCatalogue } from './dgg-emotes';
+import { chatActivityWanted, noteChatMessage, setChatActivityNicks } from './chat-activity';
+import { chatCountedSeatHolders } from './station';
 
 /**
  * Watching destiny.gg's embeds: how many people the site says are on each, and,
@@ -25,7 +27,8 @@ import { ensureEmoteCatalogue, lastEmoteIn, type EmoteCatalogue } from './dgg-em
  *
  * One chat socket serves every followed channel, because every chat event says
  * what its user is watching. It is held only while some station follows a channel
- * and somebody is on one, and dropped again after a grace period. Its stream is small, about 1.6
+ * and somebody is on one, or while someone holds a seat in a station that counts
+ * chatting as activity (`chat-activity.ts`), and dropped again after a grace period. Its stream is small, about 1.6
  * events a second, so that is about not sitting on somebody else's chat
  * connection for nothing rather than about the cost.
  */
@@ -152,7 +155,11 @@ class WatchTracker {
   /** Reads every station's settings again and brings the chat socket in line with them. */
   async refresh(db: Database = getDatabase()): Promise<void> {
     this.followed = await loadFollowedChannels(db);
-    if (this.followed.size === 0) {
+    // Seat holders in stations where chatting counts as activity: their public
+    // messages are noted (the time only, in memory), and they are a reason to
+    // hold the chat socket even with no channel followed.
+    setChatActivityNicks(await chatCountedSeatHolders(db));
+    if (this.followed.size === 0 && !chatActivityWanted()) {
       this.stopChat();
       return;
     }
@@ -178,14 +185,16 @@ class WatchTracker {
    */
   private applyGate(): void {
     const channels = this.channels();
-    if (channels.length === 0) return;
+    if (channels.length === 0 && !chatActivityWanted()) return;
 
-    this.chat ??= new ChatTracker((text, subTier) =>
-      this.catalogue === null ? null : lastEmoteIn(text, this.catalogue, subTier),
+    this.chat ??= new ChatTracker(
+      (text, subTier) => (this.catalogue === null ? null : lastEmoteIn(text, this.catalogue, subTier)),
+      noteChatMessage,
     );
     this.chat.watch(channels);
 
     const someoneIsWatching =
+      chatActivityWanted() ||
       channels.some((channel) => (this.embeds.entryFor(channel)?.count ?? 0) > 0) ||
       this.overlayCount() > 0;
     if (someoneIsWatching) {

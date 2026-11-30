@@ -658,6 +658,39 @@
 
 /* Where someone who joins now would land: just ahead of the track of whoever is
    playing, which waits for everyone else's turn. */
+.queue-heading .queue-chat-note {
+  display: block;
+  font-size: 13px;
+}
+
+/* "Keep my spot?": the one thing in the queue that asks for an answer. */
+.still-here {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--accent-bg);
+}
+
+.still-here p {
+  margin: 0;
+  color: var(--text);
+}
+
+.still-here-seconds {
+  margin-left: 8px;
+  color: var(--accent-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.still-here button {
+  flex: 0 0 auto;
+  border-color: var(--accent);
+}
+
 .queue-join-line {
   display: flex;
   align-items: center;

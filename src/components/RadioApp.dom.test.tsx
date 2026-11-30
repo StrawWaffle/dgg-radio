@@ -67,6 +67,9 @@ function snapshot(slug: string, name: string): StationSnapshot {
       headerLink: null,
       awayGraceMinutes: 5,
       awayRemovalMinutes: 30,
+      afkMinutes: 60,
+      stillHereAnswerMinutes: 2,
+      countChatActivity: false,
     },
     me: session.me,
     myStationRole: null,
@@ -78,6 +81,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     currentGenres: null,
     previous: null,
     queue: [],
+    stillHere: null,
     myQueue: [],
     myNotices: [],
     rules: [],
@@ -111,6 +115,10 @@ class FakeSocket {
 }
 
 const open = () => FakeSocket.opened.filter((socket) => !socket.closed);
+/** What the API does with "Keep my spot": the next snapshot has no question. */
+function answerStillHere() {
+  station = { ...station, stillHere: null };
+}
 
 beforeEach(() => {
   session = { me: null, tuned: null, inQueue: false };
@@ -133,6 +141,10 @@ beforeEach(() => {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url.endsWith('/queue/still-here')) {
+        answerStillHere();
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as Response);
+      }
       if (url.endsWith('/queue/seat')) {
         session = { ...session, inQueue: init?.method === 'PUT' };
         return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) } as Response);
@@ -492,6 +504,52 @@ describe('the queue while someone is playing', () => {
     const carolRow = (await screen.findByText('Carol Song')).closest('li')!;
     expect(carolRow.querySelector('.queue-away')?.textContent).toBe('away');
     expect(screen.getByText('Bob Song').closest('li')!.querySelector('.queue-away')).toBeNull();
+  });
+});
+
+describe('Keep my spot?', () => {
+  const openStation = async () => {
+    session = { me: listener, tuned: 'main', inQueue: true };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+  };
+
+  it('asks with the seconds left, and answering sends it and closes it', async () => {
+    station = { stillHere: { expiresAt: new Date(Date.now() + 95_000).toISOString() } };
+    await openStation();
+    const prompt = await screen.findByRole('status');
+    expect(prompt.textContent).toContain("It's almost your turn. Want to keep your spot?");
+    expect(prompt.textContent).toMatch(/9[45] s left/);
+
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Keep my spot' }));
+    await waitFor(() => expect(screen.queryByText(/keep your spot/)).toBeNull());
+    const answered = vi
+      .mocked(fetch)
+      .mock.calls.find(([input]) => String(input).endsWith('/api/stations/main/queue/still-here'));
+    expect(answered?.[1]?.method).toBe('POST');
+  });
+
+  it('still offers the spot after the time ran out and the turn was passed over', async () => {
+    station = { stillHere: { expiresAt: new Date(Date.now() - 5_000).toISOString() } };
+    await openStation();
+    const prompt = await screen.findByText(/your turn is being passed over/);
+    expect(prompt.textContent).not.toContain('s left');
+    expect(screen.getByRole('button', { name: 'Keep my spot' })).toBeTruthy();
+  });
+
+  it('asks nothing of someone with no question open', async () => {
+    await openStation();
+    expect(screen.queryByRole('button', { name: 'Keep my spot' })).toBeNull();
+  });
+
+  it('says chatting counts only where the station counts it', async () => {
+    await openStation();
+    expect(screen.queryByText('Chatting in destiny.gg counts as being here')).toBeNull();
+    cleanup();
+    station = { settings: { ...snapshot('main', 'DGG Radio').settings, countChatActivity: true } };
+    await openStation();
+    expect(await screen.findByText('Chatting in destiny.gg counts as being here')).toBeTruthy();
   });
 });
 
