@@ -324,6 +324,69 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     expect(actions.map(({ action }) => action)).toEqual(['skip']);
   });
 
+  describe('how the last track ended, in the snapshot', () => {
+    async function twoTracks() {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const nathan = await createUser('picklesnathan');
+      const [playing, next] = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb')];
+      resolveTracks(playing, next);
+      const started = await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+      const promoted = await requestInQueue(MAIN_STATION_ID, next.canonicalUrl, nathan);
+      return { nathan, started, promoted, title: playing.title };
+    }
+    async function previous() {
+      return (await getStationSnapshot(MAIN_STATION_ID, null, 0, db)).previous;
+    }
+
+    it('is null before anything has played, and "finished" for a track that played out', async () => {
+      const { started, promoted, title } = await twoTracks();
+      expect(await previous()).toBeNull();
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, started.id, db);
+      const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, 0, db);
+      expect(snapshot.current?.id).toBe(promoted.id);
+      expect(snapshot.previous).toMatchObject({ id: started.id, title, endedBy: 'finished', skip: null });
+      expect(Date.parse(snapshot.previous!.finishedAt)).not.toBeNaN();
+    });
+
+    it('names the moderator who skipped it', async () => {
+      const { started } = await twoTracks();
+      const moderator = await createUser('mod', 'mod');
+      await skipCurrentTrack(MAIN_STATION_ID, 'Not now', moderator, db);
+      expect(await previous()).toMatchObject({ id: started.id, endedBy: 'skipped', skip: { kind: 'moderator', by: 'mod' } });
+    });
+
+    it('says when the requester skipped their own track', async () => {
+      const { nathan, started } = await twoTracks();
+      await skipOwnTrack(started.id, nathan, db);
+      expect(await previous()).toMatchObject({ id: started.id, endedBy: 'skipped', skip: { kind: 'requester', by: 'picklesnathan' } });
+    });
+
+    it('says when the station voted it off, naming nobody', async () => {
+      const { started } = await twoTracks();
+      await db.update(stationSettings).set({ skipDownvotes: 1 }).where(eq(stationSettings.stationId, MAIN_STATION_ID));
+      await voteOnCurrentTrack(started.id, -1, await createUser('one'), 10, db);
+      expect(await previous()).toMatchObject({ id: started.id, endedBy: 'skipped', skip: { kind: 'vote', by: null } });
+      const [row] = await db
+        .select({ skippedBy: queueItems.skippedBy, skippedByUserId: queueItems.skippedByUserId })
+        .from(queueItems)
+        .where(eq(queueItems.id, started.id));
+      expect(row).toEqual({ skippedBy: 'vote', skippedByUserId: null });
+    });
+
+    it('names the moderator who blocked it under a rule while it played', async () => {
+      const { started } = await twoTracks();
+      const moderator = await createUser('mod', 'mod');
+      const ruleId = await createRule(
+        MAIN_STATION_ID,
+        { name: 'Not here', description: '', enforcement: 'blocklist' },
+        moderator,
+        db,
+      );
+      await blockQueueItemMedia(started.id, { ruleIds: [ruleId], entryType: 'track' }, moderator, db);
+      expect(await previous()).toMatchObject({ id: started.id, endedBy: 'skipped', skip: { kind: 'rule', by: 'mod' } });
+    });
+  });
+
   describe('a requester skipping their own track', () => {
     it('skips it the way a moderator would, without a vote or a moderation entry', async () => {
       await ensureStationExists(MAIN_STATION_ID, db);

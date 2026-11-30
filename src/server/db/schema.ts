@@ -83,6 +83,12 @@ export const queueStatus = pgEnum('queue_status', [
   'skipped',
   'removed',
 ]);
+/**
+ * Who ended a track early: its requester (Skip my song), a station moderator
+ * (Skip), the station's votes, or a moderator blocking it under a rule while
+ * it played.
+ */
+export const skipKind = pgEnum('skip_kind', ['requester', 'moderator', 'vote', 'rule']);
 
 export const users = pgTable(
   'users',
@@ -346,9 +352,17 @@ export const queueItems = pgTable(
      * requester has seen it.
      */
     listenerNotice: text('listener_notice'),
+    /** For a skipped track, who ended it; null for one that played out, and for skips before this was kept. */
+    skippedBy: skipKind('skipped_by'),
+    /** The requester or moderator who skipped it; null for a vote. */
+    skippedByUserId: uuid('skipped_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   },
   (table) => [
     index('queue_items_status_requested_index').on(table.status, table.requestedAt),
+    // The track a station played last, for the snapshot's `previous`.
+    index('queue_items_station_finished_index')
+      .on(table.stationId, table.finishedAt)
+      .where(sql`${table.status} in ('played', 'skipped')`),
     index('queue_items_station_status_index').on(table.stationId, table.status),
     index('queue_items_requester_notice_index')
       .on(table.requestedByUserId)

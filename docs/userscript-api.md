@@ -117,6 +117,24 @@ What the bar uses from it:
   local clock. `upvotes`, `downvotes` and `myVote` (-1, 0 or 1) are the vote
   state. `requestedBy` is `null` when the station hides requesters until a
   track's last seconds.
+- `previous`: the track the station played before `current`, and how it
+  ended, or `null` before anything has played:
+
+  ```json
+  { "id": "<queue item id>", "title": "...", "artist": "...", "finishedAt": "...",
+    "endedBy": "skipped", "skip": { "kind": "moderator", "by": "SomeMod" } }
+  ```
+
+  `id` is the id `current` had while it played, so a client that saw that
+  track can tell this is the one that just ended. `endedBy` is `finished`
+  (it played out) or `skipped`. `skip` is `null` for a finished track (and for
+  skips from before this was recorded); otherwise `kind` says who ended it:
+  `requester` (their own Skip my song), `moderator` (a station mod's or
+  admin's Skip), `vote` (the station's downvotes) or `rule` (a mod blocked it
+  under a rule while it played). `by` names the requester or moderator, and
+  is `null` for a vote. The requester's name shows here even on a station
+  that hides requesters: the track has ended, and the station shows the name
+  in a track's last seconds anyway. One indexed read per snapshot.
 - `queue`: the station's up-next, one track per person, in the order the
   station reaches them.
 - `myQueue`: everything the listener has waiting, in their own order. It is

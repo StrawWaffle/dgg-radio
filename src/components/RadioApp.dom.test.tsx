@@ -72,6 +72,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     addingJob: null,
     current,
     currentGenres: null,
+    previous: null,
     queue: [],
     myQueue: [],
     myNotices: [],

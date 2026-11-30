@@ -1030,6 +1030,24 @@ export interface QueueNotice {
   removedAt: string;
 }
 
+/** Who ended a track early. `by` is the requester's or moderator's name; null for a vote. */
+export interface TrackSkip {
+  kind: 'requester' | 'moderator' | 'vote' | 'rule';
+  by: string | null;
+}
+
+/** The track a station played last: how it ended, and if it was skipped, by whom. */
+export interface PreviousTrack {
+  /** The queue item, the same id `current` had while it played. */
+  id: string;
+  title: string;
+  artist: string;
+  finishedAt: string;
+  endedBy: 'finished' | 'skipped';
+  /** Null for a track that played out, and for a skip from before this was recorded. */
+  skip: TrackSkip | null;
+}
+
 export interface StationSnapshot {
   /** Which station this is: its name in a URL, and what it is called. */
   station: { slug: string; name: string; owner: string | null };
@@ -1066,6 +1084,8 @@ export interface StationSnapshot {
   /** The signed-in user's playlist being added in the background, or the last one to finish. */
   addingJob: QueueJobProgress | null;
   current: QueueItem | null;
+  /** The track that played before `current`, or null when the station has played nothing yet. */
+  previous: PreviousTrack | null;
   /**
    * What the track playing now is. Null while nobody knows, which includes the
    * moments after a track starts and before the sources have been asked.

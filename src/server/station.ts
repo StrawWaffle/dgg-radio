@@ -19,7 +19,9 @@ import {
   type StationLink,
   stationLinkSchema,
   type StationMedia,
+  type PreviousTrack,
   type StationSnapshot,
+  type TrackSkip,
   type StationUser,
 } from '../shared/contracts';
 import type { AuthenticatedUser } from './auth';
@@ -478,9 +480,12 @@ export async function startNextTrack(
   }
 }
 
+/** How a track ended: it played out, or someone ended it early (and who, but for a vote). */
+export type TrackEnding = 'played' | { skippedBy: TrackSkip['kind']; userId: string | null };
+
 export async function advanceCurrentTrack(
   stationId: string,
-  status: 'played' | 'skipped',
+  ending: TrackEnding,
   reason: string | null,
   expectedQueueItemId?: string,
   db: Database = getDatabase(),
@@ -496,9 +501,16 @@ export async function advanceCurrentTrack(
     if (expectedQueueItemId && state.currentQueueItemId !== expectedQueueItemId) return false;
 
     const now = new Date();
+    const skip = ending === 'played' ? null : ending;
     const [finished] = await transaction
       .update(queueItems)
-      .set({ status, finishedAt: now, moderationReason: reason })
+      .set({
+        status: skip ? 'skipped' : 'played',
+        finishedAt: now,
+        moderationReason: reason,
+        skippedBy: skip?.skippedBy ?? null,
+        skippedByUserId: skip?.userId ?? null,
+      })
       .where(eq(queueItems.id, state.currentQueueItemId))
       .returning({ requestedByUserId: queueItems.requestedByUserId });
     if (finished) await cycleRotation(finished.requestedByUserId, transaction);
@@ -1102,7 +1114,7 @@ export async function voteOnCurrentTrack(
   await bumpRevision(item.stationId, db);
 
   if (value === -1 && (await downvotesForceSkip(item.stationId, queueItemId, eligibleVoterCount, db))) {
-    await advanceCurrentTrack(item.stationId, 'skipped', 'Skipped by station vote.', queueItemId, db);
+    await advanceCurrentTrack(item.stationId, { skippedBy: 'vote', userId: null }, 'Skipped by station vote.', queueItemId, db);
   }
 }
 
@@ -1328,7 +1340,7 @@ export async function skipCurrentTrack(
     queueItemId: state.currentQueueItemId,
     details: { reason },
   });
-  await advanceCurrentTrack(stationId, 'skipped', reason, state.currentQueueItemId, db);
+  await advanceCurrentTrack(stationId, { skippedBy: 'moderator', userId: moderator.id }, reason, state.currentQueueItemId, db);
 }
 
 /**
@@ -1361,7 +1373,7 @@ export async function skipOwnTrack(
   }
   const advanced =
     item.status === 'playing' &&
-    (await advanceCurrentTrack(item.stationId, 'skipped', 'Skipped by the requester.', queueItemId, db));
+    (await advanceCurrentTrack(item.stationId, { skippedBy: 'requester', userId: user.id }, 'Skipped by the requester.', queueItemId, db));
   if (!advanced) throw new StationError('NOT_PLAYING', 'That track is no longer playing.', 409);
   return item.stationId;
 }
@@ -1618,7 +1630,7 @@ export async function blockQueueItemMedia(
   );
 
   if (item.status === 'playing') {
-    await advanceCurrentTrack(item.stationId, 'skipped', 'Blocked by a station rule.', queueItemId, db);
+    await advanceCurrentTrack(item.stationId, { skippedBy: 'rule', userId: moderator.id }, 'Blocked by a station rule.', queueItemId, db);
   } else {
     await bumpRevision(item.stationId, db);
   }
@@ -1769,7 +1781,7 @@ export async function getStationSnapshot(
     queueNotice = result.rows[0]?.queue_notice ?? null;
   }
 
-  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole] = await Promise.all([
+  const [station, state, settings, activeRows, myQueueRows, stats, rules, myNotices, myStationRole, previous] = await Promise.all([
     db
       .select({ slug: stations.slug, name: stations.name, owner: stationOwnerName() })
       .from(stations)
@@ -1798,6 +1810,7 @@ export async function getStationSnapshot(
     listActiveRules(stationId, db),
     me ? listMyNotices(me.id, db) : [],
     stationRoleOf(me, stationId, db),
+    previousTrack(stationId, db),
   ]);
 
   if (!station) throw new StationError('STATION_NOT_FOUND', 'That station does not exist.', 404);
@@ -1846,6 +1859,7 @@ export async function getStationSnapshot(
     addingJob: me ? queueJobFor(me.id) : null,
     editableRuleIds: myStationRole === null ? [] : await editableRules(me, rules, db),
     current: current ? hide(current, secondsLeft <= REVEAL_REQUESTER_WITHIN_SECONDS) : null,
+    previous,
     currentGenres: current
       ? nowPlayingGenres(
           { provider: current.media.provider, providerMediaId: current.media.providerMediaId },
@@ -1859,6 +1873,40 @@ export async function getStationSnapshot(
     myNotices,
     selectorStats: stats,
     rules,
+  };
+}
+
+/**
+ * The track this station played last and how it ended. One indexed read
+ * (`queue_items_station_finished_index`). A requester's name is shown after
+ * their track has ended, as the station shows it in its last seconds anyway.
+ */
+export async function previousTrack(stationId: string, db: Database = getDatabase()): Promise<PreviousTrack | null> {
+  const [row] = await db
+    .select({
+      id: queueItems.id,
+      title: media.title,
+      artist: media.artist,
+      status: queueItems.status,
+      finishedAt: queueItems.finishedAt,
+      skippedBy: queueItems.skippedBy,
+      by: users.username,
+    })
+    .from(queueItems)
+    .innerJoin(media, eq(queueItems.mediaId, media.id))
+    .leftJoin(users, eq(users.id, queueItems.skippedByUserId))
+    .where(and(eq(queueItems.stationId, stationId), inArray(queueItems.status, ['played', 'skipped'])))
+    .orderBy(sql`${queueItems.finishedAt} desc nulls last`)
+    .limit(1);
+  if (!row || !row.finishedAt) return null;
+  const skipped = row.status === 'skipped';
+  return {
+    id: row.id,
+    title: row.title,
+    artist: row.artist,
+    finishedAt: row.finishedAt.toISOString(),
+    endedBy: skipped ? 'skipped' : 'finished',
+    skip: skipped && row.skippedBy ? { kind: row.skippedBy, by: row.skippedBy === 'vote' ? null : row.by ?? null } : null,
   };
 }
 

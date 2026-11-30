@@ -94,6 +94,7 @@ function stationSnapshot(): StationSnapshot {
     rules: [],
     selectorStats: [],
     currentGenres: null,
+    previous: null,
   };
 }
 
