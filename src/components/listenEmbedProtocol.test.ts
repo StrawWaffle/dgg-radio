@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { allowedParentOrigins, readCommand, signedInActionsAllowed } from './listenEmbedProtocol';
+import type { QueueItem, StationSnapshot } from '../shared/contracts';
+import {
+  OPENER_ORIGINS,
+  allowedParentOrigins,
+  readCommand,
+  readWindowCommand,
+  signedInActionsAllowed,
+  windowStatus,
+  type PlayerReport,
+} from './listenEmbedProtocol';
 
 const parent = {} as MessageEventSource;
 const ORIGIN = 'https://play.dggtrivia.workers.dev';
@@ -45,5 +54,107 @@ describe('listen embed commands', () => {
     expect(signedInActionsAllowed([ORIGIN, 'https://evil.example'], true, [ORIGIN])).toBe(false);
     expect(signedInActionsAllowed(undefined, true, [ORIGIN])).toBe(false);
     expect(signedInActionsAllowed([], true, [ORIGIN])).toBe(false);
+  });
+});
+
+describe('window mode commands', () => {
+  const opener = {} as MessageEventSource;
+  const DGG = 'https://www.destiny.gg';
+  const from = (data: unknown, origin = DGG, source: MessageEventSource | null = opener) => ({ data, origin, source });
+
+  it('takes commands from destiny.gg and its test site only', () => {
+    expect(OPENER_ORIGINS).toEqual(['https://www.destiny.gg', 'https://www.omniliberal.dev']);
+  });
+
+  it('accepts every command from the opener on an allowed origin', () => {
+    for (const type of ['get-state', 'play', 'pause', 'snooze', 'unsnooze', 'skip-mine']) {
+      const data = { type: `dgg-radio:${type}`, version: 1 };
+      expect(readWindowCommand(from(data), opener, OPENER_ORIGINS)).toEqual(data);
+      expect(readWindowCommand(from(data, 'https://www.omniliberal.dev'), opener, OPENER_ORIGINS)).toEqual(data);
+    }
+    expect(readWindowCommand(from({ type: 'dgg-radio:set-volume', version: 1, volume: 0 }), opener, OPENER_ORIGINS)).toEqual({
+      type: 'dgg-radio:set-volume',
+      version: 1,
+      volume: 0,
+    });
+  });
+
+  it('ignores other origins, other windows, no opener, other versions and bad payloads', () => {
+    const play = { type: 'dgg-radio:play', version: 1 };
+    expect(readWindowCommand(from(play, 'https://evil.example'), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from(play, 'https://destiny.gg'), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from(play, DGG, {} as MessageEventSource), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from(play, DGG, null), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from(play), null, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from({ ...play, version: 2 }), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from({ type: 'dgg-radio:set-volume', version: 1, volume: -0.1 }), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from({ type: 'dgg-radio:set-volume', version: 1, volume: '0.5' }), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from({ type: 'dgg-radio:dance', version: 1 }), opener, OPENER_ORIGINS)).toBeNull();
+    expect(readWindowCommand(from(null), opener, OPENER_ORIGINS)).toBeNull();
+  });
+
+  it('keeps the window commands out of frame mode', () => {
+    expect(readCommand(message({ type: 'dgg-radio:play', version: 1 }), parent, [ORIGIN])).toBeNull();
+    expect(readCommand(message({ type: 'dgg-radio:skip-mine', version: 1 }), parent, [ORIGIN])).toBeNull();
+  });
+});
+
+describe('the state window mode reports', () => {
+  const me = { id: 'me' };
+  const item = (requester: string | null) =>
+    ({
+      id: 'q1',
+      media: { title: 'Song', artist: 'Band', provider: 'soundcloud' },
+      requestedBy: requester ? { id: requester } : null,
+    }) as unknown as QueueItem;
+  const station = (current: QueueItem | null, signedIn = true) =>
+    ({ station: { slug: 'main', name: 'DGG Radio' }, current, me: signedIn ? me : null }) as unknown as StationSnapshot;
+  const player = (change: Partial<PlayerReport> = {}): PlayerReport => ({
+    listening: true,
+    snoozed: false,
+    volume: 40,
+    muted: false,
+    error: null,
+    blocked: false,
+    ...change,
+  });
+
+  it('says what plays, how loud, and whether it is yours to skip', () => {
+    expect(windowStatus(station(item('me')), player())).toEqual({
+      state: 'playing',
+      station: { slug: 'main', name: 'DGG Radio' },
+      track: { title: 'Song', artist: 'Band', provider: 'soundcloud', mine: true },
+      volume: 0.4,
+      muted: false,
+      snoozed: false,
+      canSkip: true,
+      error: null,
+    });
+    expect(windowStatus(station(item('other')), player())).toMatchObject({ canSkip: false, track: { mine: false } });
+    expect(windowStatus(station(item(null)), player())).toMatchObject({ canSkip: false });
+    expect(windowStatus(station(item('me'), false), player())).toMatchObject({ canSkip: false });
+  });
+
+  it('is idle with nothing on air, paused when not listening, and playing while snoozed', () => {
+    expect(windowStatus(null, player())).toMatchObject({ state: 'idle', station: null, track: null });
+    expect(windowStatus(station(null), player())).toMatchObject({ state: 'idle', track: null });
+    expect(windowStatus(station(item('x')), player({ listening: false }))).toMatchObject({ state: 'paused' });
+    expect(windowStatus(station(item('x')), player({ snoozed: true }))).toMatchObject({ state: 'playing', snoozed: true });
+  });
+
+  it('reports a player error while listening, and a refusal to start at any time', () => {
+    expect(windowStatus(station(item('x')), player({ error: 'YouTube playback failed.' }))).toMatchObject({
+      state: 'error',
+      error: 'YouTube playback failed.',
+    });
+    // An old error from before pausing is not news.
+    expect(windowStatus(station(item('x')), player({ listening: false, error: 'old' }))).toMatchObject({
+      state: 'paused',
+      error: null,
+    });
+    expect(windowStatus(station(null), player({ listening: false, error: 'Refused.', blocked: true }))).toMatchObject({
+      state: 'error',
+      error: 'Refused.',
+    });
   });
 });

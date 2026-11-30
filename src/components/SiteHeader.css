@@ -79,6 +79,16 @@
   text-decoration: underline;
 }
 
+/* The tab that opened this one is controlling it: one quiet line, the presence's green. */
+.glorp-connected {
+  flex: 0 0 auto;
+  color: var(--success);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .disclaimer {
   width: fit-content;
   color: var(--muted);
@@ -240,6 +250,16 @@
   .topbar:has(.station-header-link) {
     position: relative;
     padding-top: 30px;
+  }
+
+  /* Beside the brand there is room for it only on the widest phones; otherwise it goes under. */
+  .brand-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .glorp-connected {
+    font-size: 13px;
   }
 
   .station-header-link {

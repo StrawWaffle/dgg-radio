@@ -9,6 +9,8 @@ interface SiteHeaderProps {
   children: ReactNode;
   /** The station's own link, such as back to a community site. Nothing shows without one. */
   link?: StationLink | null;
+  /** A destiny.gg tab with Glorp, which opened this one, has been in touch within the last minute. */
+  glorpConnected?: boolean;
 }
 
 interface SiteHeaderPresenceProps {
@@ -78,7 +80,7 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
   );
 }
 
-export default function SiteHeader({ children, link = null }: SiteHeaderProps) {
+export default function SiteHeader({ children, link = null, glorpConnected = false }: SiteHeaderProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
@@ -89,6 +91,15 @@ export default function SiteHeader({ children, link = null }: SiteHeaderProps) {
             <span className="emote YAM" aria-hidden="true" />
             <span className="beta-badge">beta</span>
           </a>
+          {glorpConnected && (
+            <span
+              className="glorp-connected"
+              role="status"
+              title="The destiny.gg tab that opened this one can play, pause and set the volume here, through Glorp."
+            >
+              Connected to Glorp
+            </span>
+          )}
           {link && (
             <a
               className="station-header-link"

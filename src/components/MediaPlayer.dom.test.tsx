@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { QueueItem } from '../shared/contracts';
 import { endScreensHidden } from './EmbedView';
-import MediaPlayer, { END_SCREEN_SECONDS } from './MediaPlayer';
+import type { PlayerReport } from './listenEmbedProtocol';
+import MediaPlayer, { END_SCREEN_SECONDS, type PlayerControl } from './MediaPlayer';
 
 const track = (secondsIn: number, id = '11111111-1111-4111-8111-111111111111') =>
   ({
@@ -458,5 +460,125 @@ describe('starting to listen on SoundCloud', () => {
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
     expect(errors).toEqual([]);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('controlled from the page that opened it', () => {
+  let reports: PlayerReport[];
+  const control = createRef<PlayerControl>();
+  const lastReport = () => reports.at(-1)!;
+  const show = (visibility: 'visible' | 'hidden') =>
+    Object.defineProperty(document, 'visibilityState', { value: visibility, configurable: true });
+  const renderPlayer = (item = track(10)) =>
+    render(<MediaPlayer current={item} serverTime={null} control={control} onReport={(report) => reports.push(report)} />);
+
+  beforeEach(() => {
+    reports = [];
+    FakeYouTubePlayer.created = [];
+    window.YT = { Player: FakeYouTubePlayer as never };
+    window.sessionStorage.clear();
+    show('visible');
+  });
+  afterEach(() => {
+    delete window.YT;
+    show('visible');
+  });
+
+  it('reports what it is doing from the start', () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 60, muted: false }));
+    renderPlayer();
+    expect(lastReport()).toEqual({ listening: false, snoozed: false, volume: 60, muted: false, error: null, blocked: false });
+  });
+
+  it('pauses without closing the players, and plays on in the same one, even out of sight', async () => {
+    renderPlayer();
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    const youtube = FakeYouTubePlayer.created[0]!;
+
+    act(() => control.current!.pause());
+    expect(youtube.playing).toBe(false);
+    expect(lastReport().listening).toBe(false);
+    expect(screen.getByText('Start listening')).toBeDefined();
+    // A pause from the opener is a stop for the next visit.
+    expect(stored()).toMatchObject({ listening: false });
+
+    show('hidden');
+    act(() => control.current!.play());
+    await waitFor(() => expect(youtube.loaded).toHaveLength(2));
+    expect(youtube.playing).toBe(true);
+    expect(FakeYouTubePlayer.created).toHaveLength(1);
+    expect(lastReport()).toMatchObject({ listening: true, error: null });
+    expect(stored()).toMatchObject({ listening: true });
+  });
+
+  it('will not start a new player in a tab out of sight, and says so', () => {
+    renderPlayer();
+    show('hidden');
+    act(() => control.current!.play());
+    expect(FakeYouTubePlayer.created).toHaveLength(0);
+    expect(lastReport()).toMatchObject({ listening: false, blocked: true, error: expect.stringContaining('radio tab') });
+
+    // Pressing play on the page itself clears it.
+    show('visible');
+    fireEvent.click(screen.getByText('Start listening'));
+    expect(lastReport()).toMatchObject({ listening: true, blocked: false, error: null });
+  });
+
+  it('starts listening in a tab in sight, and reports the browser refusing it', async () => {
+    class Refused extends FakeYouTubePlayer {
+      override loadVideoById({ videoId }: { videoId: string }) {
+        this.loaded.push(videoId);
+        window.setTimeout(() => this.events.onAutoplayBlocked?.({ target: this }), 0);
+      }
+    }
+    window.YT = { Player: Refused as never };
+    renderPlayer();
+    act(() => control.current!.play());
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    await waitFor(() => expect(lastReport()).toMatchObject({ listening: false, blocked: true }));
+    expect(lastReport().error).toContain('didn’t let the radio start');
+    expect(screen.getByText('Start listening')).toBeDefined();
+  });
+
+  it('sets the volume from 0 to 1 and unmutes', async () => {
+    renderPlayer();
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
+    expect(lastReport()).toMatchObject({ muted: true, volume: 0 });
+
+    act(() => control.current!.setVolume(0.37));
+    expect(slider().value).toBe('37');
+    expect(FakeYouTubePlayer.created[0]!.audible).toBe(37);
+    expect(lastReport()).toMatchObject({ muted: false, volume: 37 });
+  });
+
+  it('snoozes the track and takes the snooze back', async () => {
+    renderPlayer();
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    const youtube = FakeYouTubePlayer.created[0]!;
+
+    act(() => control.current!.snooze());
+    expect(youtube.playing).toBe(false);
+    expect(screen.getByText(/Snoozed/)).toBeDefined();
+    expect(lastReport()).toMatchObject({ listening: true, snoozed: true });
+
+    act(() => control.current!.unsnooze());
+    await waitFor(() => expect(youtube.loaded).toHaveLength(2));
+    expect(youtube.playing).toBe(true);
+    expect(lastReport()).toMatchObject({ snoozed: false });
+  });
+
+  it('stops for real from its own button after a pause from the opener', async () => {
+    renderPlayer();
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    act(() => control.current!.pause());
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]!.loaded).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    expect(document.querySelector('.player-embed')!.childElementCount).toBe(0);
   });
 });

@@ -1,6 +1,7 @@
 import { AlertTriangle, BellOff, Pause, Play, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
+import type { PlayerReport } from './listenEmbedProtocol';
 import GenreTags from './TrackGenres';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 
@@ -393,7 +394,29 @@ interface MediaPlayerProps {
    * another provider: the next YouTube track queued, where there is one.
    */
   warmUpVideoId?: string | null;
+  /** For a page that opened this one (window mode): the player's controls. */
+  control?: Ref<PlayerControl>;
+  /** Told whenever what the player would report changes. */
+  onReport?: (report: PlayerReport) => void;
 }
+
+/**
+ * The station player's controls for a page that opened it. Nothing here
+ * carries a user gesture, so play is only an attempt the browser may refuse.
+ */
+export interface PlayerControl {
+  play(): void;
+  /** Pauses without closing the players, so play can start them again in a tab out of sight. */
+  pause(): void;
+  /** From 0 to 1, and unmutes. */
+  setVolume(volume: number): void;
+  snooze(): void;
+  unsnooze(): void;
+}
+
+/** Chrome holds a new player in a tab out of sight until the tab is shown. */
+const HIDDEN_START_REFUSED = 'The radio tab has to be shown once to start listening. Switch to it and press play.';
+const AUTOPLAY_REFUSED = 'The browser didn’t let the radio start by itself. Press play on the radio page.';
 
 const PLAYER_STATE_KEY = 'dgg-radio.player';
 
@@ -492,10 +515,21 @@ export default function MediaPlayer({
   onListeningStarted,
   onPlayerError,
   warmUpVideoId = null,
+  control,
+  onReport,
 }: MediaPlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<ProviderPlayer | null>(null);
   const [listening, setListening] = useState(embedded);
+  /**
+   * Paused from the page that opened this one: still listening, with the
+   * players kept and paused, so resuming works in a tab out of sight, where a
+   * new player would not start.
+   */
+  const [held, setHeld] = useState(false);
+  const playing = listening && !held;
+  /** Why the browser kept playback from starting, for the page that opened this one. */
+  const [blocked, setBlocked] = useState<string | null>(null);
   const [volume, setVolume] = useState(embedded ? 100 : 80);
   const [muted, setMuted] = useState(false);
   /** What the slider shows: nothing while muted, the chosen volume otherwise. */
@@ -555,24 +589,62 @@ export default function MediaPlayer({
     restoredWithoutGesture.current = false;
     skipWrite.current = true;
     setListening(false);
+    setHeld(false);
+    setBlocked(AUTOPLAY_REFUSED);
     return true;
+  };
+
+  const startListening = () => {
+    setBlocked(null);
+    // Pressing play means hearing it, snoozed or not.
+    if (snoozedId) {
+      setSnoozedId(null);
+      writeSnoozed(null);
+    }
+    if (held) setHeld(false);
+    else setListening(true);
+    if (current) onListeningStarted?.(current.media.provider);
   };
 
   const toggleListening = () => {
     restoredWithoutGesture.current = false;
-    // Pressing play means hearing it, snoozed or not.
-    if (!listening && snoozedId) {
+    if (!playing) {
+      startListening();
+      return;
+    }
+    setListening(false);
+    setHeld(false);
+  };
+
+  useImperativeHandle(control, () => ({
+    play: () => {
+      if (playing) return;
+      if (!listening && document.visibilityState === 'hidden') {
+        setBlocked(HIDDEN_START_REFUSED);
+        return;
+      }
+      // Watched like a restored session: a refusal drops back to paused and says why.
+      restoredWithoutGesture.current = true;
+      startListening();
+    },
+    pause: () => {
+      if (playing) setHeld(true);
+    },
+    setVolume: (next) => {
+      setVolume(Math.round(Math.min(1, Math.max(0, next)) * 100));
+      setMuted(false);
+    },
+    snooze: () => {
+      if (!current) return;
+      setSnoozedId(current.id);
+      writeSnoozed(current.id);
+    },
+    unsnooze: () => {
+      if (!snoozed) return;
       setSnoozedId(null);
       writeSnoozed(null);
-    }
-    setListening((value) => {
-      const next = !value;
-      if (next && current) {
-        onListeningStarted?.(current.media.provider);
-      }
-      return next;
-    });
-  };
+    },
+  }));
 
   // Restore after mount rather than in the initial state, so the server-rendered
   // markup and the first client render agree.
@@ -594,8 +666,9 @@ export default function MediaPlayer({
       skipWrite.current = false;
       return;
     }
-    writePlayerState({ listening, volume, muted });
-  }, [embedded, listening, volume, muted]);
+    // Paused from the opener counts as stopped: a reload should not start it again.
+    writePlayerState({ listening: playing, volume, muted });
+  }, [embedded, playing, volume, muted]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setElapsedSeconds(desiredPosition()), 500);
@@ -606,6 +679,18 @@ export default function MediaPlayer({
   useEffect(() => {
     controllerRef.current?.setVolume(providerVolume);
   }, [providerVolume]);
+
+  const report: PlayerReport = {
+    listening: playing,
+    snoozed,
+    volume: audibleVolume,
+    muted,
+    error: blocked ?? playerError,
+    blocked: blocked !== null,
+  };
+  useEffect(() => {
+    onReport?.(report);
+  }, [playing, snoozed, audibleVolume, muted, blocked, playerError]);
 
   /**
    * Muting keeps the volume to come back to. A slider dragged all the way down
@@ -716,9 +801,10 @@ export default function MediaPlayer({
       controllerRef.current.pause();
       controllerRef.current = null;
     }
-    // A snoozed track pauses the player rather than closing it, so that the
-    // next track can still start in a tab that is out of sight.
-    if (!current || snoozed) {
+    // A snoozed track, or a pause from the opener, pauses the player rather
+    // than closing it, so that the next track can still start in a tab that
+    // is out of sight.
+    if (!current || snoozed || held) {
       controllerRef.current?.pause();
       controllerRef.current = null;
       show(null);
@@ -777,7 +863,7 @@ export default function MediaPlayer({
     return () => {
       stale = true;
     };
-  }, [captions, current?.id, embedded, listening, snoozed]);
+  }, [captions, current?.id, embedded, listening, snoozed, held]);
 
   const duration = current?.media.durationSeconds ?? 0;
   const progress = duration > 0 ? Math.min(100, (elapsedSeconds / duration) * 100) : 0;
@@ -807,19 +893,19 @@ export default function MediaPlayer({
         className="player-stage"
         style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
       >
-        <div ref={mountRef} className="player-embed" aria-hidden={!listening} />
+        <div ref={mountRef} className="player-embed" aria-hidden={!playing} />
         {!current && (
           <div className="player-empty">
             {offAir ? 'Off air.' : 'The station is quiet. Add the first track.'}
           </div>
         )}
-        {current && !listening && (
+        {current && !playing && (
           <button className="listen-button" type="button" onClick={toggleListening}>
             <Play size={20} fill="currentColor" />
             Start listening
           </button>
         )}
-        {listening && snoozed && (
+        {playing && snoozed && (
           <div className="player-snoozed" role="status">
             <p>
               <BellOff size={18} aria-hidden="true" /> Snoozed. The next track plays by itself.
@@ -860,13 +946,13 @@ export default function MediaPlayer({
             <button
               className="icon-button"
               type="button"
-              aria-label={listening ? 'Stop listening' : 'Start listening'}
+              aria-label={playing ? 'Stop listening' : 'Start listening'}
               onClick={toggleListening}
             >
-              {listening ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+              {playing ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
             </button>
           )}
-          {current && listening && (
+          {current && playing && (
             <button
               className="icon-button snooze-button"
               type="button"

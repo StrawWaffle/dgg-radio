@@ -14,7 +14,9 @@ import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import type { QueueJobProgress } from '../shared/contracts';
 import CataloguePage from './CataloguePage';
 import CommunityPage from './CommunityPage';
-import MediaPlayer, { nextYouTubeVideoId } from './MediaPlayer';
+import MediaPlayer, { nextYouTubeVideoId, type PlayerControl } from './MediaPlayer';
+import { windowStatus, type PlayerReport } from './listenEmbedProtocol';
+import { useOpenerRemote } from './useOpenerRemote';
 import PlaylistsPage from './PlaylistsPage';
 import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader';
 import SiteNav from './SiteNav';
@@ -113,6 +115,35 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   const owner = station?.myStationRole === 'owner';
   const playing = station?.current ?? null;
+
+  // Window mode: Glorp on destiny.gg, which opened this tab, may control the player.
+  const playerControl = useRef<PlayerControl>(null);
+  const [playerReport, setPlayerReport] = useState<PlayerReport>(INITIAL_PLAYER_REPORT);
+  const remoteStatus = windowStatus(station, playerReport);
+  const remote = useOpenerRemote({
+    status: remoteStatus,
+    trackId: playing?.id ?? null,
+    onCommand: (command) => {
+      const control = playerControl.current;
+      if (!control) return;
+      if (command.type === 'dgg-radio:play') control.play();
+      else if (command.type === 'dgg-radio:pause') control.pause();
+      else if (command.type === 'dgg-radio:set-volume') control.setVolume(command.volume);
+      else if (command.type === 'dgg-radio:snooze') control.snooze();
+      else control.unsnooze();
+    },
+    // The page's own Skip my song asks first; here the opener has asked already.
+    onSkipMine: async () => {
+      if (!playing || !remoteStatus.canSkip) return 'Only your own request can be skipped.';
+      try {
+        await connection.apiRequest(`/api/queue/${playing.id}/skip`, { method: 'POST' });
+        await connection.refresh();
+        return null;
+      } catch (error) {
+        return error instanceof Error ? error.message : 'The skip failed.';
+      }
+    },
+  });
   const showsBar = !onStation && playing !== null;
 
   // The queue column turns into a bar above the player only when everything in
@@ -125,7 +156,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       <PreviewProvider onChange={setPreviewing}>
       <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
-        <SiteHeader link={station?.settings.headerLink ?? null}>
+        <SiteHeader link={station?.settings.headerLink ?? null} glorpConnected={remote.connected}>
           <SiteHeaderPresence
             connected={stationSlug === null ? undefined : connection.connected}
             listenerCount={station?.listenerCount ?? 0}
@@ -218,6 +249,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
               )
             }
             warmUpVideoId={nextYouTubeVideoId(station?.queue)}
+            control={playerControl}
+            onReport={setPlayerReport}
             onListeningStarted={(provider) => captureClientEvent('listening_started', { provider })}
             onPlayerError={(message, provider, errorCode) =>
               captureClientException(new Error(message), {
@@ -251,6 +284,15 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
     </NavigateContext.Provider>
   );
 }
+
+const INITIAL_PLAYER_REPORT: PlayerReport = {
+  listening: false,
+  snoozed: false,
+  volume: 80,
+  muted: false,
+  error: null,
+  blocked: false,
+};
 
 /**
  * A playlist being added in the background: how far it has got while it runs,

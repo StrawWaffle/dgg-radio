@@ -9,6 +9,10 @@ own DGG Radio session cookie, and polls instead of listening.
 API base: `https://radio-api.strawwaffle.dev`. Site: `https://strawwaffle.dev/dgg-radio/`
 (the main station), `https://strawwaffle.dev/dgg-radio/s/<slug>` for any other.
 
+Playing, pausing and the volume aren't in the API: the music plays in the
+station's own tab. The card controls that tab by postMessage when it opened
+it; see "Window mode" in [listen-embed.md](listen-embed.md).
+
 ## Requests
 
 - Send `Content-Type: application/json` on every write with a body. Without

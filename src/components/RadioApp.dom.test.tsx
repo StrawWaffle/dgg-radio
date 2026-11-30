@@ -627,3 +627,101 @@ describe('the playlist job message', () => {
     expect(screen.queryByText(finished.message)).toBeNull();
   });
 });
+
+describe('controlled from Glorp on destiny.gg', () => {
+  const DGG = 'https://www.destiny.gg';
+  const opener = { postMessage: vi.fn(), closed: false };
+  const send = (data: unknown, origin = DGG) =>
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', { data, origin, source: opener as unknown as Window }));
+    });
+  const lastState = () =>
+    opener.postMessage.mock.calls
+      .filter(([message, origin]) => message.type === 'dgg-radio:state' && origin === DGG)
+      .at(-1)?.[0];
+
+  beforeEach(() => {
+    opener.postMessage.mockClear();
+    opener.closed = false;
+    Object.defineProperty(window, 'opener', { value: opener, configurable: true, writable: true });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'opener', { value: null, configurable: true, writable: true });
+  });
+
+  it('says hello, reports the track, and shows Connected to Glorp once destiny.gg answers', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(opener.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:hello', version: 1 }, DGG);
+    await waitFor(() =>
+      expect(lastState()).toMatchObject({
+        state: 'paused',
+        station: { slug: 'main', name: 'DGG Radio' },
+        track: { title: 'Playing Now', provider: 'youtube', mine: false },
+        canSkip: false,
+      }),
+    );
+    expect(screen.queryByText('Connected to Glorp')).toBeNull();
+
+    send({ type: 'dgg-radio:get-state', version: 1 });
+    expect(screen.getByText('Connected to Glorp')).toBeDefined();
+  });
+
+  it('turns the station player up and down', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.15 });
+    const volume = within(player()).getByRole('slider', { name: 'Volume' }) as HTMLInputElement;
+    expect(volume.value).toBe('15');
+    expect(lastState()).toMatchObject({ volume: 0.15, muted: false });
+  });
+
+  it('ignores another site', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.15 }, 'https://evil.example');
+    expect((within(player()).getByRole('slider', { name: 'Volume' }) as HTMLInputElement).value).toBe('80');
+    expect(screen.queryByText('Connected to Glorp')).toBeNull();
+  });
+
+  it("skips the listener's own song through the page's endpoint, without asking again", async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    station = { current: { ...current, requestedBy: listener } as unknown as QueueItem };
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByRole('button', { name: 'Skip my song' });
+    await waitFor(() => expect(lastState()).toMatchObject({ canSkip: true, track: { mine: true } }));
+
+    send({ type: 'dgg-radio:skip-mine', version: 1 });
+    await waitFor(() =>
+      expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+        `${API}/api/queue/${current.id}/skip`,
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    await waitFor(() =>
+      expect(opener.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:skip-result', version: 1, ok: true, error: null }, DGG),
+    );
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("refuses to skip somebody else's song", async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    send({ type: 'dgg-radio:skip-mine', version: 1 });
+    await waitFor(() =>
+      expect(opener.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'dgg-radio:skip-result', ok: false }),
+        DGG,
+      ),
+    );
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith(expect.stringContaining('/skip'), expect.anything());
+  });
+});

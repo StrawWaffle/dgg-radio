@@ -205,6 +205,98 @@ Each field is always present.
 - **The video stays visible:** YouTube's terms don't allow hiding the player
   while it plays, so the embed can't be audio only.
 
+## Window mode: controlling the station page from the tab that opened it
+
+The same messages, with a few more commands, also control the station page
+itself (`https://strawwaffle.dev/dgg-radio/`, any station) from the page that
+opened it with `window.open`. Glorp, the destiny.gg userscript, uses it: its
+DGG Radio card opens the station and then plays, pauses and sets the volume
+from chat. No server is involved; it is postMessage between the two windows.
+
+- **Who may control it:** only `window.opener`, and only on
+  `https://www.destiny.gg` or `https://www.omniliberal.dev` (its test site).
+  A message from any other window or origin, another version, or with a
+  payload that doesn't validate is ignored. A page opened any other way
+  (typed, a link with `noopener`) has no opener and takes no commands.
+- **What it sends:** to `window.opener`, addressed to those two origins by
+  name, so the browser delivers it only if the opener is on one of them.
+- **Opening it:** open the station from a click, without `noopener`, and keep
+  the window that `window.open` returns. Neither destiny.gg nor
+  strawwaffle.dev sends a `Cross-Origin-Opener-Policy` header, so the handle
+  and `window.opener` survive the load. Open it from the top-level page (on
+  destiny.gg's bigscreen, the page around chat's frame), not from a frame: a
+  frame is thrown away when the page around it reloads, and the station's
+  opener with it.
+- **Getting the handle back after a reload:** the opener reference is the
+  tab, whatever document is in it. The station says `hello` when it loads, on
+  every new track, and every 30 seconds; a reloaded or navigated opener takes
+  `event.source` of that message as its handle (after checking `event.origin`
+  is `https://strawwaffle.dev`) and answers it. Reopening by name (`window.open('', 'dgg-radio')`) finds the tab
+  after a reload, but not after the opener navigated to another page (Chrome
+  then opens a new tab), so an opener should wait for the hello rather than
+  count on the name.
+- **Connected to Glorp:** for 60 seconds after any valid command from the
+  opener (an answer to `hello` included), the station's header says so. It goes
+  away after 60 seconds without one, or once the opener is closed. An opener
+  that wants to stay connected sends `get-state` every 20 seconds or so.
+- **A tab out of sight:** messages reach a hidden tab without delay, and the
+  station answers from the message handler or the render a command causes,
+  never from a timer. It never waits for an answer from the opener either.
+
+### From the opener to the station page
+
+```js
+radioWindow.postMessage({ type: 'dgg-radio:pause', version: 1 }, 'https://strawwaffle.dev');
+```
+
+| Message | Effect |
+| --- | --- |
+| `{ type: 'dgg-radio:get-state', version: 1 }` | Replies at once with one `dgg-radio:state`. Also the answer to `hello`. |
+| `{ type: 'dgg-radio:play', version: 1 }` | Starts listening, or resumes after a pause. Nothing here carries a click, so the browser may refuse: then `state` becomes `error` with a reason, and the listener presses play on the radio page. A refusal can come a few seconds after a first `playing`, once the player has loaded. A tab out of sight that hasn't listened yet is refused at once (Chrome won't start a new player there until the tab is shown). |
+| `{ type: 'dgg-radio:pause', version: 1 }` | Pauses. The players are kept, paused, so `play` can start them again in a tab out of sight. For the next visit it counts as stopped. |
+| `{ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 }` | Sets the volume, 0 to 1, and unmutes. Fine to send while a slider drags; about ten a second is plenty. |
+| `{ type: 'dgg-radio:snooze', version: 1 }` | Silent until the next track, which then plays by itself (the player's snooze button). |
+| `{ type: 'dgg-radio:unsnooze', version: 1 }` | Takes the snooze back and plays the track on air. |
+| `{ type: 'dgg-radio:skip-mine', version: 1 }` | Skips the track on air if it is the listener's own request, as the page's **Skip my song** does (`POST /api/queue/:id/skip`, the listener's session). The page's button asks first; this doesn't, so the opener should. Answered with `dgg-radio:skip-result`. |
+
+### From the station page to the opener
+
+| Message | When |
+| --- | --- |
+| `{ type: 'dgg-radio:hello', version: 1 }` | When the page loads, on every new track, and every 30 seconds. Answer it with `get-state`. |
+| `{ type: 'dgg-radio:state', version: 1, ... }` | In reply to `get-state`, and whenever any field changes. Never on a timer, and never the playback position. |
+| `{ type: 'dgg-radio:skip-result', version: 1, ok, error }` | After `skip-mine`: `ok: true` and `error: null`, or `ok: false` and a reason to show. The new track arrives as a state message. |
+
+A state message:
+
+```js
+{
+  type: 'dgg-radio:state',
+  version: 1,
+  state: 'playing',
+  station: { slug: 'main', name: 'DGG Radio' },
+  track: { title: 'Example', artist: 'Example', provider: 'youtube', mine: false },
+  volume: 0.3,
+  muted: false,
+  snoozed: false,
+  canSkip: false,
+  error: null,
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `state` | `idle`: nothing is on air, or the station hasn't loaded.<br>`paused`: something is on air and the listener isn't listening.<br>`playing`: listening to the track on air, or snoozed and waiting for the next.<br>`error`: the track can't be played here, or the browser refused to start. |
+| `station` | The station the page is tuned to, `null` until it loads. It can be another station than the opener's own. |
+| `track` | What is on air, whether or not the listener hears it: `title`, `artist`, `provider` and `mine` (the listener's own request). `null` when nothing is. |
+| `volume` | What the listener hears, 0 to 1: `0` while muted. |
+| `muted` | The page's mute button is on. |
+| `snoozed` | Silent until the next track. |
+| `canSkip` | `skip-mine` would be taken: the track on air is the signed-in listener's own. |
+| `error` | A reason when `state` is `error`, otherwise `null`. |
+
+Each field is always present.
+
 ## Trying it locally
 
 `npm run dev:web` serves the embed at
