@@ -25,6 +25,7 @@ import StationsPage from './StationsPage';
 import { PreviewProvider } from './SearchTools';
 import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
+import { useShowListening } from './useShowListening';
 import { useStationConnection, type StationConnection } from './useStationConnection';
 import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationLayout';
 import type { AppRoute } from '../client/routes';
@@ -64,7 +65,10 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   }, [route]);
   const stationSlug = listenSlug === null ? null : route.view === 'station' ? route.slug : listenSlug;
 
-  const connection = useStationConnection(apiUrl, stationSlug);
+  // Window mode and presence both read what the player says about itself.
+  const [playerReport, setPlayerReport] = useState<PlayerReport>(INITIAL_PLAYER_REPORT);
+  const [showListening, setShowListening] = useShowListening();
+  const connection = useStationConnection(apiUrl, stationSlug, playerReport.listening && showListening);
   const { station } = connection;
   const layout = useStationLayout();
   // A search preview silences the station for this listener while it plays.
@@ -118,7 +122,6 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   // Window mode: Glorp on destiny.gg, which opened this tab, may control the player.
   const playerControl = useRef<PlayerControl>(null);
-  const [playerReport, setPlayerReport] = useState<PlayerReport>(INITIAL_PLAYER_REPORT);
   const remoteStatus = windowStatus(station, playerReport);
   const remote = useOpenerRemote({
     status: remoteStatus,
@@ -275,6 +278,19 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
                 Get Glorp →
               </a>
             </p>
+            {station?.me && (
+              <label className="station-show-listening">
+                <input
+                  type="checkbox"
+                  checked={showListening}
+                  onChange={(event) => setShowListening(event.target.checked)}
+                />
+                Show me as listening
+                <span>
+                  Other people see your name as listening, here and in destiny.gg chat with the Glorp userscript.
+                </span>
+              </label>
+            )}
             Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
           </footer>
         )}

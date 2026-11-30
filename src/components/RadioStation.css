@@ -84,6 +84,29 @@
   line-height: 1.5;
 }
 
+/* Whether this listener's name shows as listening, under the Glorp note. */
+.station-show-listening {
+  display: block;
+  max-width: 640px;
+  margin: 0 auto 12px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.station-show-listening input {
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--accent);
+}
+
+.station-show-listening span {
+  display: block;
+  color: var(--faint);
+}
+
 .main-column,
 .queue-column {
   min-width: 0;

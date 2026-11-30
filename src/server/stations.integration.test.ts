@@ -73,9 +73,9 @@ describe.skipIf(!connectionString)('station roles', () => {
     const other = await createStation('quiet-hours');
 
     // No state row yet: a station that has never changed.
-    expect(await stationRevisionBySlug('quiet-hours', db)).toBe(0);
+    expect(await stationRevisionBySlug('quiet-hours', db)).toEqual({ stationId: other, revision: 0 });
     await db.insert(stationState).values({ stationId: other, revision: 7 });
-    expect(await stationRevisionBySlug('Quiet-Hours', db)).toBe(7);
+    expect(await stationRevisionBySlug('Quiet-Hours', db)).toEqual({ stationId: other, revision: 7 });
     expect(await stationRevisionBySlug('nowhere', db)).toBeNull();
   });
 

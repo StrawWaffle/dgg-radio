@@ -1,5 +1,6 @@
-import type { ConnectionKind } from '../src/shared/stationConnection';
+import { stationClientMessageSchema, type ConnectionKind } from '../src/shared/stationConnection';
 import type { ConnectionSnapshot } from '../src/shared/contracts';
+import { MAX_LISTENER_NAMES } from '../src/server/presence';
 
 export interface ConnectionMetadata {
   kind: ConnectionKind;
@@ -16,16 +17,91 @@ export interface ConnectionMetadata {
  */
 const LISTENER_KINDS: readonly ConnectionKind[] = ['station', 'embed-listen'];
 
+/** The most a socket may send in one message; presence is a few dozen bytes. */
+const MAX_CLIENT_MESSAGE = 256;
+
 export class ConnectionRegistry<Client> {
   private readonly connections = new Map<
     Client,
-    ConnectionMetadata & { connectedAt: Date }
+    ConnectionMetadata & {
+      connectedAt: Date;
+      /**
+       * Playing (or snoozed) and willing to be shown as listening, as the
+       * station page last said. Kept here, in memory, and nowhere else: it
+       * goes with the socket.
+       */
+      listening: boolean;
+      /** Answered the last heartbeat (or connected since). */
+      alive: boolean;
+    }
   >();
 
   constructor(private readonly now: () => Date = () => new Date()) {}
 
   add(client: Client, metadata: ConnectionMetadata): void {
-    this.connections.set(client, { ...metadata, connectedAt: this.now() });
+    this.connections.set(client, { ...metadata, connectedAt: this.now(), listening: false, alive: true });
+  }
+
+  /**
+   * A message the browser sent on its socket. Only presence is understood:
+   * `{ "type": "presence", "listening": boolean }`, from a station page whose
+   * listener is signed in. Anything else is ignored. Says whether the station's
+   * listeners list changed. Nothing about it is logged.
+   */
+  receive(client: Client, raw: string): boolean {
+    const connection = this.connections.get(client);
+    if (!connection || raw.length > MAX_CLIENT_MESSAGE) return false;
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+    const message = stationClientMessageSchema.safeParse(data);
+    if (!message.success) return false;
+    if (connection.kind !== 'station' || !connection.username) return false;
+    const before = this.listenerNames(connection.stationId);
+    connection.listening = message.data.listening;
+    return this.listenerNames(connection.stationId).join('\n') !== before.join('\n');
+  }
+
+  /**
+   * The signed-in people playing a station who let it show, by name, sorted
+   * without regard to case and capped at MAX_LISTENER_NAMES. One person in two
+   * tabs is listed once.
+   */
+  listenerNames(stationId: string): string[] {
+    const names = new Map<string, string>();
+    for (const connection of this.connections.values()) {
+      if (connection.stationId === stationId && connection.listening && connection.userId && connection.username) {
+        names.set(connection.userId, connection.username);
+      }
+    }
+    return [...new Set(names.values())]
+      .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.localeCompare(b))
+      .slice(0, MAX_LISTENER_NAMES);
+  }
+
+  /** The socket answered a heartbeat. */
+  markAlive(client: Client): void {
+    const connection = this.connections.get(client);
+    if (connection) connection.alive = true;
+  }
+
+  /**
+   * One heartbeat: the sockets that haven't answered since the last one, to be
+   * closed, and every other socket marked as waiting for an answer to the ping
+   * the caller now sends. A browser answers pings by itself, even in a hidden
+   * tab, so a socket that stops answering is gone (a closed laptop, a dropped
+   * network) and its presence goes with it.
+   */
+  sweep(): Client[] {
+    const silent: Client[] = [];
+    for (const [client, connection] of this.connections) {
+      if (connection.alive) connection.alive = false;
+      else silent.push(client);
+    }
+    return silent;
   }
 
   delete(client: Client): boolean {

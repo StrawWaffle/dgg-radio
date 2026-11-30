@@ -22,3 +22,11 @@ export const stationConnectionRequestSchema = z.union([
 ]);
 
 export type StationConnectionRequest = z.infer<typeof stationConnectionRequestSchema>;
+
+/**
+ * What a station page sends on its socket: whether its listener is playing
+ * the station (snoozed counts, paused does not) and lets that show. The
+ * server lists signed-in listeners by name while it is true, in memory only.
+ */
+export const stationClientMessageSchema = z.object({ type: z.literal('presence'), listening: z.boolean() });
+export type StationClientMessage = z.infer<typeof stationClientMessageSchema>;

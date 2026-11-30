@@ -31,6 +31,7 @@ const { createApp } = await import('./app');
 
 const app = createApp({
   listenerCount: () => 0,
+  listenerNames: () => [],
   eligibleVoterCount: () => 0,
   operationsSnapshot: () => ({}) as never,
   onStationChanged: () => {},

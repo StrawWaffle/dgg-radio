@@ -95,6 +95,7 @@ function broadcastStationChanged(stationId?: string): void {
 
 const app = createApp({
   listenerCount: (stationId) => connections.listenerCount(stationId),
+  listenerNames: (stationId) => connections.listenerNames(stationId),
   eligibleVoterCount: (stationId) => connections.eligibleVoterCount(stationId),
   operationsSnapshot,
   onStationChanged: broadcastStationChanged,
@@ -213,6 +214,13 @@ webSocketServer.on('connection', async (client, request) => {
     void watchTracker.refresh().catch((error) => console.error('Stream watch refresh failed', error));
   }
 
+  // Presence: whether this listener is playing and shows it. Kept with the
+  // socket in memory only; the revision's listener tag carries the change.
+  client.on('message', (data, isBinary) => {
+    if (!isBinary) connections.receive(client, data.toString());
+  });
+  client.on('pong', () => connections.markAlive(client));
+
   const removeConnection = () => {
     if (connections.delete(client)) broadcastStationChanged(stationId);
   };
@@ -221,6 +229,17 @@ webSocketServer.on('connection', async (client, request) => {
 });
 
 const watchersClock = setInterval(broadcastWatchers, 1_000);
+
+// A socket that stops answering pings (a laptop shut, a network gone) is closed
+// within a minute, and its presence with it. Browsers answer pings themselves,
+// so a hidden tab's slowed timers don't matter.
+const heartbeat = setInterval(() => {
+  // Terminating fires the socket's close, which takes it out of the registry.
+  for (const client of connections.sweep()) client.terminate();
+  for (const client of connections.clients()) {
+    if (client.readyState === WebSocket.OPEN) client.ping();
+  }
+}, 30_000);
 
 let clockBusy = false;
 const clock = setInterval(() => {
@@ -258,6 +277,7 @@ async function shutdown(): Promise<void> {
   shuttingDown = true;
   clearInterval(clock);
   clearInterval(watchersClock);
+  clearInterval(heartbeat);
   watchTracker.stop();
   for (const client of connections.clients()) client.close(1001, 'Server shutting down');
   await new Promise<void>((resolve) => server.close(() => resolve()));

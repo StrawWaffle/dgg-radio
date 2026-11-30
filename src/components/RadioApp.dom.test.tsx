@@ -83,7 +83,13 @@ function snapshot(slug: string, name: string): StationSnapshot {
 }
 
 class FakeSocket {
+  static OPEN = 1;
   static opened: FakeSocket[] = [];
+  readyState = 0;
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
   onopen: (() => void) | null = null;
   onmessage: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -234,6 +240,34 @@ describe('moving between the listener pages', () => {
 
     fireEvent.click(screen.getByRole('link', { name: 'History' }));
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Get Glorp →' })).toBeNull());
+  });
+
+  it('offers a signed-in listener "Show me as listening", on until turned off, and tells the socket when it is off', async () => {
+    session = { me: listener, tuned: 'main', inQueue: false };
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    const box = await screen.findByRole('checkbox', { name: /Show me as listening/ });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    expect(box.closest('label')?.textContent).toContain(
+      'Other people see your name as listening, here and in destiny.gg chat with the Glorp userscript.',
+    );
+
+    const socket = open()[0]!;
+    socket.readyState = FakeSocket.OPEN;
+    socket.onopen?.();
+    // Not playing yet: the page says so.
+    expect(socket.sent.map((m) => JSON.parse(m))).toEqual([{ type: 'presence', listening: false }]);
+
+    fireEvent.click(box);
+    expect((box as HTMLInputElement).checked).toBe(false);
+    expect(window.localStorage.getItem('dgg-radio:show-listening')).toBe('off');
+  });
+
+  it('shows no listening switch to someone signed out', async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    expect(screen.queryByRole('checkbox', { name: /Show me as listening/ })).toBeNull();
   });
 
   it('joins and leaves the queue from one toggle while the music keeps playing', async () => {

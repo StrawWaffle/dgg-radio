@@ -155,6 +155,7 @@ import {
 import { getModerationLog } from './moderation';
 import { QueupError, refreshArchive } from './queup';
 import { limitPerAddress, limitPerUser } from './rate-limit';
+import { listenersTag } from './presence';
 import { exportCsv, exportFilename, EXPORTS } from './export';
 import { getStorageSnapshot } from './storage';
 import {
@@ -170,6 +171,8 @@ import {
 interface AppDependencies {
   /** People in one station, or across the site when no station is named. */
   listenerCount: (stationId?: string) => number;
+  /** The signed-in people playing a station who let it show, sorted and capped. In memory only. */
+  listenerNames: (stationId: string) => string[];
   eligibleVoterCount: (stationId: string) => number;
   operationsSnapshot: () => ProcessSnapshot;
   /** Tells one station's sockets it changed, or every station's when none is named. */
@@ -490,11 +493,23 @@ export function createApp(dependencies: AppDependencies) {
     // read with no session lookup. Public, since a revision says nothing.
     .get('/api/stations/:slug/revision', async (context) => {
       context.header('Cache-Control', 'no-store');
-      const revision = await stationRevisionBySlug(context.req.param('slug'));
-      if (revision === null) {
+      const found = await stationRevisionBySlug(context.req.param('slug'));
+      if (found === null) {
         return context.json(errorBody('STATION_NOT_FOUND', 'That station does not exist.'), 404);
       }
-      return context.json({ revision });
+      // Who is listening, as a count and a tag that moves when the names do,
+      // so the Glorp card fetches the names only when they change. Read from
+      // memory: no query.
+      const names = dependencies.listenerNames(found.stationId);
+      return context.json({ revision: found.revision, listeners: { count: names.length, tag: listenersTag(names) } });
+    })
+    // Signed-in listeners who are playing this station and let it show (the
+    // station page's "Show me as listening"), by name. Public, like a chat's
+    // user list; kept in memory with their sockets, never stored or logged.
+    .get('/api/stations/:slug/listeners', limitPerAddress('listeners', 60), inStation, (context) => {
+      context.header('Cache-Control', 'public, max-age=10');
+      const nicks = dependencies.listenerNames(context.get('stationId'));
+      return context.json({ count: nicks.length, nicks });
     })
     // Public, but a signed-in viewer is looked up anyway so the page can tell
     // whether it is showing someone their own profile.

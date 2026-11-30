@@ -104,15 +104,15 @@ export async function findStationIdBySlug(
 export async function stationRevisionBySlug(
   slug: string,
   db: Database = getDatabase(),
-): Promise<number | null> {
+): Promise<{ stationId: string; revision: number } | null> {
   const [row] = await db
-    .select({ revision: stationState.revision })
+    .select({ stationId: stations.id, revision: stationState.revision })
     .from(stations)
     .leftJoin(stationState, eq(stationState.stationId, stations.id))
     .where(eq(stations.slug, slug.toLowerCase()));
   if (!row) return null;
   // A station whose state row is not written yet has never changed.
-  return row.revision ?? 0;
+  return { stationId: row.stationId, revision: row.revision ?? 0 };
 }
 
 /** The station someone is tuned to, or the main one when they have never tuned anywhere. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { captureClientEvent, captureClientException } from '../client/analytics';
 import type { ApiErrorBody, StationSnapshot } from '../shared/contracts';
+import type { StationClientMessage } from '../shared/stationConnection';
 import { createStationSocketUrl, getStationVisitorId } from './stationSocket';
 
 export class ApiRequestError extends Error {
@@ -33,8 +34,13 @@ export interface StationConnection {
  * socket's notices and a slow poll, and the socket itself, which is what counts
  * this browser as a listener. The app shell holds one for the whole visit, so
  * it survives moving between pages; a different slug reconnects.
+ *
+ * [listening] is whether the listener is playing the station (snoozed counts)
+ * and lets that show: it goes to the server on the socket when it connects and
+ * whenever it changes, never on a timer, which a hidden tab slows down. The
+ * server forgets it with the socket.
  */
-export function useStationConnection(apiUrl: string, slug: string | null): StationConnection {
+export function useStationConnection(apiUrl: string, slug: string | null, listening = false): StationConnection {
   // The snapshot remembers which station it came from, so a switch never shows
   // the last station's state under the next one's name, even for one render.
   const [snapshot, setSnapshot] = useState<{ slug: string; station: StationSnapshot } | null>(null);
@@ -45,6 +51,9 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
   const capturedConnection = useRef(false);
   const currentSlug = useRef(slug);
   currentSlug.current = slug;
+  const socketRef = useRef<WebSocket | null>(null);
+  const listeningRef = useRef(listening);
+  listeningRef.current = listening;
 
   const apiRequest = useCallback<ApiRequest>(
     async <T,>(path: string, init?: RequestInit): Promise<T> => {
@@ -110,8 +119,10 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
 
     const connect = () => {
       socket = new WebSocket(wsUrl);
+      socketRef.current = socket;
       socket.onopen = () => {
         setConnected(true);
+        sendPresence(socket, listeningRef.current);
         if (!capturedConnection.current) {
           captureClientEvent('radio_session_connected');
           capturedConnection.current = true;
@@ -139,8 +150,13 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
       setConnected(false);
       if (reconnectTimer.current) window.clearTimeout(reconnectTimer.current);
       socket?.close();
+      socketRef.current = null;
     };
   }, [apiUrl, refresh, slug]);
+
+  useEffect(() => {
+    if (socketRef.current) sendPresence(socketRef.current, listening);
+  }, [listening]);
 
   return {
     slug,
@@ -151,4 +167,11 @@ export function useStationConnection(apiUrl: string, slug: string | null): Stati
     refresh,
     apiRequest,
   };
+}
+
+/** Tells the server whether this listener is listening, if the socket is open. */
+export function sendPresence(socket: { readyState: number; send(data: string): void } | undefined, listening: boolean): void {
+  if (!socket || socket.readyState !== WebSocket.OPEN) return;
+  const message: StationClientMessage = { type: 'presence', listening };
+  socket.send(JSON.stringify(message));
 }

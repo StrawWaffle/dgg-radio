@@ -127,6 +127,7 @@ const {
   moveMyTracks,
 } = await import('./station');
 const { createApp } = await import('./app');
+const { listenersTag } = await import('./presence');
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const QUEUE_ID = '00000000-0000-4000-8000-000000000002';
@@ -206,8 +207,10 @@ const operationsSnapshot = vi.fn(() => ({
     lastAdvancedAt: '2026-08-30T03:00:30.000Z',
   },
 }));
+const listenerNames = vi.fn((_stationId: string): string[] => []);
 const app = createApp({
   listenerCount: () => 1,
+  listenerNames,
   eligibleVoterCount: () => 3,
   operationsSnapshot,
   onStationChanged,
@@ -573,15 +576,20 @@ describe('the station revision', () => {
     vi.clearAllMocks();
   });
 
-  it('answers the number alone, without a session lookup or a cache', async () => {
-    vi.mocked(stationRevisionBySlug).mockResolvedValueOnce(42);
+  it('answers the number and who listens, without a session lookup or a cache', async () => {
+    vi.mocked(stationRevisionBySlug).mockResolvedValueOnce({ stationId: MAIN_STATION_ID, revision: 42 });
+    listenerNames.mockReturnValueOnce(['MoonPie', 'Pinecone42']);
 
     const response = await app.request('/api/stations/main/revision');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ revision: 42 });
+    expect(await response.json()).toEqual({
+      revision: 42,
+      listeners: { count: 2, tag: listenersTag(['MoonPie', 'Pinecone42']) },
+    });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(stationRevisionBySlug).toHaveBeenCalledWith('main');
+    expect(listenerNames).toHaveBeenCalledWith(MAIN_STATION_ID);
     expect(getSessionUser).not.toHaveBeenCalled();
   });
 
@@ -589,6 +597,33 @@ describe('the station revision', () => {
     vi.mocked(stationRevisionBySlug).mockResolvedValueOnce(null);
 
     const response = await app.request('/api/stations/nowhere/revision');
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error: { code: 'STATION_NOT_FOUND' } });
+  });
+});
+
+describe('the station listeners', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('lists who listens, from memory, briefly cacheable and signed out', async () => {
+    listenerNames.mockReturnValueOnce(['MoonPie', 'Pinecone42']);
+
+    const response = await app.request('/api/stations/main/listeners');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ count: 2, nicks: ['MoonPie', 'Pinecone42'] });
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=10');
+    expect(listenerNames).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001');
+    expect(getSessionUser).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a station that does not exist', async () => {
+    vi.mocked(findStationIdBySlug).mockResolvedValueOnce(null);
+
+    const response = await app.request('/api/stations/nowhere/listeners');
 
     expect(response.status).toBe(404);
     expect(await response.json()).toMatchObject({ error: { code: 'STATION_NOT_FOUND' } });

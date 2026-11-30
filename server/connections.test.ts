@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { listenersTag, MAX_LISTENER_NAMES } from '../src/server/presence';
 import { ConnectionRegistry } from './connections';
 
 describe('ConnectionRegistry', () => {
@@ -137,5 +139,131 @@ describe('ConnectionRegistry', () => {
     expect(registry.eligibleVoterCount('station-b')).toBe(1);
     expect([...registry.clientsInStation('station-a')]).toEqual([inA]);
     expect(registry.stationIds()).toEqual(new Set(['station-a', 'station-b']));
+  });
+});
+
+describe('presence', () => {
+  const tab = (stationId: string, userId: string | null, username: string | null, kind: 'station' | 'embed-listen' = 'station') => ({
+    kind,
+    stationId,
+    userId,
+    username,
+    visitorId: kind === 'station' ? `visitor-${userId ?? 'anon'}` : null,
+  });
+  const on = JSON.stringify({ type: 'presence', listening: true });
+  const off = JSON.stringify({ type: 'presence', listening: false });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('lists a signed-in listener while they say they are playing, and drops them when they stop', () => {
+    const registry = new ConnectionRegistry<object>();
+    const client = {};
+    registry.add(client, tab('station-a', 'user-1', 'MoonPie'));
+    expect(registry.listenerNames('station-a')).toEqual([]);
+
+    expect(registry.receive(client, on)).toBe(true);
+    expect(registry.listenerNames('station-a')).toEqual(['MoonPie']);
+    expect(registry.listenerNames('station-b')).toEqual([]);
+    expect(registry.receive(client, on)).toBe(false);
+
+    // Paused, stopped, or "Show me as listening" turned off: the page says false.
+    expect(registry.receive(client, off)).toBe(true);
+    expect(registry.listenerNames('station-a')).toEqual([]);
+  });
+
+  it('forgets a listener whose socket closes', () => {
+    const registry = new ConnectionRegistry<object>();
+    const client = {};
+    registry.add(client, tab('station-a', 'user-1', 'MoonPie'));
+    registry.receive(client, on);
+    registry.delete(client);
+    expect(registry.listenerNames('station-a')).toEqual([]);
+  });
+
+  it('expires a socket that stops answering heartbeats, and keeps one that answers', () => {
+    const registry = new ConnectionRegistry<object>();
+    const quiet = {};
+    const answering = {};
+    registry.add(quiet, tab('station-a', 'user-1', 'MoonPie'));
+    registry.add(answering, tab('station-a', 'user-2', 'Pinecone42'));
+    registry.receive(quiet, on);
+    registry.receive(answering, on);
+
+    expect(registry.sweep()).toEqual([]);
+    registry.markAlive(answering);
+    expect(registry.sweep()).toEqual([quiet]);
+    // The server terminates it; its close takes it out.
+    registry.delete(quiet);
+    expect(registry.listenerNames('station-a')).toEqual(['Pinecone42']);
+  });
+
+  it('lists one person in two tabs once, sorted without regard to case', () => {
+    const registry = new ConnectionRegistry<object>();
+    const clients = [{}, {}, {}, {}];
+    registry.add(clients[0]!, tab('station-a', 'user-1', 'pinecone42'));
+    registry.add(clients[1]!, tab('station-a', 'user-2', 'MoonPie'));
+    registry.add(clients[2]!, tab('station-a', 'user-2', 'MoonPie'));
+    registry.add(clients[3]!, tab('station-a', 'user-3', 'Acorn'));
+    for (const client of clients) registry.receive(client, on);
+    expect(registry.listenerNames('station-a')).toEqual(['Acorn', 'MoonPie', 'pinecone42']);
+  });
+
+  it('caps the list', () => {
+    const registry = new ConnectionRegistry<object>();
+    for (let i = 0; i < MAX_LISTENER_NAMES + 20; i += 1) {
+      const client = {};
+      registry.add(client, tab('station-a', `user-${i}`, `listener${String(i).padStart(4, '0')}`));
+      registry.receive(client, on);
+    }
+    expect(registry.listenerNames('station-a')).toHaveLength(MAX_LISTENER_NAMES);
+  });
+
+  it('ignores signed-out listeners, embeds, other messages and anything malformed', () => {
+    const registry = new ConnectionRegistry<object>();
+    const anonymous = {};
+    const embed = {};
+    const listener = {};
+    registry.add(anonymous, tab('station-a', null, null));
+    registry.add(embed, tab('station-a', 'user-1', 'MoonPie', 'embed-listen'));
+    registry.add(listener, tab('station-a', 'user-2', 'Pinecone42'));
+
+    expect(registry.receive(anonymous, on)).toBe(false);
+    expect(registry.receive(embed, on)).toBe(false);
+    for (const raw of ['nope', '{}', JSON.stringify({ type: 'presence', listening: 'yes' }), JSON.stringify({ type: 'hello' }),
+      JSON.stringify({ type: 'presence', listening: true, pad: 'x'.repeat(300) })]) {
+      expect(registry.receive(listener, raw)).toBe(false);
+    }
+    expect(registry.receive({}, on)).toBe(false);
+    expect(registry.listenerNames('station-a')).toEqual([]);
+  });
+
+  it('logs nothing, and keeps the names only in memory', () => {
+    const log = vi.spyOn(console, 'log');
+    const info = vi.spyOn(console, 'info');
+    const error = vi.spyOn(console, 'error');
+    const registry = new ConnectionRegistry<object>();
+    const client = {};
+    registry.add(client, tab('station-a', 'user-1', 'MoonPie'));
+    registry.receive(client, on);
+    registry.receive(client, 'garbage');
+    registry.sweep();
+    registry.sweep();
+    registry.delete(client);
+    expect(log).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+
+    // Neither the registry nor the presence helpers can reach the database.
+    for (const file of ['server/connections.ts', 'src/server/presence.ts']) {
+      const source = readFileSync(file, 'utf8');
+      expect(source).not.toMatch(/db\/|drizzle|getDatabase|pg['"]/);
+    }
+  });
+
+  it('tags a list so that any change moves the tag', () => {
+    expect(listenersTag([])).toMatch(/^[0-9a-f]{8}$/);
+    expect(listenersTag(['MoonPie'])).toBe(listenersTag(['MoonPie']));
+    expect(listenersTag(['MoonPie'])).not.toBe(listenersTag(['Moonpie']));
+    expect(listenersTag(['MoonPie', 'Acorn'])).not.toBe(listenersTag(['MoonPie']));
   });
 });

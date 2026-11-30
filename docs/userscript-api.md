@@ -69,11 +69,13 @@ Poll the revision, and load the station only when it moves.
 New for the bar. Public, no rate limit, `Cache-Control: no-store`.
 
 ```json
-{ "revision": 1834 }
+{ "revision": 1834, "listeners": { "count": 3, "tag": "5f0c2a91" } }
 ```
 
 It costs one indexed read (stations joined to station_state by slug), no
-session lookup and no writes. The revision moves on everything a station page
+session lookup and no writes. `listeners` is read from memory (see "Who's
+listening" below): `tag` changes whenever the list of names does, so fetch
+the names only when it moves. The revision moves on everything a station page
 shows: a track starting or ending, a vote, a request, a withdrawal, the
 queue's order, joining or leaving the rotation, on air and off. It does not
 move for the listener count.
@@ -170,6 +172,36 @@ the session alone:
 ```
 
 `me` is `null` signed out.
+
+## Who's listening
+
+### `GET /api/stations/:slug/listeners`
+
+Public, 60 a minute per address, `Cache-Control: public, max-age=10`, no
+query (one slug lookup).
+
+```json
+{ "count": 3, "nicks": ["Acorn", "MoonPie", "pinecone42"] }
+```
+
+The signed-in people playing this station right now who let it show: their
+DGG Radio names, which are their destiny.gg nicks. Sorted without regard to
+case, one entry per person however many tabs they have, at most 500. Snoozed
+("Silent until next track") counts as listening; paused or stopped doesn't,
+and neither does anyone signed out. `count` is the length of `nicks`, not the
+header's listener count (that one counts every open station tab, signed in or
+not, playing or paused).
+
+How it's known: the station page tells the API on its station socket,
+`{ "type": "presence", "listening": true }` when it connects and whenever that
+changes (playing or not, and the listener's "Show me as listening" setting,
+on by default, kept in the browser as `dgg-radio:show-listening`). Off, it
+sends `false`. The API keeps the flag with the socket, in memory only: never
+in the database, never logged. A socket that closes, or stops answering the
+API's ping (sent every 30 s), takes its name off the list within a minute.
+
+The Glorp card asks for the names when the revision's `listeners.tag` moves,
+and marks those nicks in chat.
 
 ## Voting
 
@@ -309,6 +341,7 @@ one-minute window, and reset when the API restarts. The bar's routes:
 | Route | Limit |
 | --- | --- |
 | `GET /api/stations/:slug/revision`, `GET /api/stations/:slug`, `GET /api/stations`, `GET /api/me` | none |
+| `GET /api/stations/:slug/listeners` | 60 a minute per address |
 | votes, playlist reads and saves, seat, withdraw, order | none |
 | `POST /api/stations/:slug/queue`, `POST /api/playlists/:id/tracks` (by link) | 20 a minute per person, shared |
 | `GET /api/search` | 10 a minute per person |
