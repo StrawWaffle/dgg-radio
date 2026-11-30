@@ -2225,6 +2225,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect(await marks()).toEqual([['swagy', true], ['picklesnathan', false]]);
       const late = await stillHere(swagy);
       expect(Date.parse(late!.expiresAt)).toBeLessThan(Date.now());
+      // Removal counts from their last activity, 61 minutes ago: a longer one keeps them for this.
+      await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 120 }, await createUser('owner', 'admin'), db);
       expect(await sweepAwaySeats(db)).toContain(MAIN_STATION_ID);
       await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, carolTrack!.id, db);
       const nathanTrack = await playingNow();
@@ -2299,6 +2301,85 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect(await advanceIfExpired(MAIN_STATION_ID, db)).toBe(false);
       await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
       expect((await playingNow())?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    describe('leaving the queue', () => {
+      const AWAY = 'You were away, so you left the queue. Join again to get a turn.';
+      const seated = async (user: AuthenticatedUser) =>
+        (await db.select().from(schema.stationSeats).where(eq(schema.stationSeats.userId, user.id))).length === 1;
+      /** Their page open on the station, and seen just now. */
+      const pageOpen = (...open: AuthenticatedUser[]) =>
+        setSocketPresence((stationId) => new Set(stationId === MAIN_STATION_ID ? open.map(({ id }) => id) : []));
+
+      it('removes someone who left it unanswered, page open, once the removal time has passed since their last activity', async () => {
+        const { swagy, carol } = await threeInLine();
+        pageOpen(swagy, carol);
+        // Idle 20 minutes, asked 3 minutes ago: passed over, but not yet 30 minutes idle.
+        await lastActive(swagy, 20);
+        await askedAgo(swagy, 3);
+        await sweepAwaySeats(db);
+        expect(await seated(swagy)).toBe(true);
+        expect(await marks()).toEqual([['swagy', true], ['carol', false], ['picklesnathan', false]]);
+
+        await lastActive(swagy, 31);
+        expect(await sweepAwaySeats(db)).toContain(MAIN_STATION_ID);
+        expect(await seated(swagy)).toBe(false);
+        expect(await seated(carol)).toBe(true);
+        const told = await getStationSnapshot(MAIN_STATION_ID, swagy, 1, db);
+        expect(told.queueNotice).toBe(AWAY);
+        expect(told.myQueue.map(({ media }) => media.title)).toEqual(['Track ccccccccccc']);
+        expect(told.stillHere).toBeNull();
+      });
+
+      it('keeps the seat of someone who answers or does anything before then, or whose question is still open', async () => {
+        const { swagy, carol, nathan } = await threeInLine();
+        pageOpen(swagy, carol, nathan);
+        for (const user of [swagy, carol, nathan]) await lastActive(user, 61);
+        await askedAgo(swagy, 3);
+        await askedAgo(carol, 3);
+        // Nathan's question is still open.
+        await askedAgo(nathan, 1);
+        await recordActivity(swagy.id, db);
+        // Carol chatted, where the station counts chat.
+        await updateStationSettings(MAIN_STATION_ID, { countChatActivity: true }, await createUser('owner', 'admin'), db);
+        setChatActivityNicks(await chatCountedSeatHolders(db));
+        noteChatMessage('carol');
+        await sweepAwaySeats(db);
+        expect([await seated(swagy), await seated(carol), await seated(nathan)]).toEqual([true, true, true]);
+
+        // Run out for nathan too: now he goes.
+        await askedAgo(nathan, 3);
+        await sweepAwaySeats(db);
+        expect(await seated(nathan)).toBe(false);
+      });
+
+      it('never removes with removal off, and changes nothing with the check off', async () => {
+        const { swagy } = await threeInLine();
+        pageOpen(swagy);
+        await lastActive(swagy, 300);
+        await askedAgo(swagy, 3);
+        const owner = await createUser('owner', 'admin');
+        await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 0 }, owner, db);
+        await sweepAwaySeats(db);
+        expect(await seated(swagy)).toBe(true);
+
+        await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 30, afkMinutes: 0 }, owner, db);
+        await sweepAwaySeats(db);
+        expect(await seated(swagy)).toBe(true);
+        expect(await marks()).toEqual([['swagy', false], ['carol', false], ['picklesnathan', false]]);
+      });
+
+      it('keeps the away rule: page closed, counted from last seen, whatever their activity', async () => {
+        const { swagy, carol } = await threeInLine();
+        // Active a minute ago but gone 31 minutes: away, and removed.
+        await lastActive(swagy, 1);
+        await lastSeen(swagy, 31);
+        // Idle for hours but seen just now, never asked: stays.
+        await lastActive(carol, 300);
+        await sweepAwaySeats(db);
+        expect(await seated(swagy)).toBe(false);
+        expect(await seated(carol)).toBe(true);
+      });
     });
 
     describe('settings', () => {

@@ -278,6 +278,10 @@ interface StillHerePrompt {
   userId: string;
   stationId: string;
   expiresAt: Date;
+  /** Their last activity, chat included where it counts. */
+  lastActivity: Date;
+  /** The station's away removal time; 0 never removes. */
+  removalMinutes: number;
 }
 
 /**
@@ -296,6 +300,7 @@ async function unansweredPrompts(db: Executor, stationId?: string): Promise<Stil
       username: users.username,
       answerMinutes: stationSettings.stillHereAnswerMinutes,
       countChat: stationSettings.countChatActivity,
+      removalMinutes: stationSettings.awayRemovalMinutes,
     })
     .from(stationSeats)
     .innerJoin(users, eq(users.id, stationSeats.userId))
@@ -309,11 +314,14 @@ async function unansweredPrompts(db: Executor, stationId?: string): Promise<Stil
       ),
     );
   return rows
-    .filter((row) => lastActivity(row.lastActiveAt, row.username, row.countChat) < row.askedAt!)
-    .map((row) => ({
+    .map((row) => ({ row, last: lastActivity(row.lastActiveAt, row.username, row.countChat) }))
+    .filter(({ row, last }) => last < row.askedAt!)
+    .map(({ row, last }) => ({
       userId: row.userId,
       stationId: row.stationId,
       expiresAt: new Date(row.askedAt!.getTime() + row.answerMinutes * 60_000),
+      lastActivity: last,
+      removalMinutes: row.removalMinutes,
     }));
 }
 
@@ -1315,29 +1323,26 @@ const awayAtLastSweep = new Map<string, string>();
  * Leave queue (their own queue keeps its tracks, and `users.queue_notice` tells
  * them once), and moves the revision of each station whose away marks changed,
  * so the queue display and Glorp's revision poll catch up. A "Keep my spot?"
- * that ran out unanswered marks its seat holder away too. Says which stations
- * changed.
+ * that ran out unanswered marks its seat holder away too, and gives up their
+ * seat the same way once the removal time has passed since their last
+ * activity, page open or not. Says which stations changed.
  */
 export async function sweepAwaySeats(db: Database = getDatabase()): Promise<string[]> {
   const away = awayIn(await staleSeats(db));
+  const prompts = await unansweredPrompts(db);
+  const now = Date.now();
   const changed = new Set<string>();
-  const left = new Set<(typeof away)[number]>();
+  const left = new Set<string>();
+  const key = ({ stationId, userId }: { stationId: string; userId: string }) => `${stationId}/${userId}`;
 
-  for (const seat of away.filter(({ dueForRemoval }) => dueForRemoval)) {
+  /** Gives up one seat as Leave queue would, if `still` holds under the station lock. */
+  const leave = async (seat: { stationId: string; userId: string }, still: ReturnType<typeof sql>) => {
+    if (left.has(key(seat))) return;
     const gone = await db.transaction(async (transaction) => {
       await lockStation(seat.stationId, transaction);
-      // Seen again since the read above means they came back: the seat stays.
       const [deleted] = await transaction
         .delete(stationSeats)
-        .where(
-          and(
-            eq(stationSeats.userId, seat.userId),
-            eq(stationSeats.stationId, seat.stationId),
-            sql`exists (select 1 from ${users} join ${stationSettings} on ${stationSettings.stationId} = ${seat.stationId}
-              where ${users.id} = ${seat.userId} and ${stationSettings.awayRemovalMinutes} > 0
-              and ${users.lastSeenAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes}))`,
-          ),
-        )
+        .where(and(eq(stationSeats.userId, seat.userId), eq(stationSeats.stationId, seat.stationId), still))
         .returning({ userId: stationSeats.userId });
       if (!deleted) return false;
       await transaction.update(users).set({ queueNotice: AWAY_NOTICE }).where(eq(users.id, seat.userId));
@@ -1345,20 +1350,45 @@ export async function sweepAwaySeats(db: Database = getDatabase()): Promise<stri
       return true;
     });
     if (gone) {
-      left.add(seat);
+      left.add(key(seat));
       changed.add(seat.stationId);
     }
+  };
+
+  // Away (no page open): counted from when the site last saw them. Seen again
+  // since the read above means they came back, and the seat stays.
+  for (const seat of away.filter(({ dueForRemoval }) => dueForRemoval)) {
+    await leave(
+      seat,
+      sql`exists (select 1 from ${users} join ${stationSettings} on ${stationSettings.stationId} = ${seat.stationId}
+        where ${users.id} = ${seat.userId} and ${stationSettings.awayRemovalMinutes} > 0
+        and ${users.lastSeenAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes}))`,
+    );
+  }
+  // Passed over for not answering "Keep my spot?", page open or not: counted
+  // from their last activity (chat included where it counts, read above).
+  // Answered since, or active since the question, the seat stays.
+  for (const prompt of prompts) {
+    if (prompt.expiresAt.getTime() > now || prompt.removalMinutes === 0) continue;
+    if (prompt.lastActivity.getTime() >= now - prompt.removalMinutes * 60_000) continue;
+    await leave(
+      prompt,
+      sql`${stationSeats.stillHereAskedAt} is not null and exists (select 1 from ${users} join ${stationSettings}
+        on ${stationSettings.stationId} = ${prompt.stationId}
+        where ${users.id} = ${prompt.userId} and ${stationSettings.awayRemovalMinutes} > 0 and ${stationSettings.afkMinutes} > 0
+        and ${users.lastActiveAt} < ${stationSeats.stillHereAskedAt}
+        and ${users.lastActiveAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes}))`,
+    );
   }
 
   const stillAway = new Map<string, Set<string>>();
   const mark = ({ stationId, userId }: { stationId: string; userId: string }) =>
     stillAway.set(stationId, (stillAway.get(stationId) ?? new Set()).add(userId));
   for (const seat of away) {
-    if (!left.has(seat)) mark(seat);
+    if (!left.has(key(seat))) mark(seat);
   }
-  const now = Date.now();
-  for (const prompt of await unansweredPrompts(db)) {
-    if (prompt.expiresAt.getTime() <= now) mark(prompt);
+  for (const prompt of prompts) {
+    if (prompt.expiresAt.getTime() <= now && !left.has(key(prompt))) mark(prompt);
   }
   for (const stationId of new Set([...awayAtLastSweep.keys(), ...stillAway.keys()])) {
     const marks = [...(stillAway.get(stationId) ?? [])].sort().join(',');
