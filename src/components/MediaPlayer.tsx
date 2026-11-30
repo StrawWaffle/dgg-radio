@@ -20,6 +20,8 @@ interface YouTubePlayer {
   setOption?(module: string, option: string, value: unknown): void;
   pauseVideo(): void;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
+  /** Loads and plays another video in the same player, which is what lets a hidden tab move on. */
+  loadVideoById(options: { videoId: string; startSeconds?: number }): void;
   getCurrentTime(): number;
   getIframe(): HTMLIFrameElement;
   setVolume(volume: number): void;
@@ -39,7 +41,7 @@ declare global {
       Player: new (
         element: HTMLElement,
         options: {
-          videoId: string;
+          videoId?: string;
           playerVars: Record<string, number | string>;
           events: {
             onReady: (event: YouTubePlayerEvent) => void;
@@ -52,15 +54,6 @@ declare global {
     };
     onYouTubeIframeAPIReady?: () => void;
   }
-}
-
-interface PlaybackController {
-  play(): void;
-  pause(): void;
-  seek(seconds: number): void;
-  position(): Promise<number>;
-  setVolume(volume: number): void;
-  destroy(): void;
 }
 
 /**
@@ -105,6 +98,196 @@ function loadSoundCloudApi(): Promise<void> {
     document.head.append(script);
   });
   return soundCloudApiPromise;
+}
+
+/**
+ * One provider's player, made once per listening session and handed each of
+ * that provider's tracks in turn. Chrome does not start a video in a frame
+ * that is new to a hidden tab until the tab is shown again, so a fresh
+ * YouTube iframe per track left a background tab silent from the second track
+ * on. A frame that has already played may start the next track while hidden.
+ */
+interface ProviderPlayer {
+  provider: MediaProvider;
+  /** Its place in the page, hidden while the other provider plays. */
+  element: HTMLElement;
+  /** Plays this track from where the station is in it. */
+  load(item: QueueItem): void;
+  play(): void;
+  pause(): void;
+  seek(seconds: number): void;
+  position(): Promise<number>;
+  setVolume(volume: number): void;
+  destroy(): void;
+}
+
+/** What a player needs from the component, read when it acts rather than when it was made. */
+interface PlayerHooks {
+  captions: boolean;
+  embedded: boolean;
+  /** Where the station is in the track now, in seconds. */
+  position(): number;
+  volume(): number;
+  error(message: string, errorCode?: number): void;
+  autoplayBlocked(): void;
+}
+
+/** The players of one listening session, which ends when listening stops. */
+interface PlayerSession {
+  mount: HTMLElement;
+  players: Partial<Record<MediaProvider, Promise<ProviderPlayer>>>;
+  closed: boolean;
+}
+
+/** A player whose session ended while it was still being made. */
+class PlayerSessionClosed extends Error {}
+
+/**
+ * YouTube has no parameter that forces captions off, so the caption module
+ * is unloaded instead. Unloading a module that is not loaded does nothing,
+ * so this is safe to call as often as it needs to be.
+ */
+function hideCaptions(player: YouTubePlayer, captions: boolean) {
+  if (captions) return;
+  try {
+    player.setOption?.('captions', 'track', {});
+    player.unloadModule?.('captions');
+    player.unloadModule?.('cc');
+  } catch {
+    // Nothing to unload. A later call will catch the module when it lands.
+  }
+}
+
+async function createYouTubePlayer(
+  element: HTMLElement,
+  session: PlayerSession,
+  hooks: PlayerHooks,
+): Promise<ProviderPlayer> {
+  await loadYouTubeApi();
+  const YT = window.YT;
+  if (session.closed || !YT) throw new PlayerSessionClosed();
+  return new Promise((resolve) => {
+    const target = document.createElement('div');
+    element.replaceChildren(target);
+    let captionTimer: number | undefined;
+    new YT.Player(target, {
+      playerVars: {
+        controls: 0,
+        disablekb: 1,
+        playsinline: 1,
+        rel: 0,
+        // No annotations. End screens have no switch at all (END_SCREEN_SECONDS).
+        iv_load_policy: 3,
+        origin: window.location.origin,
+        ...(hooks.captions ? {} : { cc_load_policy: 0 }),
+      },
+      events: {
+        onReady: ({ target: player }) => {
+          player.getIframe().allow = 'autoplay; encrypted-media';
+          hideCaptions(player, hooks.captions);
+          /**
+           * The module can appear at any point in playback, not only the first
+           * seconds, and onApiChange is not dependable about announcing it: OBS
+           * starts playing before the page would in an ordinary browser, and the one
+           * change event can arrive before the captions exist. A track tested in
+           * headless Edge had them back a minute in. So ask every few seconds for as
+           * long as the player lives; it costs nothing when they are already off.
+           */
+          if (!hooks.captions) {
+            captionTimer = window.setInterval(() => hideCaptions(player, false), CAPTION_CHECK_MS);
+          }
+          resolve({
+            provider: 'youtube',
+            element,
+            load: (item) => {
+              applyYouTubeVolume(player, hooks.volume());
+              player.loadVideoById({ videoId: item.media.providerMediaId, startSeconds: hooks.position() });
+              hideCaptions(player, hooks.captions);
+            },
+            play: () => player.playVideo(),
+            pause: () => player.pauseVideo(),
+            seek: (seconds) => player.seekTo(seconds, true),
+            position: async () => player.getCurrentTime() || 0,
+            setVolume: (volume) => applyYouTubeVolume(player, volume),
+            destroy: () => {
+              if (captionTimer) window.clearInterval(captionTimer);
+              player.destroy();
+            },
+          });
+        },
+        // Fired whenever a module appears, which is when the caption
+        // module can actually be unloaded.
+        onApiChange: ({ target: player }) => hideCaptions(player, hooks.captions),
+        onError: ({ data }) => hooks.error(`YouTube playback failed${data ? ` with error ${data}` : ''}.`, data),
+        onAutoplayBlocked: hooks.autoplayBlocked,
+      },
+    });
+  });
+}
+
+/** The widget's options. A load resets them, so every load repeats them. */
+const SOUNDCLOUD_OPTIONS = {
+  hide_related: true,
+  show_comments: false,
+  show_user: true,
+  show_reposts: false,
+  visual: true,
+};
+
+async function createSoundCloudPlayer(
+  element: HTMLElement,
+  session: PlayerSession,
+  first: QueueItem,
+  hooks: PlayerHooks,
+): Promise<ProviderPlayer> {
+  await loadSoundCloudApi();
+  const SC = window.SC;
+  if (session.closed || !SC) throw new PlayerSessionClosed();
+  return new Promise((resolve) => {
+    const iframe = document.createElement('iframe');
+    iframe.title = `SoundCloud player for ${first.media.title}`;
+    iframe.allow = 'autoplay';
+    // The widget has no empty state, so it is made with the first track.
+    const query = new URLSearchParams({ url: first.media.canonicalUrl, auto_play: String(hooks.embedded) });
+    for (const [key, value] of Object.entries(SOUNDCLOUD_OPTIONS)) query.set(key, String(value));
+    iframe.src = `https://w.soundcloud.com/player/?${query}`;
+    element.replaceChildren(iframe);
+    const widget = SC.Widget(iframe);
+    const events = SC.Widget.Events;
+    let loadedUrl = first.media.canonicalUrl;
+    const start = () => {
+      widget.setVolume(hooks.volume());
+      widget.seekTo(hooks.position() * 1_000);
+      widget.play();
+    };
+    widget.bind(events.ERROR, () => hooks.error('SoundCloud playback failed.'));
+    // READY can come again after a load; resolving twice does nothing.
+    widget.bind(events.READY, () =>
+      resolve({
+        provider: 'soundcloud',
+        element,
+        load: (item) => {
+          iframe.title = `SoundCloud player for ${item.media.title}`;
+          if (item.media.canonicalUrl === loadedUrl) {
+            start();
+            return;
+          }
+          loadedUrl = item.media.canonicalUrl;
+          widget.load(loadedUrl, { ...SOUNDCLOUD_OPTIONS, auto_play: true, callback: start });
+        },
+        play: () => widget.play(),
+        pause: () => widget.pause(),
+        seek: (seconds) => widget.seekTo(seconds * 1_000),
+        position: () => new Promise((done) => widget.getPosition((milliseconds) => done(milliseconds / 1_000))),
+        setVolume: (volume) => widget.setVolume(volume),
+        destroy: () => {
+          widget.unbind(events.READY);
+          widget.unbind(events.ERROR);
+          iframe.remove();
+        },
+      }),
+    );
+  });
 }
 
 function formatTime(seconds: number): string {
@@ -247,7 +430,7 @@ export default function MediaPlayer({
   onPlayerError,
 }: MediaPlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
-  const controllerRef = useRef<PlaybackController | null>(null);
+  const controllerRef = useRef<ProviderPlayer | null>(null);
   const [listening, setListening] = useState(embedded);
   const [volume, setVolume] = useState(embedded ? 100 : 80);
   const [muted, setMuted] = useState(false);
@@ -382,133 +565,96 @@ export default function MediaPlayer({
     setMuted(false);
   });
 
+  /** Read by the players when they act, so they never act on a render gone by. */
+  const hooksRef = useRef({ position: desiredPosition, error: reportPlayerError });
+  hooksRef.current = { position: desiredPosition, error: reportPlayerError };
+  const sessionRef = useRef<PlayerSession | null>(null);
+
+  // A listening session. The players it makes last until listening stops.
   useEffect(() => {
     const mount = mountRef.current;
-    // A snoozed track has no player at all; the next track builds one as usual.
-    if (!mount || !current || !listening || snoozed) return;
-    let cancelled = false;
-    let syncTimer: number | undefined;
-    let captionTimer: number | undefined;
-    setPlayerError(null);
-
-    /**
-     * YouTube has no parameter that forces captions off, so the caption module
-     * is unloaded instead. Unloading a module that is not loaded does nothing,
-     * so this is safe to call as often as it needs to be.
-     */
-    const hideCaptions = (player: YouTubePlayer) => {
-      if (captions) return;
-      try {
-        player.setOption?.('captions', 'track', {});
-        player.unloadModule?.('captions');
-        player.unloadModule?.('cc');
-      } catch {
-        // Nothing to unload. A later call will catch the module when it lands.
-      }
-    };
-
-    /**
-     * The module can appear at any point in playback, not only the first
-     * seconds, and onApiChange is not dependable about announcing it: OBS
-     * starts playing before the page would in an ordinary browser, and the one
-     * change event can arrive before the captions exist. A track tested in
-     * headless Edge had them back a minute in. So ask every few seconds for as
-     * long as the track plays; it costs nothing when they are already off.
-     */
-    const keepCaptionsHidden = (player: YouTubePlayer) => {
-      if (captions) return;
-      captionTimer = window.setInterval(() => hideCaptions(player), CAPTION_CHECK_MS);
-    };
+    if (!mount || !listening) return;
+    const session: PlayerSession = { mount, players: {}, closed: false };
+    sessionRef.current = session;
 
     const sync = async () => {
       const controller = controllerRef.current;
       if (!controller) return;
       if (embedded) controller.play();
-      const desired = desiredPosition();
+      const desired = hooksRef.current.position();
       const actual = await controller.position();
       if (Math.abs(desired - actual) > 2.5) controller.seek(desired);
     };
+    const syncTimer = window.setInterval(() => void sync(), 10_000);
 
-    const createPlayer = async () => {
+    return () => {
+      session.closed = true;
+      sessionRef.current = null;
+      window.clearInterval(syncTimer);
+      controllerRef.current = null;
+      for (const player of Object.values(session.players)) {
+        void player.then(
+          (made) => made.destroy(),
+          () => undefined,
+        );
+      }
+      mount.replaceChildren();
+    };
+  }, [captions, embedded, listening]);
+
+  // Each track goes to its provider's player, which is made the first time it is needed.
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!session) return;
+    const show = (element: HTMLElement | null) => {
+      for (const child of session.mount.children) (child as HTMLElement).hidden = child !== element;
+    };
+    if (controllerRef.current && controllerRef.current.provider !== current?.media.provider) {
+      controllerRef.current.pause();
+      controllerRef.current = null;
+    }
+    // A snoozed track pauses the player rather than closing it, so that the
+    // next track can still start in a tab that is out of sight.
+    if (!current || snoozed) {
+      controllerRef.current?.pause();
+      controllerRef.current = null;
+      show(null);
+      return;
+    }
+
+    let stale = false;
+    setPlayerError(null);
+    const item = current;
+    const provider = item.media.provider;
+    let made = session.players[provider];
+    if (!made) {
+      const element = document.createElement('div');
+      session.mount.append(element);
+      const hooks: PlayerHooks = {
+        captions,
+        embedded,
+        position: () => hooksRef.current.position(),
+        volume: () => providerVolumeRef.current,
+        error: (message, errorCode) => hooksRef.current.error(message, errorCode),
+        autoplayBlocked: () => {
+          if (!autoplayRefused()) hooksRef.current.error('YouTube blocked automatic playback.');
+        },
+      };
+      made =
+        provider === 'youtube'
+          ? createYouTubePlayer(element, session, hooks)
+          : createSoundCloudPlayer(element, session, item, hooks);
+      session.players[provider] = made;
+    }
+    const pending = made;
+
+    void (async () => {
       try {
-        if (current.media.provider === 'youtube') {
-          await loadYouTubeApi();
-          if (cancelled || !window.YT) return;
-          const target = document.createElement('div');
-          mount.replaceChildren(target);
-          const player = new window.YT.Player(target, {
-            videoId: current.media.providerMediaId,
-            playerVars: {
-              autoplay: 1,
-              controls: 0,
-              disablekb: 1,
-              playsinline: 1,
-              rel: 0,
-              // No annotations. End screens have no switch at all (END_SCREEN_SECONDS).
-              iv_load_policy: 3,
-              origin: window.location.origin,
-              ...(captions ? {} : { cc_load_policy: 0 }),
-            },
-            events: {
-              onReady: ({ target: readyPlayer }) => {
-                readyPlayer.getIframe().allow = 'autoplay; encrypted-media';
-                applyYouTubeVolume(readyPlayer, providerVolumeRef.current);
-                hideCaptions(readyPlayer);
-                keepCaptionsHidden(readyPlayer);
-                readyPlayer.seekTo(desiredPosition(), true);
-                readyPlayer.playVideo();
-              },
-              // Fired whenever a module appears, which is when the caption
-              // module can actually be unloaded.
-              onApiChange: ({ target: changedPlayer }) => hideCaptions(changedPlayer),
-              onError: ({ data }) => {
-                reportPlayerError(`YouTube playback failed${data ? ` with error ${data}` : ''}.`, data);
-              },
-              onAutoplayBlocked: () => {
-                if (!autoplayRefused()) reportPlayerError('YouTube blocked automatic playback.');
-              },
-            },
-          });
-          controllerRef.current = {
-            play: () => player.playVideo(),
-            pause: () => player.pauseVideo(),
-            seek: (seconds) => player.seekTo(seconds, true),
-            position: async () =>
-              typeof player.getCurrentTime === 'function' ? player.getCurrentTime() || 0 : 0,
-            setVolume: (nextVolume) => applyYouTubeVolume(player, nextVolume),
-            destroy: () => player.destroy(),
-          };
-        } else {
-          await loadSoundCloudApi();
-          if (cancelled || !window.SC) return;
-          const iframe = document.createElement('iframe');
-          iframe.title = `SoundCloud player for ${current.media.title}`;
-          iframe.allow = 'autoplay';
-          iframe.src = `https://w.soundcloud.com/player/?url=${encodeURIComponent(current.media.canonicalUrl)}&auto_play=${embedded}&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=true`;
-          mount.replaceChildren(iframe);
-          const widget = window.SC.Widget(iframe);
-          const events = window.SC.Widget.Events;
-          widget.bind(events.READY, () => {
-            widget.setVolume(providerVolumeRef.current);
-            widget.seekTo(desiredPosition() * 1_000);
-            widget.play();
-          });
-          widget.bind(events.ERROR, () => reportPlayerError('SoundCloud playback failed.'));
-          controllerRef.current = {
-            play: () => widget.play(),
-            pause: () => widget.pause(),
-            seek: (seconds) => widget.seekTo(seconds * 1_000),
-            position: () =>
-              new Promise((resolve) => widget.getPosition((milliseconds) => resolve(milliseconds / 1_000))),
-            setVolume: (nextVolume) => widget.setVolume(nextVolume),
-            destroy: () => {
-              widget.unbind(events.READY);
-              widget.unbind(events.ERROR);
-              iframe.remove();
-            },
-          };
-        }
-        syncTimer = window.setInterval(() => void sync(), 10_000);
+        const player = await pending;
+        if (stale || session.closed) return;
+        show(player.element);
+        player.load(item);
+        controllerRef.current = player;
 
         // A refresh carries no user gesture, so the browser may refuse to start
         // audio. YouTube says so through onAutoplayBlocked; SoundCloud says
@@ -517,10 +663,10 @@ export default function MediaPlayer({
         // indicator over silence.
         if (restoredWithoutGesture.current) {
           try {
-            const before = (await controllerRef.current?.position()) ?? 0;
+            const before = await player.position();
             await new Promise((resolve) => window.setTimeout(resolve, AUTOPLAY_GRACE_MS));
-            if (cancelled) return;
-            const after = (await controllerRef.current?.position()) ?? 0;
+            if (stale || session.closed) return;
+            const after = await player.position();
             if (after > before) restoredWithoutGesture.current = false;
             else autoplayRefused();
           } catch {
@@ -529,19 +675,14 @@ export default function MediaPlayer({
           }
         }
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'The player failed to load.';
-        reportPlayerError(message);
+        if (session.closed) return;
+        // A player that failed to load is made again for the next track.
+        if (session.players[provider] === pending) delete session.players[provider];
+        hooksRef.current.error(error instanceof Error ? error.message : 'The player failed to load.');
       }
-    };
-
-    void createPlayer();
+    })();
     return () => {
-      cancelled = true;
-      if (syncTimer) window.clearInterval(syncTimer);
-      if (captionTimer) window.clearInterval(captionTimer);
-      controllerRef.current?.destroy();
-      controllerRef.current = null;
-      mount.replaceChildren();
+      stale = true;
     };
   }, [captions, current?.id, embedded, listening, snoozed]);
 

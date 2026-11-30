@@ -110,6 +110,9 @@ class FakeYouTubePlayer {
   static created: FakeYouTubePlayer[] = [];
   volume = 100;
   muted = false;
+  /** The videos handed to this player, in order. */
+  loaded: string[] = [];
+  playing = false;
   constructor(
     _element: HTMLElement,
     options: { events: { onReady: (event: { target: FakeYouTubePlayer }) => void } },
@@ -135,8 +138,16 @@ class FakeYouTubePlayer {
     return document.createElement('iframe');
   }
   seekTo() {}
-  playVideo() {}
-  pauseVideo() {}
+  loadVideoById({ videoId }: { videoId: string }) {
+    this.loaded.push(videoId);
+    this.playing = true;
+  }
+  playVideo() {
+    this.playing = true;
+  }
+  pauseVideo() {
+    this.playing = false;
+  }
   getCurrentTime() {
     return 0;
   }
@@ -164,8 +175,7 @@ describe('listening while muted', () => {
     expect(latest().audible).toBe(0);
 
     rerender(<MediaPlayer current={track(0, '33333333-3333-4333-8333-333333333333')} serverTime={null} />);
-    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(2));
-    await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
+    await waitFor(() => expect(latest().loaded).toHaveLength(2));
     expect(latest().audible).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
@@ -233,22 +243,28 @@ describe('snoozing the track playing', () => {
     delete window.YT;
   });
 
-  it('closes the player until the next item, even when that item is the same song', async () => {
+  it('pauses the player until the next item, even when that item is the same song', async () => {
     const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} />);
     fireEvent.click(screen.getByText('Start listening'));
-    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
-    const embed = document.querySelector('.player-embed')!;
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    const player = FakeYouTubePlayer.created[0]!;
+    const holder = document.querySelector<HTMLElement>('.player-embed > div')!;
 
     fireEvent.click(screen.getByRole('button', { name: 'Snooze this track' }));
-    expect(embed.childElementCount).toBe(0);
+    expect(player.playing).toBe(false);
+    expect(holder.hidden).toBe(true);
     expect(screen.getByRole('status').textContent).toContain('Snoozed');
     expect(screen.getByRole('button', { name: 'Play this track after all' }).getAttribute('aria-pressed')).toBe('true');
     // Listening is still the listener's choice, so it stays remembered.
     expect(stored()).toMatchObject({ listening: true });
 
-    // The same video queued again is a new queue item, and plays.
+    // The same video queued again is a new queue item, and plays, in the
+    // same player: a new one would not start in a tab out of sight.
     rerender(<MediaPlayer current={track(0, sameSongNextPlay)} serverTime={null} />);
-    await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(2));
+    await waitFor(() => expect(player.loaded).toHaveLength(2));
+    expect(player.playing).toBe(true);
+    expect(holder.hidden).toBe(false);
+    expect(FakeYouTubePlayer.created).toHaveLength(1);
     expect(screen.queryByText(/Snoozed/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Snooze this track' }).getAttribute('aria-pressed')).toBe('false');
   });
@@ -280,5 +296,97 @@ describe('snoozing the track playing', () => {
     fireEvent.click(screen.getByText('Start listening'));
     expect(screen.queryByText(/Snoozed/)).toBeNull();
     await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
+  });
+});
+
+/** Stands in for the SoundCloud widget: ready once it is made, and loads that call back. */
+function fakeSoundCloud() {
+  const widgets: { loaded: string[]; playing: boolean }[] = [];
+  const Events = { READY: 'ready', ERROR: 'error' };
+  const Widget = Object.assign(
+    (iframe: HTMLIFrameElement) => {
+      const state = { loaded: [new URL(iframe.src).searchParams.get('url')!], playing: false };
+      widgets.push(state);
+      return {
+        bind: (event: string, callback: () => void) => {
+          if (event === Events.READY) window.setTimeout(callback, 0);
+        },
+        unbind: () => undefined,
+        load: (url: string, options: { callback?: () => void }) => {
+          state.loaded.push(url);
+          window.setTimeout(() => options.callback?.(), 0);
+        },
+        play: () => {
+          state.playing = true;
+        },
+        pause: () => {
+          state.playing = false;
+        },
+        seekTo: () => undefined,
+        setVolume: () => undefined,
+        getPosition: (callback: (milliseconds: number) => void) => callback(0),
+      };
+    },
+    { Events },
+  );
+  return { widgets, SC: { Widget } };
+}
+
+describe('moving from track to track', () => {
+  const soundCloudTrack = (id: string, url: string) => {
+    const item = track(0, id);
+    return {
+      ...item,
+      media: { ...item.media, provider: 'soundcloud', providerMediaId: url, canonicalUrl: url, title: url },
+    } as QueueItem;
+  };
+  let soundCloud: ReturnType<typeof fakeSoundCloud>;
+
+  beforeEach(() => {
+    FakeYouTubePlayer.created = [];
+    window.YT = { Player: FakeYouTubePlayer as never };
+    soundCloud = fakeSoundCloud();
+    window.SC = soundCloud.SC as never;
+  });
+  afterEach(() => {
+    delete window.YT;
+    delete window.SC;
+  });
+
+  it('keeps one player per provider while listening, so a tab out of sight still moves on', async () => {
+    const one = soundCloudTrack('55555555-5555-4555-8555-555555555555', 'https://soundcloud.com/a/one');
+    const two = soundCloudTrack('66666666-6666-4666-8666-666666666666', 'https://soundcloud.com/a/two');
+    const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    const youtube = FakeYouTubePlayer.created[0]!;
+
+    rerender(<MediaPlayer current={one} serverTime={null} />);
+    await waitFor(() => expect(soundCloud.widgets[0]?.playing).toBe(true));
+    expect(youtube.playing).toBe(false);
+
+    rerender(<MediaPlayer current={two} serverTime={null} />);
+    await waitFor(() => expect(soundCloud.widgets[0]?.loaded).toEqual([one.media.canonicalUrl, two.media.canonicalUrl]));
+
+    rerender(<MediaPlayer current={track(0, '77777777-7777-4777-8777-777777777777')} serverTime={null} />);
+    await waitFor(() => expect(youtube.loaded).toHaveLength(2));
+    expect(soundCloud.widgets[0]?.playing).toBe(false);
+    expect(youtube.playing).toBe(true);
+
+    expect(FakeYouTubePlayer.created).toHaveLength(1);
+    expect(soundCloud.widgets).toHaveLength(1);
+    // Only the provider playing shows.
+    const holders = [...document.querySelectorAll<HTMLElement>('.player-embed > div')];
+    expect(holders.map((holder) => holder.hidden)).toEqual([false, true]);
+  });
+
+  it('makes them again after the listener stops and starts', async () => {
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    expect(document.querySelector('.player-embed')!.childElementCount).toBe(0);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[1]?.loaded).toHaveLength(1));
   });
 });
