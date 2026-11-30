@@ -278,9 +278,7 @@ interface StillHerePrompt {
   userId: string;
   stationId: string;
   expiresAt: Date;
-  /** Their last activity, chat included where it counts. */
-  lastActivity: Date;
-  /** The station's away removal time; 0 never removes. */
+  /** The station's away removal time, counted from `expiresAt`; 0 never removes. */
   removalMinutes: number;
 }
 
@@ -316,11 +314,10 @@ async function unansweredPrompts(db: Executor, stationId?: string): Promise<Stil
   return rows
     .map((row) => ({ row, last: lastActivity(row.lastActiveAt, row.username, row.countChat) }))
     .filter(({ row, last }) => last < row.askedAt!)
-    .map(({ row, last }) => ({
+    .map(({ row }) => ({
       userId: row.userId,
       stationId: row.stationId,
       expiresAt: new Date(row.askedAt!.getTime() + row.answerMinutes * 60_000),
-      lastActivity: last,
       removalMinutes: row.removalMinutes,
     }));
 }
@@ -1324,8 +1321,8 @@ const awayAtLastSweep = new Map<string, string>();
  * them once), and moves the revision of each station whose away marks changed,
  * so the queue display and Glorp's revision poll catch up. A "Keep my spot?"
  * that ran out unanswered marks its seat holder away too, and gives up their
- * seat the same way once the removal time has passed since their last
- * activity, page open or not. Says which stations changed.
+ * seat the same way once the removal time has passed since it ran out, page
+ * open or not. Says which stations changed.
  */
 export async function sweepAwaySeats(db: Database = getDatabase()): Promise<string[]> {
   const away = awayIn(await staleSeats(db));
@@ -1366,18 +1363,17 @@ export async function sweepAwaySeats(db: Database = getDatabase()): Promise<stri
     );
   }
   // Passed over for not answering "Keep my spot?", page open or not: counted
-  // from their last activity (chat included where it counts, read above).
-  // Answered since, or active since the question, the seat stays.
+  // from when the question ran out. Answered since, or active since the
+  // question (chat included where it counts, read above), the seat stays.
   for (const prompt of prompts) {
-    if (prompt.expiresAt.getTime() > now || prompt.removalMinutes === 0) continue;
-    if (prompt.lastActivity.getTime() >= now - prompt.removalMinutes * 60_000) continue;
+    if (prompt.removalMinutes === 0 || prompt.expiresAt.getTime() > now - prompt.removalMinutes * 60_000) continue;
     await leave(
       prompt,
       sql`${stationSeats.stillHereAskedAt} is not null and exists (select 1 from ${users} join ${stationSettings}
         on ${stationSettings.stationId} = ${prompt.stationId}
         where ${users.id} = ${prompt.userId} and ${stationSettings.awayRemovalMinutes} > 0 and ${stationSettings.afkMinutes} > 0
         and ${users.lastActiveAt} < ${stationSeats.stillHereAskedAt}
-        and ${users.lastActiveAt} < now() - make_interval(mins => ${stationSettings.awayRemovalMinutes}))`,
+        and ${stationSeats.stillHereAskedAt} < now() - make_interval(mins => ${stationSettings.stillHereAnswerMinutes} + ${stationSettings.awayRemovalMinutes}))`,
     );
   }
 

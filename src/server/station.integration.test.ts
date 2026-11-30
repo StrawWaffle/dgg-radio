@@ -2225,8 +2225,6 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       expect(await marks()).toEqual([['swagy', true], ['picklesnathan', false]]);
       const late = await stillHere(swagy);
       expect(Date.parse(late!.expiresAt)).toBeLessThan(Date.now());
-      // Removal counts from their last activity, 61 minutes ago: a longer one keeps them for this.
-      await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 120 }, await createUser('owner', 'admin'), db);
       expect(await sweepAwaySeats(db)).toContain(MAIN_STATION_ID);
       await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, carolTrack!.id, db);
       const nathanTrack = await playingNow();
@@ -2311,17 +2309,18 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       const pageOpen = (...open: AuthenticatedUser[]) =>
         setSocketPresence((stationId) => new Set(stationId === MAIN_STATION_ID ? open.map(({ id }) => id) : []));
 
-      it('removes someone who left it unanswered, page open, once the removal time has passed since their last activity', async () => {
+      it('removes someone who left it unanswered, page open, once the removal time has passed since it ran out', async () => {
         const { swagy, carol } = await threeInLine();
         pageOpen(swagy, carol);
-        // Idle 20 minutes, asked 3 minutes ago: passed over, but not yet 30 minutes idle.
-        await lastActive(swagy, 20);
-        await askedAgo(swagy, 3);
+        await lastActive(swagy, 90);
+        // Asked 22 minutes ago, so it ran out 20 minutes ago: passed over, seat kept.
+        await askedAgo(swagy, 22);
         await sweepAwaySeats(db);
         expect(await seated(swagy)).toBe(true);
         expect(await marks()).toEqual([['swagy', true], ['carol', false], ['picklesnathan', false]]);
 
-        await lastActive(swagy, 31);
+        // Ran out 31 minutes ago: past the removal time.
+        await askedAgo(swagy, 33);
         expect(await sweepAwaySeats(db)).toContain(MAIN_STATION_ID);
         expect(await seated(swagy)).toBe(false);
         expect(await seated(carol)).toBe(true);
@@ -2331,12 +2330,13 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         expect(told.stillHere).toBeNull();
       });
 
-      it('keeps the seat of someone who answers or does anything before then, or whose question is still open', async () => {
+      it('keeps the seat of someone who answered or did anything since being asked, or whose question is still open', async () => {
         const { swagy, carol, nathan } = await threeInLine();
         pageOpen(swagy, carol, nathan);
-        for (const user of [swagy, carol, nathan]) await lastActive(user, 61);
-        await askedAgo(swagy, 3);
-        await askedAgo(carol, 3);
+        for (const user of [swagy, carol, nathan]) await lastActive(user, 90);
+        // Run out 31 minutes ago, but they answered or chatted since.
+        await askedAgo(swagy, 33);
+        await askedAgo(carol, 33);
         // Nathan's question is still open.
         await askedAgo(nathan, 1);
         await recordActivity(swagy.id, db);
@@ -2347,8 +2347,8 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         await sweepAwaySeats(db);
         expect([await seated(swagy), await seated(carol), await seated(nathan)]).toEqual([true, true, true]);
 
-        // Run out for nathan too: now he goes.
-        await askedAgo(nathan, 3);
+        // Run out 31 minutes ago for nathan, unanswered: now he goes.
+        await askedAgo(nathan, 33);
         await sweepAwaySeats(db);
         expect(await seated(nathan)).toBe(false);
       });
@@ -2357,7 +2357,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         const { swagy } = await threeInLine();
         pageOpen(swagy);
         await lastActive(swagy, 300);
-        await askedAgo(swagy, 3);
+        await askedAgo(swagy, 60);
         const owner = await createUser('owner', 'admin');
         await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 0 }, owner, db);
         await sweepAwaySeats(db);
