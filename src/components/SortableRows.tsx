@@ -1,13 +1,16 @@
 import {
   closestCenter,
   DndContext,
+  getScrollableAncestors,
   KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
   type Announcements,
   type DragEndEvent,
+  type DragStartEvent,
 } from '@dnd-kit/core';
+import { restrictToFirstScrollableAncestor } from '@dnd-kit/modifiers';
 import {
   SortableContext,
   sortableKeyboardCoordinates,
@@ -21,6 +24,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type KeyboardEvent,
@@ -212,6 +216,8 @@ export function SortableList({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** The nearest area that scrolls the rows: the only one a drag scrolls. */
+  const scroller = useRef<Element | null>(null);
   const carried = useMemo(() => (activeId ? blockOf(activeId, selectedIds) : []), [activeId, selectedIds]);
   const title = (id: string | number) => {
     const block = blockOf(String(id), selectedIds);
@@ -226,6 +232,12 @@ export function SortableList({
       over ? `Moved ${title(active.id)} to number ${placeOf(over.id)}.` : `${title(active.id)} stayed where it was.`,
     onDragCancel: ({ active }) => `${title(active.id)} stayed where it was.`,
   };
+  const onDragStart = ({ active, activatorEvent }: DragStartEvent) => {
+    setActiveId(String(active.id));
+    // The event lands on the handle's icon as often as on the handle; dnd-kit looks up from an HTML element only.
+    const handle = activatorEvent.target instanceof Element ? activatorEvent.target.closest('.drag-handle') : null;
+    scroller.current = getScrollableAncestors(handle, 1)[0] ?? null;
+  };
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     setActiveId(null);
     if (!over) return;
@@ -236,6 +248,13 @@ export function SortableList({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      // A list scrolling in a box of its own (the queue) scrolls that box alone,
+      // never the page around it, and the page only when the list lives in it
+      // (the playlist editor). The dragged row stays inside what that area
+      // shows: a row pulled past it would lengthen the area under it, and the
+      // area would keep scrolling on into blank space.
+      autoScroll={{ canScroll: (element) => element === scroller.current }}
+      modifiers={[restrictToFirstScrollableAncestor]}
       accessibility={{
         announcements,
         screenReaderInstructions: {
@@ -243,7 +262,7 @@ export function SortableList({
             'To move a track, press Space or Enter on its handle, use the arrow keys, then press Space or Enter again to drop it, or Escape to cancel. A selected track takes the rest of the selection with it.',
         },
       }}
-      onDragStart={({ active }) => setActiveId(String(active.id))}
+      onDragStart={onDragStart}
       onDragCancel={() => setActiveId(null)}
       onDragEnd={onDragEnd}
     >
