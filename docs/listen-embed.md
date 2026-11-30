@@ -266,6 +266,7 @@ radioWindow.postMessage({ type: 'dgg-radio:pause', version: 1 }, 'https://straww
 | `{ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 }` | Sets the volume, 0 to 1, and unmutes. Fine to send while a slider drags; about ten a second is plenty. |
 | `{ type: 'dgg-radio:snooze', version: 1 }` | Silent until the next track, which then plays by itself (the player's snooze button). |
 | `{ type: 'dgg-radio:unsnooze', version: 1 }` | Takes the snooze back and plays the track on air. |
+| `{ type: 'dgg-radio:set-station', version: 1, slug: 'lofi-den' }` | Tunes the page to another station, as following a link to its page would: no reload, and the players are kept, so a listener who was listening hears the new station's track without a click, also in a tab out of sight. A page that never started listening just switches. The slug must be one of `GET /api/stations`; another is ignored. The next state message names the new station. |
 | `{ type: 'dgg-radio:skip-mine', version: 1 }` | Skips the track on air if it is the listener's own request, as the page's **Skip my song** does (`POST /api/queue/:id/skip`, the listener's session). The page's button asks first; this doesn't, so the opener should. Answered with `dgg-radio:skip-result`. |
 
 ### From the station page to the opener

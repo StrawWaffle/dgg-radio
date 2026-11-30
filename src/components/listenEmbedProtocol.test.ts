@@ -85,6 +85,18 @@ describe('window mode commands', () => {
       version: 1,
       volume: 0,
     });
+    expect(readWindowCommand(from({ type: 'dgg-radio:set-station', version: 1, slug: 'lofi-den' }), opener, OPENER_ORIGINS)).toEqual({
+      type: 'dgg-radio:set-station',
+      version: 1,
+      slug: 'lofi-den',
+    });
+  });
+
+  it('takes set-station only with a station slug', () => {
+    for (const slug of [undefined, '', 'Lofi Den', '../admin', 'x', 7, 'a'.repeat(40)]) {
+      expect(readWindowCommand(from({ type: 'dgg-radio:set-station', version: 1, slug }), opener, OPENER_ORIGINS)).toBeNull();
+    }
+    expect(readWindowCommand(from({ type: 'dgg-radio:set-station', version: 1, slug: 'main' }, 'https://evil.example'), opener, OPENER_ORIGINS)).toBeNull();
   });
 
   it('ignores other origins, other windows, no opener, other versions and bad payloads', () => {

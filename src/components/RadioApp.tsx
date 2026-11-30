@@ -127,6 +127,10 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
     status: remoteStatus,
     trackId: playing?.id ?? null,
     onCommand: (command) => {
+      if (command.type === 'dgg-radio:set-station') {
+        void tuneTo(command.slug);
+        return;
+      }
       const control = playerControl.current;
       if (!control) return;
       if (command.type === 'dgg-radio:play') control.play();
@@ -147,6 +151,21 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       }
     },
   });
+  /**
+   * Window mode's set-station: the station page of a station that exists, by the
+   * app's own navigation, so the player and its providers' players stay as they
+   * are and the new station's track starts in them (also in a tab out of sight).
+   * An unknown station is ignored; the next state message still names this one.
+   */
+  async function tuneTo(slug: string): Promise<void> {
+    if (slug === stationSlug && onStation) return;
+    try {
+      const { stations } = await connection.apiRequest<{ stations: { slug: string }[] }>('/api/stations');
+      if (stations.some((known) => known.slug === slug)) navigate(stationPath(slug));
+    } catch {
+      // Not reachable: the page stays where it is.
+    }
+  }
   const showsBar = !onStation && playing !== null;
 
   // The queue column turns into a bar above the player only when everything in

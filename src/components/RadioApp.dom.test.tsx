@@ -43,6 +43,8 @@ let session: { me: typeof listener | null; tuned: string | null; inQueue: boolea
 };
 /** Changes to the station snapshot for one test. */
 let station: Partial<StationSnapshot> = {};
+/** What /api/stations lists. */
+let stationList: { slug: string; name: string }[] = [];
 /** What /api/playlists answers; signed out unless a test says otherwise. */
 let playlists: unknown = null;
 
@@ -112,6 +114,7 @@ beforeEach(() => {
   session = { me: null, tuned: null, inQueue: false };
   station = {};
   playlists = null;
+  stationList = [];
   FakeSocket.opened = [];
   window.localStorage.clear();
   vi.stubGlobal('WebSocket', FakeSocket);
@@ -146,7 +149,7 @@ beforeEach(() => {
       const body = station
         ? snapshot(station, station === 'main' ? 'DGG Radio' : 'Late Night')
         : url.endsWith('/api/stations')
-          ? { stations: [] }
+          ? { stations: stationList }
           : url.endsWith('/api/me')
             ? { me: null, listenerCount: 0 }
             : { entries: [], total: 0 };
@@ -701,6 +704,25 @@ describe('controlled from Glorp on destiny.gg', () => {
 
     send({ type: 'dgg-radio:get-state', version: 1 });
     expect(screen.getByText('Connected to Glorp')).toBeDefined();
+  });
+
+  it('tunes to another station on set-station, keeping the player, and ignores one that does not exist', async () => {
+    stationList = [{ slug: 'main', name: 'DGG Radio' }, { slug: 'late-night', name: 'Late Night' }];
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    const before = player();
+
+    send({ type: 'dgg-radio:set-station', version: 1, slug: 'nowhere' });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(`${API}/api/stations`, expect.anything()));
+    expect(window.location.pathname).toBe('/');
+
+    send({ type: 'dgg-radio:set-station', version: 1, slug: 'late-night' });
+    await waitFor(() => expect(window.location.pathname).toBe('/s/late-night'));
+    await waitFor(() => expect(lastState()).toMatchObject({ station: { slug: 'late-night', name: 'Late Night' } }));
+    expect(player()).toBe(before);
+    // No reload: one app, one socket on the new station.
+    expect(open().map((socket) => new URL(socket.url).searchParams.get('station'))).toEqual(['late-night']);
   });
 
   it('turns the station player up and down', async () => {

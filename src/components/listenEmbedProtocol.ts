@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { MediaProvider, StationSnapshot } from '../shared/contracts';
+import { stationSlugSchema } from '../shared/stationConnection';
 
 /**
  * The postMessage contract between DGG Radio and a page that controls it, in
@@ -110,6 +111,9 @@ const windowCommandSchema = z.discriminatedUnion('type', [
   command('dgg-radio:snooze'),
   command('dgg-radio:unsnooze'),
   command('dgg-radio:skip-mine'),
+  // Tune the page to another station, as following a link to it would: no reload,
+  // the players kept, so listening carries on in a tab out of sight.
+  command('dgg-radio:set-station').extend({ slug: stationSlugSchema }),
 ]);
 
 export type WindowCommand = z.infer<typeof windowCommandSchema>;
