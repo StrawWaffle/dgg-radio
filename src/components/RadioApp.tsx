@@ -14,7 +14,7 @@ import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import type { QueueJobProgress } from '../shared/contracts';
 import CataloguePage from './CataloguePage';
 import CommunityPage from './CommunityPage';
-import MediaPlayer from './MediaPlayer';
+import MediaPlayer, { nextYouTubeVideoId } from './MediaPlayer';
 import PlaylistsPage from './PlaylistsPage';
 import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader';
 import SiteNav from './SiteNav';
@@ -217,6 +217,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
                 </a>
               )
             }
+            warmUpVideoId={nextYouTubeVideoId(station?.queue)}
             onListeningStarted={(provider) => captureClientEvent('listening_started', { provider })}
             onPlayerError={(message, provider, errorCode) =>
               captureClientException(new Error(message), {

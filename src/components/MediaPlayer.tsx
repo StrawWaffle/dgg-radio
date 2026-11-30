@@ -48,6 +48,7 @@ declare global {
             onError: (event: YouTubePlayerEvent) => void;
             onApiChange?: (event: YouTubePlayerEvent) => void;
             onAutoplayBlocked?: () => void;
+            onStateChange?: (event: YouTubePlayerEvent) => void;
           };
         },
       ) => YouTubePlayer;
@@ -158,10 +159,32 @@ function hideCaptions(player: YouTubePlayer, captions: boolean) {
   }
 }
 
+/** The IFrame API's state for a video that is playing. */
+const YOUTUBE_PLAYING = 1;
+
+/** How long a warm-up may take to start before it is given up. */
+const WARM_UP_GIVE_UP_MS = 15_000;
+
+/**
+ * Played muted when no YouTube track is queued: "Me at the zoo", the first
+ * video on YouTube, on its co-founder's channel since 2005.
+ */
+const WARM_UP_FALLBACK_VIDEO_ID = 'jNQXAC9IVRw';
+
+/**
+ * [warmUp] is a video to play muted for a moment as soon as the player is
+ * ready, then pause, so that the frame has played before the tab is hidden.
+ * It is for a session that starts on SoundCloud: without it, the first
+ * YouTube track would start a frame that has never played, which Chrome
+ * holds in a hidden tab. The player stays hidden throughout, the warm-up's
+ * errors are not reported, and the first real track sets the listener's
+ * volume, as every track does.
+ */
 async function createYouTubePlayer(
   element: HTMLElement,
   session: PlayerSession,
   hooks: PlayerHooks,
+  warmUp: string | null = null,
 ): Promise<ProviderPlayer> {
   await loadYouTubeApi();
   const YT = window.YT;
@@ -170,6 +193,14 @@ async function createYouTubePlayer(
     const target = document.createElement('div');
     element.replaceChildren(target);
     let captionTimer: number | undefined;
+    let warming = false;
+    let warmUpTimer: number | undefined;
+    const endWarmUp = (player: YouTubePlayer) => {
+      if (!warming) return;
+      warming = false;
+      window.clearTimeout(warmUpTimer);
+      player.pauseVideo();
+    };
     new YT.Player(target, {
       playerVars: {
         controls: 0,
@@ -196,10 +227,18 @@ async function createYouTubePlayer(
           if (!hooks.captions) {
             captionTimer = window.setInterval(() => hideCaptions(player, false), CAPTION_CHECK_MS);
           }
+          if (warmUp) {
+            warming = true;
+            player.mute();
+            player.loadVideoById({ videoId: warmUp, startSeconds: 0 });
+            warmUpTimer = window.setTimeout(() => endWarmUp(player), WARM_UP_GIVE_UP_MS);
+          }
           resolve({
             provider: 'youtube',
             element,
             load: (item) => {
+              warming = false;
+              window.clearTimeout(warmUpTimer);
               applyYouTubeVolume(player, hooks.volume());
               player.loadVideoById({ videoId: item.media.providerMediaId, startSeconds: hooks.position() });
               hideCaptions(player, hooks.captions);
@@ -211,6 +250,7 @@ async function createYouTubePlayer(
             setVolume: (volume) => applyYouTubeVolume(player, volume),
             destroy: () => {
               if (captionTimer) window.clearInterval(captionTimer);
+              window.clearTimeout(warmUpTimer);
               player.destroy();
             },
           });
@@ -218,8 +258,21 @@ async function createYouTubePlayer(
         // Fired whenever a module appears, which is when the caption
         // module can actually be unloaded.
         onApiChange: ({ target: player }) => hideCaptions(player, hooks.captions),
-        onError: ({ data }) => hooks.error(`YouTube playback failed${data ? ` with error ${data}` : ''}.`, data),
-        onAutoplayBlocked: hooks.autoplayBlocked,
+        // The warm-up ends the moment it plays: a fraction of a second, muted.
+        onStateChange: ({ target: player, data }) => {
+          if (data === YOUTUBE_PLAYING) endWarmUp(player);
+        },
+        // The warm-up is not a track, so its troubles are not reported.
+        onError: ({ target: player, data }) => {
+          if (warming) {
+            endWarmUp(player);
+            return;
+          }
+          hooks.error(`YouTube playback failed${data ? ` with error ${data}` : ''}.`, data);
+        },
+        onAutoplayBlocked: () => {
+          if (!warming) hooks.autoplayBlocked();
+        },
       },
     });
   });
@@ -290,6 +343,11 @@ async function createSoundCloudPlayer(
   });
 }
 
+/** The first YouTube track waiting in a station's queue, to warm the YouTube player up with. */
+export function nextYouTubeVideoId(queue: readonly QueueItem[] | undefined): string | null {
+  return queue?.find((item) => item.media.provider === 'youtube')?.media.providerMediaId ?? null;
+}
+
 function formatTime(seconds: number): string {
   const safeSeconds = Math.max(0, Math.floor(seconds));
   const minutes = Math.floor(safeSeconds / 60);
@@ -330,6 +388,11 @@ interface MediaPlayerProps {
   volume?: number;
   onListeningStarted?: (provider: MediaProvider) => void;
   onPlayerError?: (message: string, provider: MediaProvider | undefined, errorCode?: number) => void;
+  /**
+   * The video to warm the YouTube player up with when listening starts on
+   * another provider: the next YouTube track queued, where there is one.
+   */
+  warmUpVideoId?: string | null;
 }
 
 const PLAYER_STATE_KEY = 'dgg-radio.player';
@@ -428,6 +491,7 @@ export default function MediaPlayer({
   volume: volumeOverride,
   onListeningStarted,
   onPlayerError,
+  warmUpVideoId = null,
 }: MediaPlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const controllerRef = useRef<ProviderPlayer | null>(null);
@@ -569,6 +633,27 @@ export default function MediaPlayer({
   const hooksRef = useRef({ position: desiredPosition, error: reportPlayerError });
   hooksRef.current = { position: desiredPosition, error: reportPlayerError };
   const sessionRef = useRef<PlayerSession | null>(null);
+  /** Read when a session starts; a new track does not start one. */
+  const startRef = useRef({ provider: current?.media.provider, warmUpVideoId });
+  startRef.current = { provider: current?.media.provider, warmUpVideoId };
+
+  const playerHooks = (): PlayerHooks => ({
+    captions,
+    embedded,
+    position: () => hooksRef.current.position(),
+    volume: () => providerVolumeRef.current,
+    error: (message, errorCode) => hooksRef.current.error(message, errorCode),
+    autoplayBlocked: () => {
+      if (!autoplayRefused()) hooksRef.current.error('YouTube blocked automatic playback.');
+    },
+  });
+  /** A place for a provider's player, hidden until a track of its own shows it. */
+  const playerElement = (session: PlayerSession) => {
+    const element = document.createElement('div');
+    element.hidden = true;
+    session.mount.append(element);
+    return element;
+  };
 
   // A listening session. The players it makes last until listening stops.
   useEffect(() => {
@@ -576,6 +661,24 @@ export default function MediaPlayer({
     if (!mount || !listening) return;
     const session: PlayerSession = { mount, players: {}, closed: false };
     sessionRef.current = session;
+
+    // Starting on anything but YouTube, the YouTube player is made now, while
+    // the tab is in sight, and plays a moment of something muted, so that the
+    // first YouTube track can start even after the tab is hidden.
+    const start = startRef.current;
+    if (start.provider !== 'youtube') {
+      const warming = createYouTubePlayer(
+        playerElement(session),
+        session,
+        playerHooks(),
+        start.warmUpVideoId ?? WARM_UP_FALLBACK_VIDEO_ID,
+      );
+      session.players.youtube = warming;
+      // The first YouTube track makes the player again, and reports it if that fails too.
+      warming.catch(() => {
+        if (session.players.youtube === warming) delete session.players.youtube;
+      });
+    }
 
     const sync = async () => {
       const controller = controllerRef.current;
@@ -628,18 +731,8 @@ export default function MediaPlayer({
     const provider = item.media.provider;
     let made = session.players[provider];
     if (!made) {
-      const element = document.createElement('div');
-      session.mount.append(element);
-      const hooks: PlayerHooks = {
-        captions,
-        embedded,
-        position: () => hooksRef.current.position(),
-        volume: () => providerVolumeRef.current,
-        error: (message, errorCode) => hooksRef.current.error(message, errorCode),
-        autoplayBlocked: () => {
-          if (!autoplayRefused()) hooksRef.current.error('YouTube blocked automatic playback.');
-        },
-      };
+      const element = playerElement(session);
+      const hooks = playerHooks();
       made =
         provider === 'youtube'
           ? createYouTubePlayer(element, session, hooks)

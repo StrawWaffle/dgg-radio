@@ -113,12 +113,16 @@ class FakeYouTubePlayer {
   /** The videos handed to this player, in order. */
   loaded: string[] = [];
   playing = false;
+  /** Whether it was ever heard: playing while not muted. */
+  heard = false;
+  events: Record<string, ((event: { target: FakeYouTubePlayer; data?: number }) => void) | undefined>;
   constructor(
     _element: HTMLElement,
-    options: { events: { onReady: (event: { target: FakeYouTubePlayer }) => void } },
+    options: { events: Record<string, ((event: { target: FakeYouTubePlayer; data?: number }) => void) | undefined> },
   ) {
     FakeYouTubePlayer.created.push(this);
-    window.setTimeout(() => options.events.onReady({ target: this }), 0);
+    this.events = options.events;
+    window.setTimeout(() => options.events.onReady?.({ target: this }), 0);
   }
   /** What the listener hears, 0 to 100. */
   get audible() {
@@ -141,6 +145,9 @@ class FakeYouTubePlayer {
   loadVideoById({ videoId }: { videoId: string }) {
     this.loaded.push(videoId);
     this.playing = true;
+    if (this.audible > 0) this.heard = true;
+    // The video starts a moment later, as a real one does.
+    window.setTimeout(() => this.events.onStateChange?.({ target: this, data: 1 }), 0);
   }
   playVideo() {
     this.playing = true;
@@ -388,5 +395,68 @@ describe('moving from track to track', () => {
     expect(document.querySelector('.player-embed')!.childElementCount).toBe(0);
     fireEvent.click(screen.getByText('Start listening'));
     await waitFor(() => expect(FakeYouTubePlayer.created[1]?.loaded).toHaveLength(1));
+  });
+});
+
+describe('starting to listen on SoundCloud', () => {
+  const soundCloudFirst = () => {
+    const item = track(10);
+    return {
+      ...item,
+      media: { ...item.media, provider: 'soundcloud', canonicalUrl: 'https://soundcloud.com/a/one', title: 'one' },
+    } as QueueItem;
+  };
+
+  beforeEach(() => {
+    FakeYouTubePlayer.created = [];
+    window.YT = { Player: FakeYouTubePlayer as never };
+    window.SC = fakeSoundCloud().SC as never;
+  });
+  afterEach(() => {
+    delete window.YT;
+    delete window.SC;
+  });
+
+  it('warms the YouTube player up, silent and unseen, with the next YouTube track queued', async () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 60, muted: false }));
+    const { rerender } = render(<MediaPlayer current={soundCloudFirst()} serverTime={null} warmUpVideoId="next-up" />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toEqual(['next-up']));
+    const youtube = FakeYouTubePlayer.created[0]!;
+    // It played muted, then paused the moment it started.
+    await waitFor(() => expect(youtube.playing).toBe(false));
+    expect(youtube.heard).toBe(false);
+    const holders = [...document.querySelectorAll<HTMLElement>('.player-embed > div')];
+    expect(holders.map((holder) => holder.hidden)).toEqual([true, false]);
+    // The listener's own volume is untouched.
+    expect(slider().value).toBe('60');
+
+    // The first YouTube track goes to that same player, at the listener's volume.
+    rerender(<MediaPlayer current={track(0, '88888888-8888-4888-8888-888888888888')} serverTime={null} />);
+    await waitFor(() => expect(youtube.loaded).toEqual(['next-up', 'dQw4w9WgXcQ']));
+    expect(youtube.audible).toBe(60);
+    expect(youtube.playing).toBe(true);
+    expect(holders[0]!.hidden).toBe(false);
+    expect(FakeYouTubePlayer.created).toHaveLength(1);
+  });
+
+  it('falls back to a fixed video, and keeps a warm-up that fails to itself', async () => {
+    // A warm-up video that will not play here, as YouTube's error 150 says.
+    class Unplayable extends FakeYouTubePlayer {
+      override loadVideoById({ videoId }: { videoId: string }) {
+        this.loaded.push(videoId);
+        window.setTimeout(() => this.events.onError?.({ target: this, data: 150 }), 0);
+      }
+    }
+    window.YT = { Player: Unplayable as never };
+    const errors: string[] = [];
+    render(<MediaPlayer current={soundCloudFirst()} serverTime={null} onPlayerError={(message) => errors.push(message)} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(FakeYouTubePlayer.created[0]?.loaded).toHaveLength(1));
+    const youtube = FakeYouTubePlayer.created[0]!;
+    expect(youtube.loaded[0]).toMatch(/^[\w-]{11}$/);
+    await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
+    expect(errors).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

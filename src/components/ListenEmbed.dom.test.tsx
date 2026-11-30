@@ -13,6 +13,7 @@ vi.mock('./MediaPlayer', () => ({
   default: ({ volume, current }: { volume?: number; current: QueueItem }) => (
     <div data-testid="player" data-volume={volume} data-track={current.media.title} />
   ),
+  nextYouTubeVideoId: () => null,
 }));
 
 const ORIGIN = 'https://play.dggtrivia.workers.dev';

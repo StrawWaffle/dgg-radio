@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import ListenActions from './ListenActions';
-import MediaPlayer from './MediaPlayer';
+import MediaPlayer, { nextYouTubeVideoId } from './MediaPlayer';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import {
   LISTEN_PROTOCOL_VERSION,
@@ -183,6 +183,7 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
             captions={false}
             volume={muted ? 0 : Math.round(volume * 100)}
             onPlayerError={(text) => setPlayerError(text)}
+            warmUpVideoId={nextYouTubeVideoId(station?.queue)}
           />
         )}
         {!listening && current && (
