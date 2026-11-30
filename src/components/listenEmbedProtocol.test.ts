@@ -4,7 +4,7 @@ import {
   OPENER_ORIGINS,
   allowedParentOrigins,
   readCommand,
-  readWindowCommand,
+  checkWindowMessage,
   signedInActionsAllowed,
   windowStatus,
   type PlayerReport,
@@ -58,9 +58,17 @@ describe('listen embed commands', () => {
 });
 
 describe('window mode commands', () => {
-  const opener = {} as MessageEventSource;
+  const opener = {} as Window;
+  const readWindowCommand = (event: Parameters<typeof checkWindowMessage>[0], from: Window | null, origins: readonly string[]) => {
+    const check = checkWindowMessage(event, from, origins);
+    return check && 'command' in check ? check.command : null;
+  };
   const DGG = 'https://www.destiny.gg';
-  const from = (data: unknown, origin = DGG, source: MessageEventSource | null = opener) => ({ data, origin, source });
+  const from = (data: unknown, origin = DGG, source: unknown = opener) => ({
+    data,
+    origin,
+    source: source as MessageEventSource | null,
+  });
 
   it('takes commands from destiny.gg and its test site only', () => {
     expect(OPENER_ORIGINS).toEqual(['https://www.destiny.gg', 'https://www.omniliberal.dev']);
@@ -91,6 +99,39 @@ describe('window mode commands', () => {
     expect(readWindowCommand(from({ type: 'dgg-radio:set-volume', version: 1, volume: '0.5' }), opener, OPENER_ORIGINS)).toBeNull();
     expect(readWindowCommand(from({ type: 'dgg-radio:dance', version: 1 }), opener, OPENER_ORIGINS)).toBeNull();
     expect(readWindowCommand(from(null), opener, OPENER_ORIGINS)).toBeNull();
+  });
+
+  it("accepts a frame inside the opener's tab, as bigscreen's chat frame is", () => {
+    const chatFrame = { top: opener };
+    expect(readWindowCommand(from({ type: 'dgg-radio:get-state', version: 1 }, DGG, chatFrame), opener, OPENER_ORIGINS)).toEqual({
+      type: 'dgg-radio:get-state',
+      version: 1,
+    });
+    // A frame in some other tab, and one whose top can't be read, are not.
+    expect(readWindowCommand(from({ type: 'dgg-radio:play', version: 1 }, DGG, { top: {} }), opener, OPENER_ORIGINS)).toBeNull();
+    const unreadable = {
+      get top(): never {
+        throw new Error('SecurityError');
+      },
+    };
+    expect(readWindowCommand(from({ type: 'dgg-radio:play', version: 1 }, DGG, unreadable), opener, OPENER_ORIGINS)).toBeNull();
+    // The origin still has to be allowed.
+    expect(
+      readWindowCommand(from({ type: 'dgg-radio:play', version: 1 }, 'https://evil.example', chatFrame), opener, OPENER_ORIGINS),
+    ).toBeNull();
+  });
+
+  it('says why a DGG Radio message is turned away, and ignores everything else', () => {
+    const play = { type: 'dgg-radio:play', version: 1 };
+    expect(checkWindowMessage(from(play), null, OPENER_ORIGINS)).toEqual({ rejected: 'no opener' });
+    expect(checkWindowMessage(from(play, 'https://evil.example'), opener, OPENER_ORIGINS)).toEqual({ rejected: 'origin not allowed' });
+    expect(checkWindowMessage(from(play, DGG, {}), opener, OPENER_ORIGINS)).toEqual({ rejected: 'not from the opener tab' });
+    expect(checkWindowMessage(from({ ...play, version: 2 }), opener, OPENER_ORIGINS)).toEqual({
+      rejected: 'unknown or malformed command',
+    });
+    expect(checkWindowMessage(from({ event: 'infoDelivery' }), opener, OPENER_ORIGINS)).toBeNull();
+    expect(checkWindowMessage(from('{"event":"command"}'), opener, OPENER_ORIGINS)).toBeNull();
+    expect(checkWindowMessage(from({ type: 'ready' }), opener, OPENER_ORIGINS)).toBeNull();
   });
 
   it('keeps the window commands out of frame mode', () => {

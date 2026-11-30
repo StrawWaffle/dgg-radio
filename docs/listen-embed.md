@@ -213,13 +213,22 @@ opened it with `window.open`. Glorp, the destiny.gg userscript, uses it: its
 DGG Radio card opens the station and then plays, pauses and sets the volume
 from chat. No server is involved; it is postMessage between the two windows.
 
-- **Who may control it:** only `window.opener`, and only on
-  `https://www.destiny.gg` or `https://www.omniliberal.dev` (its test site).
+- **Who may control it:** only the opener's tab (`window.opener`, or a frame
+  inside it, whose `top` is the opener), and only on `https://www.destiny.gg`
+  or `https://www.omniliberal.dev` (its test site). A frame counts because a
+  script in a frame that calls `top.open()` makes the top page the opener but
+  posts from the frame: Glorp runs in bigscreen's chat frame and its card sits
+  on the page around it.
   A message from any other window or origin, another version, or with a
   payload that doesn't validate is ignored. A page opened any other way
   (typed, a link with `noopener`) has no opener and takes no commands.
 - **What it sends:** to `window.opener`, addressed to those two origins by
-  name, so the browser delivers it only if the opener is on one of them.
+  name, so the browser delivers it only if the opener is on one of them. The
+  answer to a frame's command goes to the opener too, on the frame's origin.
+- **Console:** the page writes lines starting `[dgg-radio remote]`: window mode
+  started (opener present or not), each hello sent and why, each command
+  accepted, each DGG Radio message turned away and why, and connected or not.
+  Only message types and origins, nothing a message carries.
 - **Opening it:** open the station from a click, without `noopener`, and keep
   the window that `window.open` returns. Neither destiny.gg nor
   strawwaffle.dev sends a `Cross-Origin-Opener-Policy` header, so the handle

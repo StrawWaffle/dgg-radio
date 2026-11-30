@@ -36,7 +36,10 @@ function mount(initial = status(), trackId: string | null = 'q1') {
   );
 }
 
+let notes: string[];
 beforeEach(() => {
+  notes = [];
+  vi.spyOn(console, 'info').mockImplementation((text: string) => void notes.push(text));
   vi.useFakeTimers();
   opener.postMessage.mockClear();
   opener.closed = false;
@@ -48,6 +51,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   Object.defineProperty(window, 'opener', { value: null, configurable: true, writable: true });
 });
 
@@ -201,6 +205,62 @@ describe('the station page controlled by the window that opened it', () => {
     opener.closed = true;
     act(() => vi.advanceTimersByTime(HELLO_AGAIN_MS * 3));
     expect(hellos()).toBe(4);
+  });
+
+  it("takes commands from a frame in the opener's tab and answers the opener, as on bigscreen", async () => {
+    const { result } = mount();
+    const chatFrame = { top: opener, postMessage: vi.fn() };
+    opener.postMessage.mockClear();
+    send({ type: 'dgg-radio:get-state', version: 1 }, DGG, chatFrame);
+    expect(opener.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'dgg-radio:state' }), DGG);
+    expect(chatFrame.postMessage).not.toHaveBeenCalled();
+    expect(result.current.connected).toBe(true);
+
+    send({ type: 'dgg-radio:pause', version: 1 }, DGG, chatFrame);
+    expect(onCommand).toHaveBeenCalledWith({ type: 'dgg-radio:pause', version: 1 });
+
+    send({ type: 'dgg-radio:skip-mine', version: 1 }, DGG, chatFrame);
+    await act(async () => {});
+    expect(posted('dgg-radio:skip-result').at(-1)).toEqual([
+      { type: 'dgg-radio:skip-result', version: 1, ok: true, error: null },
+      DGG,
+    ]);
+  });
+
+  it('writes what it does to the console: start, hellos, accepted and rejected commands, types and origins only', () => {
+    mount();
+    expect(notes).toEqual(['[dgg-radio remote] window mode started; opener present: yes', '[dgg-radio remote] hello sent (load)']);
+    notes.length = 0;
+    send({ type: 'dgg-radio:get-state', version: 1 });
+    send({ type: 'dgg-radio:pause', version: 1 }, 'https://evil.example');
+    send({ type: 'dgg-radio:pause', version: 1 }, DGG, {});
+    send({ type: 'dgg-radio:dance', version: 1, secret: 'x' });
+    send({ event: 'infoDelivery', info: {} }, 'https://www.youtube.com');
+    expect(notes).toEqual([
+      '[dgg-radio remote] accepted dgg-radio:get-state from https://www.destiny.gg',
+      '[dgg-radio remote] connected',
+      '[dgg-radio remote] rejected dgg-radio:pause from https://evil.example: origin not allowed',
+      '[dgg-radio remote] rejected dgg-radio:pause from https://www.destiny.gg: not from the opener tab',
+      '[dgg-radio remote] rejected dgg-radio:dance from https://www.destiny.gg: unknown or malformed command',
+    ]);
+    notes.length = 0;
+    // A dragged slider: one line a second, not ten.
+    for (let step = 0; step < 10; step++) {
+      send({ type: 'dgg-radio:set-volume', version: 1, volume: step / 10 });
+      act(() => vi.advanceTimersByTime(80));
+    }
+    expect(notes.filter((line) => line.includes('set-volume'))).toHaveLength(1);
+    notes.length = 0;
+    act(() => vi.advanceTimersByTime(HELLO_AGAIN_MS));
+    expect(notes).toContain('[dgg-radio remote] hello sent (repeat)');
+  });
+
+  it('says so when there is no opener, and sends no hellos', () => {
+    Object.defineProperty(window, 'opener', { value: null, configurable: true, writable: true });
+    mount();
+    expect(notes).toEqual(['[dgg-radio remote] window mode started; opener present: no']);
+    send({ type: 'dgg-radio:play', version: 1 });
+    expect(notes.at(-1)).toBe('[dgg-radio remote] rejected dgg-radio:play from https://www.destiny.gg: no opener');
   });
 
   it('looks again when the tab comes back into sight', () => {

@@ -3,7 +3,7 @@ import {
   LISTEN_PROTOCOL_VERSION,
   OPENER_CONTACT_MS,
   OPENER_ORIGINS,
-  readWindowCommand,
+  checkWindowMessage,
   type WindowCommand,
   type WindowOutgoing,
   type WindowStatus,
@@ -30,6 +30,11 @@ interface OpenerRemoteOptions {
   allowedOrigins?: readonly string[];
 }
 
+/** Console lines the owner can read and send; message types and origins only. */
+function note(text: string) {
+  console.info(`[dgg-radio remote] ${text}`);
+}
+
 /** The window that opened this page, while it is still there. */
 function liveOpener(): Window | null {
   const opener = window.opener as Window | null;
@@ -38,11 +43,12 @@ function liveOpener(): Window | null {
 
 /**
  * Window mode: the station page controlled by the page that opened it, which
- * is Glorp on destiny.gg. Commands count only from window.opener on an
- * allowed origin. The page tells the opener its state whenever it changes,
- * and says hello when it loads, on each new track, and every 30 seconds, so
- * an opener that reloaded or navigated learns
- * this window again from the message's source.
+ * is Glorp on destiny.gg. Commands count only from the opener's tab (the
+ * opener or a frame in it, such as bigscreen's chat) on an allowed origin.
+ * The page tells the opener its state whenever it changes, and says hello
+ * when it loads, on each new track, and every 30 seconds, so an opener that
+ * reloaded or navigated learns this window again from the message's source.
+ * Everything goes to the opener, also the answers to a frame's commands.
  *
  * Every answer is sent from the message handler or from the render the
  * command caused, never from a timer, which a tab out of sight slows down.
@@ -84,26 +90,47 @@ export function useOpenerRemote({
     ...statusRef.current,
   });
 
-  const hello = () => {
+  const hello = (why: string) => {
     lastHello.current = Date.now();
+    if (!liveOpener()) return;
+    note(`hello sent (${why})`);
     post({ type: 'dgg-radio:hello', version: LISTEN_PROTOCOL_VERSION });
   };
 
+  const wasConnected = useRef(false);
+  const showConnected = (next: boolean) => {
+    if (next !== wasConnected.current) note(next ? 'connected' : 'no longer connected');
+    wasConnected.current = next;
+    setConnected(next);
+  };
   const checkContact = () => {
     const now = Date.now();
     const live = liveOpener() !== null;
-    setConnected(live && now - lastContact.current < OPENER_CONTACT_MS);
-    if (live && now - lastHello.current >= HELLO_AGAIN_MS) hello();
+    showConnected(live && now - lastContact.current < OPENER_CONTACT_MS);
+    if (live && now - lastHello.current >= HELLO_AGAIN_MS) hello('repeat');
   };
 
   useEffect(() => {
+    let lastVolumeNote = Number.NEGATIVE_INFINITY;
     const onMessage = (event: MessageEvent) => {
-      const command = readWindowCommand(event, liveOpener(), allowedOrigins);
-      if (!command) return;
+      const opener = liveOpener();
+      const check = checkWindowMessage(event, opener, allowedOrigins);
+      if (!check) return;
+      const type = String((event.data as { type: string }).type).slice(0, 40);
+      if ('rejected' in check) {
+        note(`rejected ${type} from ${event.origin}: ${check.rejected}`);
+        return;
+      }
+      const { command } = check;
+      // A dragged slider sends ten a second; one line a second is plenty.
+      if (command.type !== 'dgg-radio:set-volume' || Date.now() - lastVolumeNote > 1_000) {
+        if (command.type === 'dgg-radio:set-volume') lastVolumeNote = Date.now();
+        note(`accepted ${type} from ${event.origin}`);
+      }
       lastContact.current = Date.now();
-      setConnected(true);
-      // Answered to the origin that asked, the only one allowed to hear it.
-      const reply = (message: WindowOutgoing) => (event.source as Window).postMessage(message, event.origin);
+      showConnected(true);
+      // Answered to the opener, on the origin that asked, the only one allowed to hear it.
+      const reply = (message: WindowOutgoing) => opener!.postMessage(message, event.origin);
       if (command.type === 'dgg-radio:get-state') reply(stateMessage());
       else if (command.type === 'dgg-radio:skip-mine') {
         void handlers.current
@@ -113,6 +140,7 @@ export function useOpenerRemote({
           );
       } else handlers.current.onCommand(command);
     };
+    note(`window mode started; opener present: ${liveOpener() ? 'yes' : 'no'}`);
     window.addEventListener('message', onMessage);
     const timer = window.setInterval(checkContact, CONTACT_CHECK_MS);
     document.addEventListener('visibilitychange', checkContact);
@@ -123,7 +151,11 @@ export function useOpenerRemote({
     };
   }, [allowedOrigins]);
 
-  useEffect(hello, [trackId]);
+  const firstHello = useRef(true);
+  useEffect(() => {
+    hello(firstHello.current ? 'load' : 'new track');
+    firstHello.current = false;
+  }, [trackId]);
 
   // Only on a change; compared by value, since the status is rebuilt each render.
   const statusKey = JSON.stringify(status);

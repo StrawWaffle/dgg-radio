@@ -147,15 +147,46 @@ export type WindowOutgoing =
   | { type: 'dgg-radio:skip-result'; version: typeof LISTEN_PROTOCOL_VERSION; ok: boolean; error: string | null };
 
 /**
- * A command, if the message is one from the window that opened this page, on
- * an allowed origin. Everything else is null.
+ * Whether [source] is the opener's tab: the opener itself, or a frame inside
+ * it. A script in a frame that calls window.open on its top page makes the top
+ * page the opener, but its postMessage comes from the frame. Glorp does this
+ * on destiny.gg's bigscreen, where it runs in the chat frame and its card sits
+ * on the page around it. `top` can be read across origins.
  */
-export function readWindowCommand(
+function inOpenerTab(source: MessageEventSource | null, opener: Window): boolean {
+  if (!source) return false;
+  if (source === opener) return true;
+  try {
+    return (source as Window).top === opener;
+  } catch {
+    return false;
+  }
+}
+
+export type WindowMessageCheck =
+  | { command: WindowCommand }
+  | { rejected: 'no opener' | 'origin not allowed' | 'not from the opener tab' | 'unknown or malformed command' }
+  /** Not a DGG Radio message at all, such as a provider player's own: not worth a word. */
+  | null;
+
+/**
+ * What to make of a message in window mode: a command from the opener's tab
+ * on an allowed origin, a DGG Radio message turned away and why, or null for
+ * anything else.
+ */
+export function checkWindowMessage(
   event: Pick<MessageEvent, 'data' | 'origin' | 'source'>,
-  opener: MessageEventSource | null,
+  opener: Window | null,
   allowedOrigins: readonly string[],
-): WindowCommand | null {
-  return readFrom(windowCommandSchema, event, opener, allowedOrigins);
+): WindowMessageCheck {
+  const data: unknown = event.data;
+  const type = typeof data === 'object' && data !== null ? (data as { type?: unknown }).type : undefined;
+  if (typeof type !== 'string' || !type.startsWith('dgg-radio:')) return null;
+  if (!opener) return { rejected: 'no opener' };
+  if (!allowedOrigins.includes(event.origin)) return { rejected: 'origin not allowed' };
+  if (!inOpenerTab(event.source, opener)) return { rejected: 'not from the opener tab' };
+  const parsed = windowCommandSchema.safeParse(data);
+  return parsed.success ? { command: parsed.data } : { rejected: 'unknown or malformed command' };
 }
 
 /** What the station page's player says about itself, for window mode. */
