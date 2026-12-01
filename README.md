@@ -136,6 +136,8 @@ Signing in never overwrites a role granted on the admin page.
 
 Enable YouTube Data API v3 in a Google Cloud project and set `YOUTUBE_API_KEY`. Restrict the key to that API. The backend rejects a video when the station's playback region is blocked, an explicit country allow-list omits it, embedding is disabled, the video is age-restricted or live, processing is incomplete, or its duration exceeds the station setting.
 
+Search goes through YouTube's own web API (InnerTube, read with `youtubei.js`) and spends no quota; each search then makes one `videos.list` call (1 unit) for the HD/SD mark. `YOUTUBE_SEARCH=data-api` switches search to the Data API's `search.list` plus one `videos.list`, which costs 100 + 1 = 101 units a search against the default 10,000-unit daily quota, roughly 99 searches a day. It is a manual switch for when InnerTube stops answering; nothing falls back on its own. Leave it unset (or `innertube`) otherwise.
+
 That playback region is picked on `/admin` from YouTube's own `i18nRegions` list, which is the set of countries its availability checks recognise, rather than typed as a bare ISO code. The list is cached in `playback_regions` and refreshed after 30 days.
 
 ### SoundCloud

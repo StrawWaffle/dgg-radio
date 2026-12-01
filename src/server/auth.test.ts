@@ -13,6 +13,7 @@ const env: ServerEnv = {
   DGG_AUTHORIZE_ORIGIN: DGG_ORIGIN,
   ADMIN_DGG_USERNAMES: 'picklesnathan',
   YOUTUBE_API_KEY: 'test-key',
+  YOUTUBE_SEARCH: 'innertube',
 };
 
 describe('radio roles', () => {

@@ -936,10 +936,14 @@ export function createApp(dependencies: AppDependencies) {
       zValidator('query', searchSchema),
       async (context) => {
         const { q, provider } = context.req.valid('query');
-        const found = await searchMedia(q, 15, provider);
-        // HD or SD for every YouTube result at once: one quota unit a search.
-        const { results, youtubeUnits } = await withYouTubeDefinitions(found.results, getEnv().YOUTUBE_API_KEY);
-        await recordLookupUsage(context.get('user').id, { checks: 0, youtubeUnits });
+        const env = getEnv();
+        const { youtubeUnits: searchUnits, ...found } = await searchMedia(q, 15, provider, {
+          mode: env.YOUTUBE_SEARCH,
+          apiKey: env.YOUTUBE_API_KEY,
+        });
+        // HD or SD for every YouTube result still unmarked: one quota unit a search.
+        const { results, youtubeUnits } = await withYouTubeDefinitions(found.results, env.YOUTUBE_API_KEY);
+        await recordLookupUsage(context.get('user').id, { checks: 0, youtubeUnits: searchUnits + youtubeUnits });
         return context.json({ ...found, results });
       },
     )

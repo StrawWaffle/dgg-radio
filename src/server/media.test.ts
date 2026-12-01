@@ -1,11 +1,8 @@
-const { resolveTrack, forceNewClientId, searchTracks, youtubeSearch } = vi.hoisted(() => ({
+const { resolveTrack, forceNewClientId, searchTracks } = vi.hoisted(() => ({
   resolveTrack: vi.fn(),
   forceNewClientId: vi.fn(),
   searchTracks: vi.fn(),
-  youtubeSearch: vi.fn(),
 }));
-
-vi.mock('@distube/ytsr', () => ({ default: youtubeSearch }));
 
 vi.mock('soundcloud.ts', () => {
   class Soundcloud {
@@ -16,7 +13,8 @@ vi.mock('soundcloud.ts', () => {
   return { Soundcloud, default: Soundcloud };
 });
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   inspectMedia,
   inspectYouTubeVideos,
@@ -100,90 +98,135 @@ describe('isYouTubeAvailableInTargetCountry', () => {
 });
 
 describe('YouTube search', () => {
-  const video = (overrides: Record<string, unknown> = {}) => ({
-    type: 'video',
-    id: 'dQw4w9WgXcQ',
-    name: 'Never Gonna Give You Up',
-    url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-    thumbnail: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-    thumbnails: [],
-    isUpcoming: false,
-    upcoming: null,
-    isLive: false,
-    badges: [],
-    views: 1,
-    duration: '3:32',
-    author: {
-      name: 'Rick Astley',
-      channelID: 'UCuAXFkgsw1L7xaCfnd5JJOw',
-      url: 'https://www.youtube.com/channel/UCuAXFkgsw1L7xaCfnd5JJOw',
-      bestAvatar: { url: null, width: 0, height: 0 },
-      avatars: [],
-      ownerBadges: [],
-      verified: true,
-    },
-    ...overrides,
-  });
+  // YouTube's real InnerTube answer to "porter robinson" (type video), recorded
+  // signed out on 1 Dec 2026 with the tracking and session fields taken out.
+  const recorded = readFileSync(new URL('./fixtures/youtube-search-porter-robinson.json', import.meta.url), 'utf8');
+  const innertube = { mode: 'innertube', apiKey: 'unused' } as const;
+  const soundCloudTrack = {
+    kind: 'track',
+    id: 123,
+    title: 'A SoundCloud Track',
+    duration: 90_000,
+    permalink_url: 'https://soundcloud.com/artist/a-track',
+    artwork_url: null,
+    user: { id: 456, username: 'Artist' },
+  };
+
+  /** Each videoRenderer in the recorded answer, to be changed in place. */
+  const renderers = (response: unknown): Record<string, unknown>[] => {
+    const found: Record<string, unknown>[] = [];
+    const walk = (value: unknown) => {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === 'object') {
+        for (const [key, inner] of Object.entries(value)) {
+          if (key === 'videoRenderer') found.push(inner as Record<string, unknown>);
+          walk(inner);
+        }
+      }
+    };
+    walk(response);
+    return found;
+  };
+
+  /**
+   * Stands in for YouTube: the search answers `answer`, everything else 404s,
+   * which leaves youtubei.js to build its signed-out session locally.
+   */
+  const stubYouTube = (answer: () => Promise<Response> | Response = () => new Response(recorded)) => {
+    const asked: { url: string; body: string }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        const body = typeof init?.body === 'string' ? init.body : input instanceof Request ? await input.clone().text() : '';
+        asked.push({ url, body });
+        return url.includes('/youtubei/v1/search') ? answer() : new Response('', { status: 404 });
+      }),
+    );
+    return asked;
+  };
 
   beforeEach(() => {
-    youtubeSearch.mockReset();
     searchTracks.mockReset();
   });
 
-  it('loads the installed search package as a callable function', async () => {
-    const actual = await vi.importActual<typeof import('@distube/ytsr')>('@distube/ytsr');
-    expect(typeof (actual as unknown as { default: unknown }).default).toBe('function');
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it('maps videos and drops live, upcoming, and durationless results', async () => {
-    youtubeSearch.mockResolvedValue({
-      query: 'rick astley',
-      results: 4,
-      items: [
-        video(),
-        video({ id: 'liveVideo01', isLive: true }),
-        video({ id: 'upcoming001', isUpcoming: true }),
-        video({ id: 'noDuration1', duration: '' }),
-      ],
+  it('maps a recorded YouTube answer, collaborations and badges included', async () => {
+    const asked = stubYouTube();
+
+    const { results, youtubeUnits } = await searchYouTube('porter robinson', 15, innertube);
+
+    expect(youtubeUnits).toBe(0);
+    expect(results).toHaveLength(15);
+    expect(results[0]).toEqual({
+      provider: 'youtube',
+      url: 'https://www.youtube.com/watch?v=zkT8FjfBjYI',
+      title: 'Porter Robinson Live at EDC Las Vegas 2026 (Official Full Set)',
+      // Two channels on one upload: the response that broke @distube/ytsr.
+      artist: 'Insomniac and Porter Robinson',
+      durationSeconds: 4122,
+      thumbnailUrl: expect.stringMatching(/^https:\/\/i\.ytimg\.com\/vi\/zkT8FjfBjYI\//),
+      quality: YOUTUBE_QUALITY.uhd4,
+    });
+    expect(results[1]).toMatchObject({
+      url: 'https://www.youtube.com/watch?v=fzQ6gRAEoy0',
+      artist: 'Porter Robinson',
+      durationSeconds: 367,
+      quality: null,
+    });
+    const search = asked.find((entry) => entry.url.includes('/youtubei/v1/search'))!;
+    expect(JSON.parse(search.body)).toMatchObject({ query: 'porter robinson' });
+    // Search needs no JS player, so none is fetched.
+    expect(asked.some((entry) => /player|iframe_api|\.js(\?|$)/.test(entry.url))).toBe(false);
+  });
+
+  it('drops live, upcoming and durationless videos', async () => {
+    const response = JSON.parse(recorded);
+    const [live, upcoming, untimed] = renderers(response);
+    // A live video has no time overlay and a LIVE badge.
+    delete live!.lengthText;
+    live!.thumbnailOverlays = [];
+    live!.badges = [{ metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_LIVE_NOW', label: 'LIVE' } }];
+    upcoming!.upcomingEventData = { startTime: String(Math.floor(Date.now() / 1_000) + 86_400) };
+    delete untimed!.lengthText;
+    untimed!.thumbnailOverlays = [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: '' }, style: 'DEFAULT' } }];
+    stubYouTube(() => Response.json(response));
+
+    const { results } = await searchYouTube('porter robinson', 50, innertube);
+
+    expect(results.map((result) => result.url)).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/zkT8FjfBjYI|fzQ6gRAEoy0|CzJbz9qSsd0/)]),
+    );
+    expect(results).toHaveLength(renderers(response).length - 3);
+  });
+
+  it('reports a failed search and starts a fresh session for the next one', async () => {
+    stubYouTube(() => new Response('', { status: 503 }));
+    await expect(searchYouTube('porter robinson', 15, innertube)).rejects.toMatchObject({
+      code: 'SEARCH_FAILED',
+      status: 502,
     });
 
-    await expect(searchYouTube('rick astley', 5)).resolves.toEqual([
-      {
-        provider: 'youtube',
-        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-        title: 'Never Gonna Give You Up',
-        artist: 'Rick Astley',
-        durationSeconds: 212,
-        thumbnailUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-        quality: null,
-      },
-    ]);
-    expect(youtubeSearch).toHaveBeenCalledWith(
-      'rick astley',
-      expect.objectContaining({ type: 'video', limit: 5 }),
-    );
+    const again = stubYouTube();
+    await expect(searchYouTube('porter robinson', 15, innertube)).resolves.toMatchObject({
+      results: expect.arrayContaining([expect.objectContaining({ provider: 'youtube' })]),
+    });
+    expect(again.some((entry) => entry.url.includes('sw.js_data'))).toBe(true);
   });
 
   it('interleaves providers and keeps SoundCloud results when YouTube search fails', async () => {
-    const soundCloudTrack = {
-      kind: 'track',
-      id: 123,
-      title: 'A SoundCloud Track',
-      duration: 90_000,
-      permalink_url: 'https://soundcloud.com/artist/a-track',
-      artwork_url: null,
-      user: { id: 456, username: 'Artist' },
-    };
-    youtubeSearch.mockResolvedValue({ query: 'track', results: 1, items: [video()] });
+    stubYouTube();
     searchTracks.mockResolvedValue({ collection: [soundCloudTrack] });
 
-    await expect(searchMedia('track', 15)).resolves.toMatchObject({
-      results: [{ provider: 'youtube' }, { provider: 'soundcloud' }],
-      youtube: 'ok',
-    });
+    const mixed = await searchMedia('track', 15, 'all', innertube);
+    expect(mixed.results.slice(0, 3).map((result) => result.provider)).toEqual(['youtube', 'soundcloud', 'youtube']);
+    expect(mixed).toMatchObject({ youtube: 'ok', youtubeUnits: 0 });
 
-    youtubeSearch.mockRejectedValueOnce(new Error('YouTube changed its response'));
-    await expect(searchMedia('track', 15)).resolves.toEqual({
+    stubYouTube(() => Promise.reject(new TypeError('fetch failed')));
+    await expect(searchMedia('track', 15, 'all', innertube)).resolves.toEqual({
       results: [
         {
           provider: 'soundcloud',
@@ -196,46 +239,143 @@ describe('YouTube search', () => {
         },
       ],
       youtube: 'failed',
+      youtubeUnits: 0,
     });
   });
 
   it('asks only the chosen provider for a full page of its own results', async () => {
-    const soundCloudTrack = {
-      kind: 'track',
-      id: 123,
-      title: 'A SoundCloud Track',
-      duration: 90_000,
-      permalink_url: 'https://soundcloud.com/artist/a-track',
-      artwork_url: null,
-      user: { id: 456, username: 'Artist' },
-    };
-    youtubeSearch.mockClear();
-    searchTracks.mockClear();
-    youtubeSearch.mockResolvedValue({ query: 'track', results: 15, items: Array.from({ length: 15 }, () => video()) });
+    const asked = stubYouTube();
     searchTracks.mockResolvedValue({ collection: Array.from({ length: 15 }, () => soundCloudTrack) });
 
-    const youtubeOnly = await searchMedia('track', 15, 'youtube');
+    const youtubeOnly = await searchMedia('track', 15, 'youtube', innertube);
     expect(youtubeOnly.results).toHaveLength(15);
     expect(youtubeOnly.results.every((result) => result.provider === 'youtube')).toBe(true);
     expect(youtubeOnly.youtube).toBe('ok');
     expect(searchTracks).not.toHaveBeenCalled();
 
-    const soundCloudOnly = await searchMedia('track', 15, 'soundcloud');
+    const searches = () => asked.filter((entry) => entry.url.includes('/youtubei/v1/search')).length;
+    const before = searches();
+    const soundCloudOnly = await searchMedia('track', 15, 'soundcloud', innertube);
     expect(soundCloudOnly.results).toHaveLength(15);
     expect(soundCloudOnly.results.every((result) => result.provider === 'soundcloud')).toBe(true);
-    expect(youtubeSearch).toHaveBeenCalledOnce();
+    expect(searches()).toBe(before);
 
     // YouTube on its own still says when it failed.
-    youtubeSearch.mockRejectedValueOnce(new Error('down'));
-    await expect(searchMedia('track', 15, 'youtube')).resolves.toEqual({ results: [], youtube: 'failed' });
+    stubYouTube(() => new Response('', { status: 500 }));
+    await expect(searchMedia('track', 15, 'youtube', innertube)).resolves.toEqual({
+      results: [],
+      youtube: 'failed',
+      youtubeUnits: 0,
+    });
     searchTracks.mockRejectedValueOnce(new Error('down'));
-    await expect(searchMedia('track', 15, 'soundcloud')).rejects.toMatchObject({ code: 'SEARCH_FAILED' });
+    await expect(searchMedia('track', 15, 'soundcloud', innertube)).rejects.toMatchObject({ code: 'SEARCH_FAILED' });
   });
 
   it('says when YouTube answered with no videos, as it does behind its age check', async () => {
-    youtubeSearch.mockResolvedValue({ query: 'explicit words', results: 0, items: [] });
+    const response = JSON.parse(recorded);
+    for (const renderer of renderers(response)) {
+      for (const key of Object.keys(renderer)) delete renderer[key];
+    }
+    stubYouTube(() => Response.json(response));
     searchTracks.mockResolvedValue({ collection: [] });
-    await expect(searchMedia('explicit words', 15)).resolves.toEqual({ results: [], youtube: 'empty' });
+    await expect(searchMedia('explicit words', 15, 'all', innertube)).resolves.toEqual({
+      results: [],
+      youtube: 'empty',
+      youtubeUnits: 0,
+    });
+  });
+});
+
+describe('YouTube search through the Data API', () => {
+  const dataApi = { mode: 'data-api', apiKey: 'test-key' } as const;
+  const video = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    snippet: {
+      title: `Song ${id} & more`,
+      channelId: `channel-${id}`,
+      channelTitle: 'Made-up Channel',
+      thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` } },
+      liveBroadcastContent: 'none',
+    },
+    contentDetails: { duration: 'PT4M1S', definition: 'hd' },
+    status: { embeddable: true },
+    ...overrides,
+  });
+
+  /** search.list answers `ids`; videos.list answers `videos`. */
+  const fetcherFor = (ids: string[], videos: unknown[]) => {
+    const calls: URL[] = [];
+    const fetcher = vi.fn(async (input: URL) => {
+      calls.push(input);
+      return input.pathname.endsWith('/search')
+        ? Response.json({ items: ids.map((videoId) => ({ id: { kind: 'youtube#video', videoId } })) })
+        : Response.json({ items: videos });
+    });
+    return { fetcher: fetcher as unknown as typeof fetch, calls };
+  };
+
+  it('maps search.list and one videos.list onto the search shape, for 101 units', async () => {
+    const { fetcher, calls } = fetcherFor(
+      ['aaaaaaaaaaa', 'liveliveliv', 'bbbbbbbbbbb', 'goneeeeeeee'],
+      [
+        video('aaaaaaaaaaa'),
+        video('liveliveliv', { snippet: { ...video('x').snippet, liveBroadcastContent: 'live' } }),
+        video('bbbbbbbbbbb', { contentDetails: { duration: 'PT59S', definition: 'sd' } }),
+      ],
+    );
+
+    const { results, youtubeUnits } = await searchYouTube('porter robinson', 15, dataApi, fetcher);
+
+    expect(youtubeUnits).toBe(101);
+    expect(results).toEqual([
+      {
+        provider: 'youtube',
+        url: 'https://www.youtube.com/watch?v=aaaaaaaaaaa',
+        title: 'Song aaaaaaaaaaa & more',
+        artist: 'Made-up Channel',
+        durationSeconds: 241,
+        thumbnailUrl: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg',
+        quality: YOUTUBE_QUALITY.hd,
+      },
+      expect.objectContaining({ url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', durationSeconds: 59, quality: YOUTUBE_QUALITY.sd }),
+    ]);
+    expect(calls).toHaveLength(2);
+    expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({
+      part: 'id',
+      type: 'video',
+      videoEmbeddable: 'true',
+      maxResults: '15',
+      q: 'porter robinson',
+      key: 'test-key',
+    });
+    expect(calls[1]!.searchParams.get('id')).toBe('aaaaaaaaaaa,liveliveliv,bbbbbbbbbbb,goneeeeeeee');
+  });
+
+  it('costs 100 units and asks nothing more when search.list finds nothing', async () => {
+    const { fetcher, calls } = fetcherFor([], []);
+    await expect(searchYouTube('nothing at all', 15, dataApi, fetcher)).resolves.toEqual({ results: [], youtubeUnits: 100 });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('reports a refused or unreachable search as SEARCH_FAILED', async () => {
+    const refused = vi.fn(async () => new Response('{"error":{}}', { status: 403 })) as unknown as typeof fetch;
+    await expect(searchYouTube('q', 15, dataApi, refused)).rejects.toMatchObject({ code: 'SEARCH_FAILED', status: 502 });
+
+    const down = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    await expect(searchYouTube('q', 15, dataApi, down)).rejects.toMatchObject({ code: 'SEARCH_FAILED' });
+  });
+
+  it('marks every result itself, so the quality pass asks nothing more', async () => {
+    const { fetcher } = fetcherFor(['aaaaaaaaaaa'], [video('aaaaaaaaaaa')]);
+    const { results } = await searchYouTube('q', 15, dataApi, fetcher);
+    const definitions = vi.fn();
+    await expect(withYouTubeDefinitions(results, 'key', definitions as unknown as typeof fetch)).resolves.toEqual({
+      results,
+      youtubeUnits: 0,
+    });
+    expect(definitions).not.toHaveBeenCalled();
   });
 });
 
@@ -320,6 +460,19 @@ describe('lookupMedia against SoundCloud', () => {
   ])('rejects a track that is %s', async (_label, override) => {
     resolveTrack.mockResolvedValue({ ...resolved, ...override });
     await expect(run()).rejects.toMatchObject({ code: 'SOUNDCLOUD_NOT_STREAMABLE' });
+  });
+
+  // SNIP is a paywalled track: signed out, SoundCloud streams only 30 seconds of it.
+  it('rejects a track that only plays a preview', async () => {
+    resolveTrack.mockResolvedValue({ ...resolved, policy: 'SNIP' });
+    await expect(run()).rejects.toMatchObject({
+      code: 'SOUNDCLOUD_PREVIEW_ONLY',
+      message: 'That SoundCloud track only plays a 30-second preview here.',
+    });
+
+    const inspected = await inspectMedia(trackUrl, credentials);
+    expect(inspected.metadata.title).toBe('A Track');
+    expect(inspected.playbackIssue).toMatchObject({ code: 'SOUNDCLOUD_PREVIEW_ONLY' });
   });
 
   // The personal library keeps a track the station cannot play, so the same answer
@@ -425,18 +578,6 @@ describe('search result quality', () => {
     vi.fn(async (_url: URL | RequestInfo) =>
       Response.json({ items: items.map(({ id, definition }) => ({ id, contentDetails: { definition } })) }),
     );
-
-  it('marks 4K and 8K from the search page itself', async () => {
-    youtubeSearch.mockResolvedValue({
-      items: [
-        { type: 'video', id: 'aaaaaaaaaaa', name: 'A', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: ['4K'], duration: '3:00' },
-        { type: 'video', id: 'bbbbbbbbbbb', name: 'B', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: ['8K', 'CC'], duration: '3:00' },
-        { type: 'video', id: 'ccccccccccc', name: 'C', thumbnail: '', thumbnails: [], isLive: false, isUpcoming: false, badges: [], duration: '3:00' },
-      ],
-    });
-    const found = await searchYouTube('q', 5);
-    expect(found.map((entry) => entry.quality?.label ?? null)).toEqual(['4K', '8K', null]);
-  });
 
   it('asks videos.list once for every unmarked YouTube result, for one unit', async () => {
     const fetcher = answer([

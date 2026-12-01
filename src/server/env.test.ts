@@ -63,3 +63,15 @@ describe('the OAuth provider origins', () => {
     expect(() => parseEnv(deployed)).toThrow(/DGG_AUTHORIZE_ORIGIN/);
   });
 });
+
+describe('the YouTube search switch', () => {
+  it('is innertube unless set', () => {
+    expect(parseEnv(base).YOUTUBE_SEARCH).toBe('innertube');
+    expect(parseEnv({ ...base, YOUTUBE_SEARCH: '' }).YOUTUBE_SEARCH).toBe('innertube');
+  });
+
+  it('takes data-api and refuses anything else', () => {
+    expect(parseEnv({ ...base, YOUTUBE_SEARCH: 'data-api' }).YOUTUBE_SEARCH).toBe('data-api');
+    expect(() => parseEnv({ ...base, YOUTUBE_SEARCH: 'ytsr' })).toThrow();
+  });
+});

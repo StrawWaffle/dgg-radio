@@ -420,10 +420,12 @@ blind quietly.
   copy in `group by` a different expression from the one in `select`: Postgres
   answered by demanding the raw column be grouped, which reads as a broken query
   rather than a badly built one. The width is written into the statement.
-- **`@distube/ytsr` reads videos and playlists and nothing else.** Its
-  `parseItem` returns null for a `channelRenderer`, which then throws, so there
-  is no channel search however the options are written. Blocking a channel goes
-  through one of its videos instead.
+- **YouTube search is youtubei.js (InnerTube), not `@distube/ytsr`.** ytsr
+  broke on collaboration uploads (two channels on one video) and failed ~3% of
+  searches outright; it is gone. youtubei.js can search channels
+  (`type: 'channel'`) if blocking a channel ever wants a picker; today it still
+  goes through one of the channel's videos. `YOUTUBE_SEARCH=data-api` is the
+  manual switch to search.list (101 units a search).
 - **The MusicBrainz dump import needs `--max-old-space-size` at 12 GB or more.**
   Node's default 4 GB dies partway through the `track` scan, which peaks near
   14 GB. Column order is read from MusicBrainz's own `CreateTables.sql`, because

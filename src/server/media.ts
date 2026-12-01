@@ -1,4 +1,4 @@
-import ytsr from '@distube/ytsr';
+import { Innertube, YTNodes } from 'youtubei.js';
 import { Soundcloud } from 'soundcloud.ts';
 import { parse as parseDuration } from 'tinyduration';
 import { z } from 'zod';
@@ -183,6 +183,7 @@ const youtubeResponseSchema = z.object({
       }),
       contentDetails: z.object({
         duration: z.string(),
+        definition: z.enum(['hd', 'sd']).optional(),
         regionRestriction: z
           .object({
             allowed: z.array(z.string()).optional(),
@@ -495,10 +496,13 @@ async function lookupSoundCloud(parsed: ParsedMediaUrl): Promise<MediaInspection
     throw new MediaLookupError('SOUNDCLOUD_TRACK_REQUIRED', 'Link directly to one SoundCloud track.');
   }
   const track = result.data;
+  // SNIP is SoundCloud's paywalled track: anyone signed out gets a 30-second preview.
   const playbackIssue =
     track.streamable === false || track.policy === 'BLOCK'
       ? new MediaLookupError('SOUNDCLOUD_NOT_STREAMABLE', 'That SoundCloud track is not streamable.')
-      : null;
+      : track.policy === 'SNIP'
+        ? new MediaLookupError('SOUNDCLOUD_PREVIEW_ONLY', 'That SoundCloud track only plays a 30-second preview here.')
+        : null;
 
   return {
     playbackIssue,
@@ -657,8 +661,8 @@ export async function withYouTubeDefinitions(
 }
 
 /**
- * Only SoundCloud is searchable. YouTube's search costs a hundred quota units a
- * call against a ten thousand a day allowance, which one busy evening would eat.
+ * SoundCloud's half of a search, through the same api-v2 the website uses. A
+ * track it will not stream still shows; queueing it says why it cannot play.
  */
 export async function searchSoundCloud(query: string, limit: number): Promise<SearchResult[]> {
   soundCloudClient ??= new Soundcloud();
@@ -688,94 +692,187 @@ export async function searchSoundCloud(query: string, limit: number): Promise<Se
     }));
 }
 
-function clockDurationToSeconds(value: string): number | null {
-  const parts = value.split(':');
-  if (parts.length < 2 || parts.length > 3 || parts.some((part) => !/^\d+$/.test(part))) {
-    return null;
+/** Which way the server searches YouTube, set by `YOUTUBE_SEARCH`. */
+export type YouTubeSearchMode = 'innertube' | 'data-api';
+
+export interface YouTubeSearchSettings {
+  mode: YouTubeSearchMode;
+  apiKey: string;
+}
+
+/** A YouTube search's results and the Data API units it spent. */
+export interface YouTubeSearchAnswer {
+  results: SearchResult[];
+  youtubeUnits: number;
+}
+
+const YOUTUBE_SEARCH_TIMEOUT_MS = 8_000;
+/** How long one signed-out InnerTube session serves before a fresh one is made. */
+const INNERTUBE_SESSION_MS = 12 * 60 * 60 * 1_000;
+
+let innertube: { client: Promise<Innertube>; createdAt: number } | undefined;
+
+/**
+ * One signed-out session, made on the first search and shared after that. No
+ * JS player is fetched: search needs none, only playback deciphering does.
+ * A failed search or an old session drops it, so the next search starts over.
+ */
+function innertubeClient(): Promise<Innertube> {
+  if (!innertube || Date.now() - innertube.createdAt > INNERTUBE_SESSION_MS) {
+    const client = Innertube.create({
+      lang: 'en',
+      retrieve_player: false,
+      retrieve_innertube_config: false,
+      fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(YOUTUBE_SEARCH_TIMEOUT_MS) }),
+    });
+    innertube = { client, createdAt: Date.now() };
   }
-
-  const values = parts.map(Number);
-  if (values.slice(1).some((part) => part > 59)) return null;
-
-  const seconds = values.reduce((total, part) => total * 60 + part, 0);
-  return seconds > 0 ? seconds : null;
+  return innertube.client;
 }
 
 /**
- * Search uses YouTube's public web response rather than search.list, which
- * costs 100 Data API quota units. Queueing a result still runs the normal
- * videos.list validation before anything is stored.
+ * Search through YouTube's own web API (InnerTube) with youtubei.js. It costs
+ * no Data API quota; queueing a result still runs the normal videos.list
+ * validation before anything is stored.
  */
-export async function searchYouTube(query: string, limit: number): Promise<SearchResult[]> {
-  process.env.YTSR_NO_UPDATE ??= '1';
-
-  let found: Awaited<ReturnType<typeof ytsr>>;
+async function searchYouTubeInnertube(query: string, limit: number): Promise<SearchResult[]> {
+  let videos: YTNodes.Video[];
   try {
-    found = await ytsr(query, {
-      type: 'video',
-      limit,
-      requestOptions: { signal: AbortSignal.timeout(8_000) },
-    });
+    const found = await (await innertubeClient()).search(query, { type: 'video' });
+    videos = found.results.filterType(YTNodes.Video);
+  } catch {
+    innertube = undefined;
+    throw new MediaLookupError('SEARCH_FAILED', 'YouTube search could not be reached.', 502);
+  }
+
+  return videos
+    .flatMap((video) => {
+      // A length youtubei.js cannot read comes back as NaN seconds.
+      const durationSeconds = video.duration.seconds;
+      if (!youtubeIdPattern.test(video.video_id) || video.is_live || video.is_upcoming || !(durationSeconds > 0)) {
+        return [];
+      }
+      const labels = video.badges.map((badge) => badge.label);
+      return [{
+        provider: 'youtube' as const,
+        url: `https://www.youtube.com/watch?v=${video.video_id}`,
+        title: video.title.toString(),
+        // youtubei.js names a missing channel 'N/A'.
+        artist: video.author.name && video.author.name !== 'N/A' ? video.author.name : 'Unknown channel',
+        durationSeconds,
+        thumbnailUrl: video.best_thumbnail?.url ?? null,
+        // The search page marks 4K and 8K uploads itself; anything less waits for videos.list.
+        quality: labels.includes('8K') ? YOUTUBE_QUALITY.uhd8 : labels.includes('4K') ? YOUTUBE_QUALITY.uhd4 : null,
+      }];
+    })
+    .slice(0, limit);
+}
+
+const youtubeSearchListSchema = z.object({
+  items: z.array(z.object({ id: z.object({ videoId: z.string() }) })),
+});
+
+/**
+ * The Data API's search.list, then one videos.list for the durations, live
+ * state and HD or SD: 100 + 1 quota units a search against a 10,000-unit day.
+ * A switch for when InnerTube stops answering, not something tried after it.
+ */
+async function searchYouTubeDataApi(
+  query: string,
+  limit: number,
+  apiKey: string,
+  fetcher: typeof fetch,
+): Promise<YouTubeSearchAnswer> {
+  const endpoint = new URL('https://www.googleapis.com/youtube/v3/search');
+  endpoint.searchParams.set('part', 'id');
+  endpoint.searchParams.set('type', 'video');
+  endpoint.searchParams.set('videoEmbeddable', 'true');
+  endpoint.searchParams.set('maxResults', String(Math.min(limit, YOUTUBE_BATCH_LIMIT)));
+  endpoint.searchParams.set('q', query);
+  endpoint.searchParams.set('key', apiKey);
+
+  let ids: string[];
+  let videos: Awaited<ReturnType<typeof fetchYouTubeVideos>>;
+  try {
+    const response = await fetcher(endpoint, { signal: AbortSignal.timeout(YOUTUBE_SEARCH_TIMEOUT_MS) });
+    if (!response.ok) throw new Error(`search.list answered ${response.status}`);
+    ids = youtubeSearchListSchema.parse(await response.json()).items.map((item) => item.id.videoId);
+    if (ids.length === 0) return { results: [], youtubeUnits: 100 };
+    videos = await fetchYouTubeVideos(ids, apiKey, fetcher);
   } catch {
     throw new MediaLookupError('SEARCH_FAILED', 'YouTube search could not be reached.', 502);
   }
 
-  return found.items.flatMap((video) => {
-    const durationSeconds = clockDurationToSeconds(video.duration);
-    if (
-      video.type !== 'video' ||
-      !youtubeIdPattern.test(video.id) ||
-      video.isLive ||
-      video.isUpcoming ||
-      durationSeconds === null
-    ) {
+  const results = ids.flatMap((id) => {
+    const video = videos.get(id);
+    let inspection: MediaInspection;
+    try {
+      // Live, upcoming and durationless videos throw here, as they do when queued.
+      inspection = describeYouTubeVideo(id, video);
+    } catch {
       return [];
     }
-
+    const { metadata } = inspection;
+    const definition = video?.contentDetails.definition;
     return [{
       provider: 'youtube' as const,
-      url: `https://www.youtube.com/watch?v=${video.id}`,
-      title: video.name,
-      artist: video.author?.name ?? 'Unknown channel',
-      durationSeconds,
-      thumbnailUrl: video.thumbnail || video.thumbnails.find((thumbnail) => thumbnail.url)?.url || null,
-      // The search page marks 4K and 8K uploads itself; anything less waits for videos.list.
-      quality: video.badges.includes('8K') ? YOUTUBE_QUALITY.uhd8 : video.badges.includes('4K') ? YOUTUBE_QUALITY.uhd4 : null,
+      url: metadata.canonicalUrl,
+      title: metadata.title,
+      artist: metadata.artist,
+      durationSeconds: metadata.durationSeconds,
+      thumbnailUrl: metadata.thumbnailUrl,
+      quality: definition ? YOUTUBE_QUALITY[definition] : null,
     }];
   });
+  return { results, youtubeUnits: 101 };
 }
 
+export async function searchYouTube(
+  query: string,
+  limit: number,
+  settings: YouTubeSearchSettings,
+  fetcher: typeof fetch = fetch,
+): Promise<YouTubeSearchAnswer> {
+  if (settings.mode === 'data-api') return searchYouTubeDataApi(query, limit, settings.apiKey, fetcher);
+  return { results: await searchYouTubeInnertube(query, limit), youtubeUnits: 0 };
+}
+
+/** The results the listener sees, and the Data API units the search spent. */
 export async function searchMedia(
   query: string,
   limit: number,
-  provider: SearchProvider = 'all',
-): Promise<SearchResponse> {
+  provider: SearchProvider,
+  youtubeSettings: YouTubeSearchSettings,
+  fetcher: typeof fetch = fetch,
+): Promise<SearchResponse & { youtubeUnits: number }> {
   // A provider not asked is an empty answer that did not fail, and asks nothing.
   const [youtube, soundcloud] = await Promise.allSettled([
-    provider === 'soundcloud' ? Promise.resolve(null) : searchYouTube(query, limit),
+    provider === 'soundcloud' ? Promise.resolve(null) : searchYouTube(query, limit, youtubeSettings, fetcher),
     provider === 'youtube' ? Promise.resolve(null) : searchSoundCloud(query, limit),
   ]);
+  const youtubeUnits = youtube.status === 'fulfilled' ? youtube.value?.youtubeUnits ?? 0 : 0;
 
   if (provider === 'youtube') {
     // YouTube's own failure is the note under the results, as it is for both.
-    const results = youtube.status === 'fulfilled' ? youtube.value ?? [] : [];
+    const results = youtube.status === 'fulfilled' ? youtube.value?.results ?? [] : [];
     return {
       results,
       youtube: youtube.status === 'rejected' ? 'failed' : results.length === 0 ? 'empty' : 'ok',
+      youtubeUnits,
     };
   }
   if (provider === 'soundcloud') {
     if (soundcloud.status === 'rejected') {
       throw new MediaLookupError('SEARCH_FAILED', 'SoundCloud could not be reached.', 502);
     }
-    return { results: soundcloud.value ?? [], youtube: 'ok' };
+    return { results: soundcloud.value ?? [], youtube: 'ok', youtubeUnits };
   }
 
   if (youtube.status === 'rejected' && soundcloud.status === 'rejected') {
     throw new MediaLookupError('SEARCH_FAILED', 'YouTube and SoundCloud could not be reached.', 502);
   }
 
-  const youtubeResults = youtube.status === 'fulfilled' ? youtube.value ?? [] : [];
+  const youtubeResults = youtube.status === 'fulfilled' ? youtube.value?.results ?? [] : [];
   const youtubeStatus: YouTubeSearchStatus =
     youtube.status === 'rejected' ? 'failed' : youtubeResults.length === 0 ? 'empty' : 'ok';
   const soundCloudResults = soundcloud.status === 'fulfilled' ? soundcloud.value ?? [] : [];
@@ -785,7 +882,7 @@ export async function searchMedia(
     if (youtubeResults[index]) results.push(youtubeResults[index]);
     if (soundCloudResults[index] && results.length < limit) results.push(soundCloudResults[index]);
   }
-  return { results, youtube: youtubeStatus };
+  return { results, youtube: youtubeStatus, youtubeUnits };
 }
 
 /**

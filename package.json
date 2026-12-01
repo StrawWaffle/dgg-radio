@@ -29,7 +29,6 @@
   },
   "dependencies": {
     "@astrojs/react": "^6.0.4",
-    "@distube/ytsr": "^2.0.4",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
@@ -50,6 +49,7 @@
     "soundcloud.ts": "^0.7.4",
     "tinyduration": "^3.4.1",
     "ws": "^8.21.3",
+    "youtubei.js": "^18.3.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

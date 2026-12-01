@@ -49,6 +49,16 @@ const envSchema = z
     ADMIN_DGG_USERNAMES: z.string().default(''),
     YOUTUBE_API_KEY: z.string().min(1),
     /**
+     * How YouTube is searched. `innertube` (the default) reads YouTube's own
+     * web API through youtubei.js and spends no quota; `data-api` uses
+     * search.list plus one videos.list, 101 units a search. A manual switch:
+     * nothing changes over on its own when one of them fails.
+     */
+    YOUTUBE_SEARCH: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.enum(['innertube', 'data-api']).default('innertube'),
+    ),
+    /**
      * Discogs application credentials, sent as a pair. They only raise the
      * search limit from 25 requests a minute to 60, and the stored genres come
      * from the CC0 dump rather than the API, so the station runs without them.
