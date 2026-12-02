@@ -6,22 +6,39 @@
 export const MAX_LISTENER_NAMES = 500;
 
 /**
- * Who a station's listeners list names: `nicks` listen on the site; `watching`
- * are chatters watching the stream the station follows on destiny.gg (its
- * stream-watch channel), without anyone already in `nicks`. `count` is both.
+ * Who is with a station, each person once:
+ * - `site`: everyone with the station page or a listen embed open (one each,
+ *   however many tabs), signed in or not, playing or not;
+ * - `nicks`: those of them signed in, playing and shown as listening, by name;
+ * - `watching`: chatters watching the stream the station follows on
+ *   destiny.gg, by name, without anyone in `nicks` (they are marked once);
+ * - `stream`: how many of `watching` aren't on the site at all (`onSite`, the
+ *   signed-in names with a page open), so nobody counts twice.
+ * `count` is `site` and `stream` together. A signed-out visitor who also
+ * watches the stream can't be matched, and counts twice.
  */
-export function listenersView(nicks: readonly string[], watchers: readonly string[]) {
+export function listenersView(audience: {
+  site: number;
+  onSite: readonly string[];
+  nicks: readonly string[];
+  watchers: readonly string[];
+}) {
+  const { site, nicks } = audience;
   const listening = new Set(nicks.map((nick) => nick.toLowerCase()));
-  const watching = [...new Set(watchers)]
+  const signedIn = new Set(audience.onSite.map((nick) => nick.toLowerCase()));
+  const watching = [...new Set(audience.watchers)]
     .filter((nick) => !listening.has(nick.toLowerCase()))
     .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.localeCompare(b))
     .slice(0, MAX_LISTENER_NAMES);
+  const stream = watching.filter((nick) => !signedIn.has(nick.toLowerCase())).length;
   return {
-    count: nicks.length + watching.length,
+    count: site + stream,
+    site,
+    stream,
     nicks: [...nicks],
     watching,
-    // A line between the lists, so moving from one to the other moves the tag.
-    tag: listenersTag([...nicks, '', ...watching]),
+    // Lines between the parts, so moving from one to another moves the tag.
+    tag: listenersTag([String(site), '', ...nicks, '', ...watching]),
   };
 }
 

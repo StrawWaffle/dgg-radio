@@ -55,6 +55,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     revision: 1,
     onAir: true,
     listenerCount: 3,
+    listeners: { count: 3, site: 3, stream: 0, nicks: [], watching: [] },
     settings: {
       description: '',
       maxDurationSeconds: 600,

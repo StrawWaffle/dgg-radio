@@ -20,6 +20,7 @@ import {
   stationLinkSchema,
   type StationMedia,
   type PreviousTrack,
+  type StationListeners,
   type StationSnapshot,
   type TrackSkip,
   type StationUser,
@@ -2129,7 +2130,7 @@ async function queueWithVotes(
 export async function getStationSnapshot(
   stationId: string,
   me: AuthenticatedUser | null,
-  listenerCount: number,
+  listeners: StationListeners,
   db: Database = getDatabase(),
 ): Promise<StationSnapshot> {
   await ensureStationExists(stationId, db);
@@ -2215,7 +2216,8 @@ export async function getStationSnapshot(
     serverTime: new Date().toISOString(),
     revision: state.revision,
     onAir: state.onAir,
-    listenerCount,
+    listenerCount: listeners.count,
+    listeners,
     settings,
     me: toStationUser(me),
     myStationRole,

@@ -113,11 +113,13 @@ describe('ConnectionRegistry', () => {
         {
           kind: 'station',
           username: 'StrawWaffle',
+          listening: false,
           connectedAt: '2026-08-30T03:00:00.000Z',
         },
         {
           kind: 'embed-player',
           username: null,
+          listening: false,
           connectedAt: '2026-08-30T03:00:00.000Z',
         },
       ],

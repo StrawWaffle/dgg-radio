@@ -122,6 +122,27 @@
   gap: 5px;
 }
 
+.listener-count {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.listener-count:hover,
+.listener-count:focus-visible {
+  color: var(--text);
+}
+
+.listener-count > svg:not(:first-child) {
+  margin-left: 4px;
+}
+
 .connection-ok {
   color: var(--success);
 }

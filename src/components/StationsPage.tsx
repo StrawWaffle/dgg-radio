@@ -90,7 +90,10 @@ export default function StationsPage({ apiUrl }: StationsPageProps) {
                       ? 'Nothing playing'
                       : 'Off air'}
                 </span>
-                <span className="stations-listeners" title="Listening now">
+                <span
+                  className="stations-listeners"
+                  title={`${station.listenerCount} with ${station.name}: ${station.site} on the site, ${station.stream} watching its stream in destiny.gg chat`}
+                >
                   <Headphones size={14} /> {station.listenerCount}
                 </span>
               </li>

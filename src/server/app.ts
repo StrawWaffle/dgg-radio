@@ -36,6 +36,7 @@ import {
   voteSchema,
   watcherEmbedSchema,
   type ProcessSnapshot,
+  type StationListeners,
 } from '../shared/contracts';
 import {
   AuthenticationError,
@@ -176,6 +177,8 @@ interface AppDependencies {
   listenerNames: (stationId: string) => string[];
   /** Chatters watching the stream the station follows on destiny.gg, by nick. */
   streamWatcherNames: (stationId: string) => string[];
+  /** The signed-in people with the station page or a listen embed open, by name. In memory only. */
+  siteNames: (stationId: string) => string[];
   eligibleVoterCount: (stationId: string) => number;
   operationsSnapshot: () => ProcessSnapshot;
   /** Tells one station's sockets it changed, or every station's when none is named. */
@@ -291,6 +294,17 @@ function errorBody(code: string, message: string) {
 
 export function createApp(dependencies: AppDependencies) {
   const env = getEnv();
+  // Who is with a station: read from memory, no query.
+  const audience = (stationId: string) => ({
+    site: dependencies.listenerCount(stationId),
+    onSite: dependencies.siteNames(stationId),
+    nicks: dependencies.listenerNames(stationId),
+    watchers: dependencies.streamWatcherNames(stationId),
+  });
+  const listeners = (stationId: string): StationListeners => {
+    const { tag: _tag, ...view } = listenersView(audience(stationId));
+    return view;
+  };
   const app = new Hono<{ Variables: Variables }>();
 
   app.use('*', secureHeaders());
@@ -504,7 +518,7 @@ export function createApp(dependencies: AppDependencies) {
     .get('/api/stations/:slug', inStation, async (context) => {
       const user = await getSessionUser(context);
       const stationId = context.get('stationId');
-      return context.json(await getStationSnapshot(stationId, user, dependencies.listenerCount(stationId)));
+      return context.json(await getStationSnapshot(stationId, user, listeners(stationId)));
     })
     // What a client without the socket polls instead of the snapshot: the
     // number moves whenever the snapshot would change, and asking costs one
@@ -518,10 +532,7 @@ export function createApp(dependencies: AppDependencies) {
       // Who is listening, as a count and a tag that moves when the names do,
       // so the Glorp card fetches the names only when they change. Read from
       // memory: no query.
-      const { count, tag } = listenersView(
-        dependencies.listenerNames(found.stationId),
-        dependencies.streamWatcherNames(found.stationId),
-      );
+      const { count, tag } = listenersView(audience(found.stationId));
       return context.json({ revision: found.revision, listeners: { count, tag } });
     })
     // Signed-in listeners who are playing this station and let it show (the
@@ -530,11 +541,7 @@ export function createApp(dependencies: AppDependencies) {
     .get('/api/stations/:slug/listeners', limitPerAddress('listeners', 60), inStation, (context) => {
       context.header('Cache-Control', 'public, max-age=10');
       const stationId = context.get('stationId');
-      const { count, nicks, watching } = listenersView(
-        dependencies.listenerNames(stationId),
-        dependencies.streamWatcherNames(stationId),
-      );
-      return context.json({ count, nicks, watching });
+      return context.json(listeners(stationId));
     })
     // Public, but a signed-in viewer is looked up anyway so the page can tell
     // whether it is showing someone their own profile.
@@ -581,10 +588,10 @@ export function createApp(dependencies: AppDependencies) {
     .get('/api/stations', async (context) => {
       const stations = await listStations();
       return context.json({
-        stations: stations.map(({ id, ...station }) => ({
-          ...station,
-          listenerCount: dependencies.listenerCount(id),
-        })),
+        stations: stations.map(({ id, ...station }) => {
+          const { count, site, stream } = listenersView(audience(id));
+          return { ...station, listenerCount: count, site, stream };
+        }),
       });
     })
     .post('/api/stations', requireUser, zValidator('json', createStationSchema), async (context) => {

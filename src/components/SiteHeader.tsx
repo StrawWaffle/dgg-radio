@@ -1,6 +1,7 @@
-import { ExternalLink, Headphones, LogIn, LogOut, Shield } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { DEFAULT_EMOTE, type StationLink, type StationSnapshot } from '../shared/contracts';
+import { ExternalLink, Headphones, LogIn, LogOut, MonitorPlay, Shield } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { DEFAULT_EMOTE, type StationLink, type StationListeners, type StationSnapshot } from '../shared/contracts';
+import { listenersSummary } from '../shared/listeners';
 import { userClass } from './flair';
 import './SiteHeader.css';
 import { sitePath } from '../client/paths';
@@ -15,10 +16,33 @@ interface SiteHeaderProps {
 
 interface SiteHeaderPresenceProps {
   connected?: boolean;
-  listenerCount: number;
+  listeners: StationListeners | null;
+  stationName: string;
 }
 
-export function SiteHeaderPresence({ connected, listenerCount }: SiteHeaderPresenceProps) {
+/** Whether the count shows the site and the stream apart. Kept in this browser. */
+const SPLIT_KEY = 'dgg-radio:listeners-split';
+
+export function SiteHeaderPresence({ connected, listeners, stationName }: SiteHeaderPresenceProps) {
+  const [split, setSplit] = useState(false);
+  useEffect(() => {
+    try {
+      setSplit(window.localStorage.getItem(SPLIT_KEY) === 'on');
+    } catch {
+      // Together, then.
+    }
+  }, []);
+  const toggle = () => {
+    setSplit(!split);
+    try {
+      window.localStorage.setItem(SPLIT_KEY, split ? 'off' : 'on');
+    } catch {
+      // Only for this visit.
+    }
+  };
+  const title = listeners
+    ? `${listenersSummary(listeners, stationName)}\nClick to show them ${split ? 'together' : 'apart'}.`
+    : undefined;
   return (
     <div className="station-presence">
       {connected !== undefined && (
@@ -26,7 +50,20 @@ export function SiteHeaderPresence({ connected, listenerCount }: SiteHeaderPrese
           {connected ? 'Connected' : 'Reconnecting'}
         </span>
       )}
-      <span><Headphones size={15} /> {listenerCount}</span>
+      {listeners && (
+        <button type="button" className="listener-count" title={title} aria-label={title} onClick={toggle}>
+          <Headphones size={15} />
+          {split ? (
+            <>
+              {listeners.site}
+              <MonitorPlay size={15} />
+              {listeners.stream}
+            </>
+          ) : (
+            listeners.count
+          )}
+        </button>
+      )}
     </div>
   );
 }

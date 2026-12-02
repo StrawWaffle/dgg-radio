@@ -181,7 +181,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
         <SiteHeader link={station?.settings.headerLink ?? null} glorpConnected={remote.connected}>
           <SiteHeaderPresence
             connected={stationSlug === null ? undefined : connection.connected}
-            listenerCount={station?.listenerCount ?? 0}
+            listeners={station?.listeners ?? null}
+            stationName={station?.station.name ?? 'the station'}
           />
           {logoutFailed && <span className="header-notice" role="alert">Sign out failed</span>}
           <SiteHeaderAccount

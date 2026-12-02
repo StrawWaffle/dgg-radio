@@ -231,10 +231,12 @@ const operationsSnapshot = vi.fn(() => ({
 }));
 const listenerNames = vi.fn((_stationId: string): string[] => []);
 const streamWatcherNames = vi.fn((_stationId: string): string[] => []);
+const siteNames = vi.fn((_stationId: string): string[] => []);
 const app = createApp({
   listenerCount: () => 1,
   listenerNames,
   streamWatcherNames,
+  siteNames,
   eligibleVoterCount: () => 3,
   operationsSnapshot,
   onStationChanged,
@@ -609,7 +611,7 @@ describe('the station revision', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       revision: 42,
-      listeners: { count: 2, tag: listenersTag(['MoonPie', 'Pinecone42', '']) },
+      listeners: { count: 1, tag: listenersTag(['1', '', 'MoonPie', 'Pinecone42', '']) },
     });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(stationRevisionBySlug).toHaveBeenCalledWith('main');
@@ -638,7 +640,7 @@ describe('the station listeners', () => {
     const response = await app.request('/api/stations/main/listeners');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ count: 2, nicks: ['MoonPie', 'Pinecone42'], watching: [] });
+    expect(await response.json()).toEqual({ count: 1, site: 1, stream: 0, nicks: ['MoonPie', 'Pinecone42'], watching: [] });
     expect(response.headers.get('Cache-Control')).toBe('public, max-age=10');
     expect(listenerNames).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001');
     expect(getSessionUser).not.toHaveBeenCalled();
@@ -650,8 +652,18 @@ describe('the station listeners', () => {
 
     const response = await app.request('/api/stations/main/listeners');
 
-    expect(await response.json()).toEqual({ count: 3, nicks: ['MoonPie'], watching: ['Acorn', 'zebra'] });
+    expect(await response.json()).toEqual({ count: 3, site: 1, stream: 2, nicks: ['MoonPie'], watching: ['Acorn', 'zebra'] });
     expect(streamWatcherNames).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001');
+  });
+
+  it('counts a watcher who also has the station open once, and still names them', async () => {
+    listenerNames.mockReturnValueOnce(['MoonPie']);
+    siteNames.mockReturnValueOnce(['MoonPie', 'Zebra']);
+    streamWatcherNames.mockReturnValueOnce(['zebra', 'Acorn']);
+
+    const response = await app.request('/api/stations/main/listeners');
+
+    expect(await response.json()).toEqual({ count: 2, site: 1, stream: 1, nicks: ['MoonPie'], watching: ['Acorn', 'zebra'] });
   });
 
   it('answers 404 for a station that does not exist', async () => {

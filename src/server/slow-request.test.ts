@@ -33,6 +33,7 @@ const app = createApp({
   listenerCount: () => 0,
   listenerNames: () => [],
   streamWatcherNames: () => [],
+  siteNames: () => [],
   eligibleVoterCount: () => 0,
   operationsSnapshot: () => ({}) as never,
   onStationChanged: () => {},

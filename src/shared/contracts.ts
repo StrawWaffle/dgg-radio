@@ -334,6 +334,23 @@ export type UserRole = 'listener' | 'admin';
 /** What someone is in one station: its owner, one of its moderators, or neither. */
 export type StationRole = 'owner' | 'mod';
 
+/**
+ * Who is with a station right now, each person once. Public, like a chat's
+ * user list, and kept in memory only.
+ */
+export interface StationListeners {
+  /** `site` and `stream` together. */
+  count: number;
+  /** People with the station page or a listen embed open, signed in or not, playing or not. */
+  site: number;
+  /** Chatters watching the stream the station follows who aren't on the site too. */
+  stream: number;
+  /** Of `site`: signed in, playing, and shown as listening, by name. */
+  nicks: string[];
+  /** Chatters watching the followed stream, by name, without anyone in `nicks`. */
+  watching: string[];
+}
+
 /** A station as the stations list shows it. */
 export interface StationListing {
   slug: string;
@@ -341,7 +358,11 @@ export interface StationListing {
   /** Who runs it, or null for the main station, which is the site's. */
   owner: string | null;
   onAir: boolean;
+  /** Everyone with the station, the station page and its stream together. */
   listenerCount: number;
+  /** Of `listenerCount`: on the site, and watching its stream only (see StationListeners). */
+  site: number;
+  stream: number;
   nowPlaying: { title: string; artist: string } | null;
 }
 
@@ -947,6 +968,8 @@ export interface StationMember {
 export interface ActiveConnection {
   kind: ConnectionKind;
   username: string | null;
+  /** A signed-in station page that says it is playing and shown as listening. */
+  listening: boolean;
   connectedAt: string;
 }
 
@@ -1074,7 +1097,9 @@ export interface StationSnapshot {
   revision: number;
   /** Off air, the station takes no requests and starts nothing new. */
   onAir: boolean;
+  /** Everyone with the station: `listeners.count`. */
   listenerCount: number;
+  listeners: StationListeners;
   settings: {
     description: string;
     maxDurationSeconds: number;

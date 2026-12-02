@@ -101,6 +101,7 @@ const app = createApp({
   listenerCount: (stationId) => connections.listenerCount(stationId),
   listenerNames: (stationId) => connections.listenerNames(stationId),
   streamWatcherNames: (stationId) => watchTracker.watchingNicks(stationId),
+  siteNames: (stationId) => connections.signedInNames(stationId),
   eligibleVoterCount: (stationId) => connections.eligibleVoterCount(stationId),
   operationsSnapshot,
   onStationChanged: broadcastStationChanged,

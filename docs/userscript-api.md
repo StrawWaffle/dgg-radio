@@ -69,13 +69,13 @@ Poll the revision, and load the station only when it moves.
 New for the bar. Public, no rate limit, `Cache-Control: no-store`.
 
 ```json
-{ "revision": 1834, "listeners": { "count": 3, "tag": "5f0c2a91" } }
+{ "revision": 1834, "listeners": { "count": 9, "tag": "5f0c2a91" } }
 ```
 
 It costs one indexed read (stations joined to station_state by slug), no
 session lookup and no writes. `listeners` is read from memory (see "Who's
-listening" below): `tag` changes whenever the list of names does, so fetch
-the names only when it moves. The revision moves on everything a station page
+listening" below): `tag` changes whenever the names or the site's count do,
+so fetch the list only when it moves. The revision moves on everything a station page
 shows: a track starting or ending, a vote, a request, a withdrawal, the
 queue's order, joining or leaving the rotation, on air and off. It does not
 move for the listener count.
@@ -220,7 +220,7 @@ Public, 60 a minute per address, `Cache-Control: public, max-age=10`, no
 query (one slug lookup).
 
 ```json
-{ "count": 4, "nicks": ["Acorn", "MoonPie", "pinecone42"], "watching": ["zebra"] }
+{ "count": 9, "site": 8, "stream": 1, "nicks": ["Acorn", "MoonPie", "pinecone42"], "watching": ["zebra"] }
 ```
 
 The signed-in people playing this station right now who let it show: their
@@ -232,9 +232,16 @@ the station follows (its stream-watch channel, set in the admin's OBS tab,
 such as a Kick channel playing the radio), from chat's whole user list, not
 only those who spoke; anyone already in `nicks` is left out, and it's empty
 when the station follows no channel or nobody is on it. That is public in
-destiny.gg chat already. `count` is both lists together, not the
-header's listener count (that one counts every open station tab, signed in or
-not, playing or paused).
+destiny.gg chat already.
+
+The counts take each person once. `site` is everyone with the station page or
+a listen embed open, signed in or not, playing or paused (one per person
+however many tabs; `nicks` are some of them). `stream` is how many of
+`watching` aren't on the site at all: a chatter who also has the page open is
+still listed in `watching`, so they can be marked, but counted in `site`.
+`count` is `site` and `stream` together, the number the station page's header
+and the stations list show. A signed-out visitor who also watches the stream
+can't be matched, and counts twice.
 
 How it's known: the station page tells the API on its station socket,
 `{ "type": "presence", "listening": true }` when it connects and whenever that

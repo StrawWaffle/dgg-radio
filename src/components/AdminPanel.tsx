@@ -63,10 +63,11 @@ import {
   watcherNames,
   watcherShows,
   watchPlatforms,
+  type ActiveConnection,
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
 import { stationPath, stationSlugFromSearch } from '../client/station';
-import { MAIN_STATION_SLUG } from '../shared/stationConnection';
+import { MAIN_STATION_SLUG, type ConnectionKind } from '../shared/stationConnection';
 import './AdminPanel.css';
 import { BASE_PATH, sitePath } from '../client/paths';
 
@@ -964,6 +965,44 @@ function QuotaSection({ call }: { call: SectionProps['call'] }) {
   );
 }
 
+/** The sockets of people: the station page and the listen embed. The rest are OBS sources. */
+const PERSON_KINDS: readonly ConnectionKind[] = ['station', 'embed-listen'];
+
+function ConnectionList({
+  connections,
+  capturedAt,
+  empty,
+}: {
+  connections: ActiveConnection[];
+  capturedAt: string;
+  empty: string;
+}) {
+  if (connections.length === 0) return <p className="admin-empty">{empty}</p>;
+  return (
+    <ul className="admin-connection-list">
+      {connections.map((connection, index) => (
+        <li key={`${connection.connectedAt}-${connection.kind}-${connection.username ?? 'anonymous'}-${index}`}>
+          <div>
+            <strong>
+              {PERSON_KINDS.includes(connection.kind)
+                ? connection.username ?? 'Signed-out visitor'
+                : CONNECTION_LABELS[connection.kind]}
+            </strong>
+            <span>
+              {PERSON_KINDS.includes(connection.kind)
+                ? `${CONNECTION_LABELS[connection.kind]}${connection.listening ? ', playing' : ''}`
+                : 'OBS browser source'}
+            </span>
+          </div>
+          <time dateTime={connection.connectedAt}>
+            Connected for {elapsedTime(connection.connectedAt, capturedAt)}
+          </time>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function OperationsSection({
   snapshot,
   busy,
@@ -973,6 +1012,9 @@ function OperationsSection({
   busy: boolean;
   onRefresh: () => void;
 }) {
+  const connections = snapshot?.connections ?? [];
+  const people = connections.filter((connection) => PERSON_KINDS.includes(connection.kind));
+  const obsSources = connections.filter((connection) => !PERSON_KINDS.includes(connection.kind));
   return (
     <section className="admin-card">
       <div className="admin-section-heading">
@@ -990,18 +1032,24 @@ function OperationsSection({
         <>
           <dl className="admin-operation-counts">
             <div>
-              <dt>Open sockets</dt>
-              <dd>{snapshot.socketCount}</dd>
-            </div>
-            <div>
-              <dt>Distinct listeners</dt>
+              <dt>People on the site</dt>
               <dd>{snapshot.listenerCount}</dd>
             </div>
             <div>
-              <dt>Eligible voters</dt>
+              <dt>Signed in (can vote)</dt>
               <dd>{snapshot.eligibleVoterCount}</dd>
             </div>
+            <div>
+              <dt>OBS sources</dt>
+              <dd>{obsSources.length}</dd>
+            </div>
           </dl>
+          <p className="admin-help">
+            People on the site counts each person once, however many tabs they have open, across
+            every station; OBS sources are streamers' scenes and count for nobody. The stations'
+            own counts add the chatters watching their stream (Stream watch below). {snapshot.socketCount}{' '}
+            {snapshot.socketCount === 1 ? 'connection' : 'connections'} in all.
+          </p>
 
           <p className="admin-operation-clock">
             The API has been up for {elapsedTime(snapshot.processStartedAt, snapshot.capturedAt)}. The
@@ -1015,32 +1063,15 @@ function OperationsSection({
           </p>
 
           <div className="admin-section-subheading">
-            <h3>Open connections</h3>
+            <h3>On the site</h3>
             <span>{new Date(snapshot.capturedAt).toLocaleString()}</span>
           </div>
-          {snapshot.connections.length === 0 ? (
-            <p className="admin-empty">No sockets are open.</p>
-          ) : (
-            <ul className="admin-connection-list">
-              {snapshot.connections.map((connection, index) => (
-                <li key={`${connection.connectedAt}-${connection.kind}-${connection.username ?? 'anonymous'}-${index}`}>
-                  <div>
-                    <strong>
-                      {connection.kind === 'station'
-                        ? connection.username ?? 'Anonymous browser'
-                        : CONNECTION_LABELS[connection.kind]}
-                    </strong>
-                    <span>
-                      {connection.kind === 'station' ? CONNECTION_LABELS.station : 'OBS browser source'}
-                    </span>
-                  </div>
-                  <time dateTime={connection.connectedAt}>
-                    Connected for {elapsedTime(connection.connectedAt, snapshot.capturedAt)}
-                  </time>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ConnectionList connections={people} capturedAt={snapshot.capturedAt} empty="Nobody has a station open." />
+
+          <div className="admin-section-subheading">
+            <h3>OBS sources</h3>
+          </div>
+          <ConnectionList connections={obsSources} capturedAt={snapshot.capturedAt} empty="No OBS sources are connected." />
 
           <div className="admin-section-subheading">
             <h3>Database storage</h3>

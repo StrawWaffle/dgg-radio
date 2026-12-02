@@ -160,7 +160,7 @@ export function stationOwnerName() {
 /** Every station, the main one first and the rest by age, with who runs it and what it is playing. */
 export async function listStations(
   db: Database = getDatabase(),
-): Promise<(Omit<StationListing, 'listenerCount'> & { id: string })[]> {
+): Promise<(Omit<StationListing, 'listenerCount' | 'site' | 'stream'> & { id: string })[]> {
   const rows = await db
     .select({
       id: stations.id,

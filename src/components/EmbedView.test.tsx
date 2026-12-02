@@ -27,6 +27,7 @@ function stationSnapshot(): StationSnapshot {
     revision: 1,
     onAir: true,
     listenerCount: 1,
+    listeners: { count: 1, site: 1, stream: 0, nicks: [], watching: [] },
     settings: {
       description: '',
       maxDurationSeconds: 1_800,

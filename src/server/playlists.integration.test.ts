@@ -1,3 +1,4 @@
+import { listenersView } from './presence';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { sql } from 'drizzle-orm';
@@ -5,6 +6,9 @@ import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from './auth';
 import { testConnectionString } from './test-support';
+
+/** Nobody named: [n] people with the page open. */
+const onSite = (n: number) => listenersView({ site: n, onSite: [], nicks: [], watchers: [] });
 
 process.env.DATABASE_URL ??= 'postgresql://unused';
 process.env.APP_ORIGIN ??= 'http://localhost:4321';
@@ -436,7 +440,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     await queuePlaylistTrack(MAIN_STATION_ID, playlistId, saved.id, owner, db);
 
     // Into their own queue only: it plays once they join the station's queue.
-    const seen = await getStationSnapshot(MAIN_STATION_ID, owner, 1, db);
+    const seen = await getStationSnapshot(MAIN_STATION_ID, owner, onSite(1), db);
     expect(seen.myQueue.map(({ media }) => media.id)).toEqual([saved.id]);
     expect(seen.current).toBeNull();
     expect((await getPlaylist(playlistId, owner.id, db)).tracks).toHaveLength(1);
@@ -746,7 +750,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     expect(started).toEqual({ status: 'started', total: 1 });
     expect(await settledQueueJob(owner.id)).toMatchObject({ state: 'done', added: 1, label: 'Driving' });
     // The track requested first is still waiting, since nobody joined the queue to play it.
-    expect((await getStationSnapshot(MAIN_STATION_ID, owner, 1, db)).myQueue.map(({ media }) => media.id)).toEqual([
+    expect((await getStationSnapshot(MAIN_STATION_ID, owner, onSite(1), db)).myQueue.map(({ media }) => media.id)).toEqual([
       duplicate.id,
       eligible.id,
     ]);

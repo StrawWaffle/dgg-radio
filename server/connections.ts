@@ -176,6 +176,17 @@ export class ConnectionRegistry<Client> {
     return ids;
   }
 
+  /** The signed-in people with this station open on a listening socket, by name. */
+  signedInNames(stationId: string): string[] {
+    const names = new Map<string, string>();
+    for (const connection of this.connections.values()) {
+      if (connection.stationId === stationId && connection.userId && connection.username && LISTENER_KINDS.includes(connection.kind)) {
+        names.set(connection.userId, connection.username);
+      }
+    }
+    return [...names.values()];
+  }
+
   /** Signed-in people in one station, who are the ones a skip ratio counts, or across every station. */
   eligibleVoterCount(stationId?: string): number {
     const users = new Set<string>();
@@ -199,6 +210,7 @@ export class ConnectionRegistry<Client> {
       connections: [...this.connections.values()].map((connection) => ({
         kind: connection.kind,
         username: connection.username,
+        listening: connection.listening,
         connectedAt: connection.connectedAt.toISOString(),
       })),
     };
