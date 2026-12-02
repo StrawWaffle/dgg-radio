@@ -6,6 +6,26 @@
 export const MAX_LISTENER_NAMES = 500;
 
 /**
+ * Who a station's listeners list names: `nicks` listen on the site; `watching`
+ * are chatters watching the stream the station follows on destiny.gg (its
+ * stream-watch channel), without anyone already in `nicks`. `count` is both.
+ */
+export function listenersView(nicks: readonly string[], watchers: readonly string[]) {
+  const listening = new Set(nicks.map((nick) => nick.toLowerCase()));
+  const watching = [...new Set(watchers)]
+    .filter((nick) => !listening.has(nick.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.localeCompare(b))
+    .slice(0, MAX_LISTENER_NAMES);
+  return {
+    count: nicks.length + watching.length,
+    nicks: [...nicks],
+    watching,
+    // A line between the lists, so moving from one to the other moves the tag.
+    tag: listenersTag([...nicks, '', ...watching]),
+  };
+}
+
+/**
  * A short fingerprint of a listeners list (FNV-1a over the sorted names), so a
  * client polling the revision learns that the list changed without fetching it.
  */

@@ -220,14 +220,19 @@ Public, 60 a minute per address, `Cache-Control: public, max-age=10`, no
 query (one slug lookup).
 
 ```json
-{ "count": 3, "nicks": ["Acorn", "MoonPie", "pinecone42"] }
+{ "count": 4, "nicks": ["Acorn", "MoonPie", "pinecone42"], "watching": ["zebra"] }
 ```
 
 The signed-in people playing this station right now who let it show: their
 DGG Radio names, which are their destiny.gg nicks. Sorted without regard to
 case, one entry per person however many tabs they have, at most 500. Snoozed
 ("Silent until next track") counts as listening; paused or stopped doesn't,
-and neither does anyone signed out. `count` is the length of `nicks`, not the
+and neither does anyone signed out. `watching` are the chatters destiny.gg's chat says are watching the stream
+the station follows (its stream-watch channel, set in the admin's OBS tab,
+such as a Kick channel playing the radio), from chat's whole user list, not
+only those who spoke; anyone already in `nicks` is left out, and it's empty
+when the station follows no channel or nobody is on it. That is public in
+destiny.gg chat already. `count` is both lists together, not the
 header's listener count (that one counts every open station tab, signed in or
 not, playing or paused).
 
@@ -239,8 +244,8 @@ sends `false`. The API keeps the flag with the socket, in memory only: never
 in the database, never logged. A socket that closes, or stops answering the
 API's ping (sent every 30 s), takes its name off the list within a minute.
 
-The Glorp card asks for the names when the revision's `listeners.tag` moves,
-and marks those nicks in chat.
+The Glorp card asks for the names when the revision's `listeners.tag` moves
+(the tag covers both lists), and marks those nicks in chat.
 
 ## Voting
 

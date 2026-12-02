@@ -230,9 +230,11 @@ const operationsSnapshot = vi.fn(() => ({
   },
 }));
 const listenerNames = vi.fn((_stationId: string): string[] => []);
+const streamWatcherNames = vi.fn((_stationId: string): string[] => []);
 const app = createApp({
   listenerCount: () => 1,
   listenerNames,
+  streamWatcherNames,
   eligibleVoterCount: () => 3,
   operationsSnapshot,
   onStationChanged,
@@ -607,7 +609,7 @@ describe('the station revision', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       revision: 42,
-      listeners: { count: 2, tag: listenersTag(['MoonPie', 'Pinecone42']) },
+      listeners: { count: 2, tag: listenersTag(['MoonPie', 'Pinecone42', '']) },
     });
     expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(stationRevisionBySlug).toHaveBeenCalledWith('main');
@@ -636,10 +638,20 @@ describe('the station listeners', () => {
     const response = await app.request('/api/stations/main/listeners');
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ count: 2, nicks: ['MoonPie', 'Pinecone42'] });
+    expect(await response.json()).toEqual({ count: 2, nicks: ['MoonPie', 'Pinecone42'], watching: [] });
     expect(response.headers.get('Cache-Control')).toBe('public, max-age=10');
     expect(listenerNames).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001');
     expect(getSessionUser).not.toHaveBeenCalled();
+  });
+
+  it("adds the chatters watching the station's stream, once each", async () => {
+    listenerNames.mockReturnValueOnce(['MoonPie']);
+    streamWatcherNames.mockReturnValueOnce(['zebra', 'moonpie', 'Acorn', 'Acorn']);
+
+    const response = await app.request('/api/stations/main/listeners');
+
+    expect(await response.json()).toEqual({ count: 3, nicks: ['MoonPie'], watching: ['Acorn', 'zebra'] });
+    expect(streamWatcherNames).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000001');
   });
 
   it('answers 404 for a station that does not exist', async () => {

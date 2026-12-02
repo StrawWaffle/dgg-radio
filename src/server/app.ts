@@ -156,7 +156,7 @@ import {
 import { getModerationLog } from './moderation';
 import { QueupError, refreshArchive } from './queup';
 import { limitPerAddress, limitPerUser } from './rate-limit';
-import { listenersTag } from './presence';
+import { listenersView } from './presence';
 import { exportCsv, exportFilename, EXPORTS } from './export';
 import { getStorageSnapshot } from './storage';
 import {
@@ -174,6 +174,8 @@ interface AppDependencies {
   listenerCount: (stationId?: string) => number;
   /** The signed-in people playing a station who let it show, sorted and capped. In memory only. */
   listenerNames: (stationId: string) => string[];
+  /** Chatters watching the stream the station follows on destiny.gg, by nick. */
+  streamWatcherNames: (stationId: string) => string[];
   eligibleVoterCount: (stationId: string) => number;
   operationsSnapshot: () => ProcessSnapshot;
   /** Tells one station's sockets it changed, or every station's when none is named. */
@@ -516,16 +518,23 @@ export function createApp(dependencies: AppDependencies) {
       // Who is listening, as a count and a tag that moves when the names do,
       // so the Glorp card fetches the names only when they change. Read from
       // memory: no query.
-      const names = dependencies.listenerNames(found.stationId);
-      return context.json({ revision: found.revision, listeners: { count: names.length, tag: listenersTag(names) } });
+      const { count, tag } = listenersView(
+        dependencies.listenerNames(found.stationId),
+        dependencies.streamWatcherNames(found.stationId),
+      );
+      return context.json({ revision: found.revision, listeners: { count, tag } });
     })
     // Signed-in listeners who are playing this station and let it show (the
     // station page's "Show me as listening"), by name. Public, like a chat's
     // user list; kept in memory with their sockets, never stored or logged.
     .get('/api/stations/:slug/listeners', limitPerAddress('listeners', 60), inStation, (context) => {
       context.header('Cache-Control', 'public, max-age=10');
-      const nicks = dependencies.listenerNames(context.get('stationId'));
-      return context.json({ count: nicks.length, nicks });
+      const stationId = context.get('stationId');
+      const { count, nicks, watching } = listenersView(
+        dependencies.listenerNames(stationId),
+        dependencies.streamWatcherNames(stationId),
+      );
+      return context.json({ count, nicks, watching });
     })
     // Public, but a signed-in viewer is looked up anyway so the page can tell
     // whether it is showing someone their own profile.

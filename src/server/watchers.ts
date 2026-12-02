@@ -231,6 +231,15 @@ class WatchTracker {
     this.stopChat();
   }
 
+  /**
+   * The chatters watching the channel one station follows, by nick: everyone in
+   * chat's roster whose embed is that channel, not only those who spoke.
+   */
+  watchingNicks(stationId: string): string[] {
+    const channel = this.followed.get(stationId);
+    return channel && this.chat ? this.chat.watchers(channel).map((watcher) => watcher.nick) : [];
+  }
+
   /** Who is watching the channel one station follows. */
   snapshot(stationId: string): WatchersSnapshot {
     const channel = this.followed.get(stationId);
