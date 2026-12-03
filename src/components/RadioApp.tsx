@@ -15,6 +15,7 @@ import type { QueueJobProgress } from '../shared/contracts';
 import CataloguePage from './CataloguePage';
 import CommunityPage from './CommunityPage';
 import GlorpPage from './GlorpPage';
+import { SessionContext } from './sessionContext';
 import MediaPlayer, { nextYouTubeVideoId, type PlayerControl } from './MediaPlayer';
 import { windowStatus, type PlayerReport } from './listenEmbedProtocol';
 import { useOpenerRemote } from './useOpenerRemote';
@@ -176,6 +177,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   return (
     <NavigateContext.Provider value={navigate}>
+      <SessionContext.Provider value={!station ? 'unknown' : station.me ? 'signed-in' : 'signed-out'}>
       <ToastProvider>
       <PreviewProvider onChange={setPreviewing}>
       <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
@@ -317,6 +319,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       </div>
       </PreviewProvider>
       </ToastProvider>
+      </SessionContext.Provider>
     </NavigateContext.Provider>
   );
 }

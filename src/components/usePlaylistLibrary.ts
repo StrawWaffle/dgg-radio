@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ApiErrorBody, LegacySaveResult, PlaylistLibrary } from '../shared/contracts';
+import { useSessionState } from './sessionContext';
 
 /**
  * What a save is pointed at. Nearly everything the station shows is a row in
@@ -39,6 +40,11 @@ export function usePlaylistLibrary(
   mediaIds: string[],
   enabled = true,
 ): PlaylistLibraryController {
+  // Signed out, there is no library to ask for (it would only answer 401);
+  // not yet known, it waits for the app to know.
+  const session = useSessionState();
+  const waiting = enabled && session === 'unknown';
+  const asking = enabled && session !== 'signed-out' && !waiting;
   const mediaKey = [...new Set(mediaIds)].sort().join(',');
   const [library, setLibrary] = useState<PlaylistLibrary>({ playlists: [], memberships: {} });
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
@@ -65,8 +71,9 @@ export function usePlaylistLibrary(
   );
 
   const refresh = useCallback(async () => {
-    if (!enabled) {
-      setSignedIn(null);
+    if (waiting) return;
+    if (!asking) {
+      setSignedIn(enabled ? false : null);
       setLibrary({ playlists: [], memberships: {} });
       setLoading(false);
       return;
@@ -88,7 +95,7 @@ export function usePlaylistLibrary(
     } finally {
       setLoading(false);
     }
-  }, [enabled, mediaKey, request]);
+  }, [asking, enabled, mediaKey, request, waiting]);
 
   useEffect(() => {
     void refresh();
