@@ -675,7 +675,8 @@ function StationPicker({
   value: string | null;
   onChange: (station: string | null) => void;
 }) {
-  const [stations, setStations] = useState<StationListing[]>([]);
+  // null until the list is in: the picker's place is held meanwhile.
+  const [stations, setStations] = useState<StationListing[] | null>(null);
 
   useEffect(() => {
     void fetch(`${apiUrl}/api/stations`)
@@ -684,6 +685,14 @@ function StationPicker({
       .catch(() => setStations([]));
   }, [apiUrl]);
 
+  if (!stations) {
+    return (
+      <label className="community-station" aria-hidden="true" style={{ visibility: 'hidden' }}>
+        Station
+        <select disabled />
+      </label>
+    );
+  }
   // One station is the whole site; a choice between it and itself is no choice.
   if (stations.length < 2) return null;
 
@@ -1450,7 +1459,9 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
   // the archive does not match still leaves the tab there, saying zero.
   const narrowed = Boolean(state.search || state.genre);
   const archiveHere = state.station === null || state.station === MAIN_STATION_SLUG;
-  const hasArchive = archiveHere && (archive.total > 0 || narrowed);
+  // While the archive is still loading, its tab is assumed to be there (the
+  // main station has one), so the page doesn't move when it arrives.
+  const hasArchive = archiveHere && (archive.loading || archive.total > 0 || narrowed);
   const active = hasArchive ? state.tab : 'station';
   const showing = active === 'station' ? station : archive;
   const total = showing.total;
@@ -1556,7 +1567,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             className={active === 'queup' ? 'is-active' : undefined}
             onClick={() => go({ tab: 'queup' })}
           >
-            QueUp <small>{archive.total.toLocaleString()}</small>
+            QueUp <small>{archive.loading ? '' : archive.total.toLocaleString()}</small>
           </button>
         </div>
       )}
@@ -1569,7 +1580,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
 
       {active === 'station' ? (
         <section
-          className="community-section history-section"
+          className={`community-section history-section${station.loading && station.entries.length === 0 ? ' is-loading' : ''}`}
           role={hasArchive ? 'tabpanel' : undefined}
           id="history-panel-station"
           aria-labelledby={hasArchive ? 'history-tab-station' : undefined}
@@ -1598,7 +1609,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
         </section>
       ) : (
         <section
-          className="community-section history-section legacy-section"
+          className={`community-section history-section legacy-section${archive.loading && archive.entries.length === 0 ? ' is-loading' : ''}`}
           role="tabpanel"
           id="history-panel-queup"
           aria-labelledby="history-tab-queup"

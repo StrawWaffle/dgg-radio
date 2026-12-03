@@ -930,3 +930,8 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* A history table on its way: holds the height of a page of rows. */
+.history-section.is-loading {
+  min-height: 60vh;
+}
