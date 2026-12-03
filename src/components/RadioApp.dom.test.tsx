@@ -812,6 +812,16 @@ describe('controlled from Glorp on destiny.gg', () => {
     expect(lastState()).toMatchObject({ volume: 0.15, muted: false });
   });
 
+  it("takes commands from DGG Radio's own player card, which opened this tab from another site's iframe", async () => {
+    window.history.replaceState(null, '', '/');
+    render(<RadioApp apiUrl={API} pagePath="/" />);
+    await screen.findByText('Playing Now');
+    send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.15 }, window.location.origin);
+    expect((within(player()).getByRole('slider', { name: 'Volume' }) as HTMLInputElement).value).toBe('15');
+    expect(screen.getByText('Connected to the player')).toBeDefined();
+    expect(screen.queryByText('Connected to Glorp')).toBeNull();
+  });
+
   it('ignores another site', async () => {
     window.history.replaceState(null, '', '/');
     render(<RadioApp apiUrl={API} pagePath="/" />);

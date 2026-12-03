@@ -100,6 +100,20 @@ function readFrom<T>(
  */
 export const OPENER_ORIGINS = ['https://www.destiny.gg', 'https://www.omniliberal.dev'] as const;
 
+/**
+ * Every origin the station page takes commands from: destiny.gg's (Glorp) and
+ * the site's own [ownOrigin], where DGG Radio's player card lives when another
+ * site embeds it (its iframe opens the station tab, so it is the opener).
+ */
+export function openerOrigins(ownOrigin: string): string[] {
+  return [...OPENER_ORIGINS, ownOrigin];
+}
+
+/** Whether a connected opener is Glorp (destiny.gg) rather than DGG Radio's player card. */
+export function isGlorpOrigin(origin: string): boolean {
+  return (OPENER_ORIGINS as readonly string[]).includes(origin);
+}
+
 /** How long the station counts its opener as connected after the last word from it. */
 export const OPENER_CONTACT_MS = 60_000;
 

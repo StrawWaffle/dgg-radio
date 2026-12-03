@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { DEFAULT_EMOTE, type StationLink, type StationListeners, type StationSnapshot } from '../shared/contracts';
 import { listenersSummary } from '../shared/listeners';
 import { userClass } from './flair';
+import { isGlorpOrigin } from './listenEmbedProtocol';
 import './SiteHeader.css';
 import { sitePath } from '../client/paths';
 
@@ -11,7 +12,8 @@ interface SiteHeaderProps {
   /** The station's own link, such as back to a community site. Nothing shows without one. */
   link?: StationLink | null;
   /** A destiny.gg tab with Glorp, which opened this one, has been in touch within the last minute. */
-  glorpConnected?: boolean;
+  /** The origin of the page controlling this tab (window mode), while connected. */
+  remoteFrom?: string | null;
 }
 
 interface SiteHeaderPresenceProps {
@@ -117,7 +119,7 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
   );
 }
 
-export default function SiteHeader({ children, link = null, glorpConnected = false }: SiteHeaderProps) {
+export default function SiteHeader({ children, link = null, remoteFrom = null }: SiteHeaderProps) {
   return (
     <header className="topbar">
       <div className="brand-block">
@@ -128,15 +130,24 @@ export default function SiteHeader({ children, link = null, glorpConnected = fal
             <span className="emote YAM" aria-hidden="true" />
             <span className="beta-badge">beta</span>
           </a>
-          {glorpConnected && (
-            <span
-              className="glorp-connected"
-              role="status"
-              title="The destiny.gg tab that opened this one can play, pause and set the volume here, through Glorp."
-            >
-              Connected to Glorp
-            </span>
-          )}
+          {remoteFrom !== null &&
+            (isGlorpOrigin(remoteFrom) ? (
+              <span
+                className="glorp-connected"
+                role="status"
+                title="The destiny.gg tab that opened this one can play, pause and set the volume here, through Glorp."
+              >
+                Connected to Glorp
+              </span>
+            ) : (
+              <span
+                className="glorp-connected"
+                role="status"
+                title="DGG Radio's player on another site opened this tab, and can play, pause and set the volume here."
+              >
+                Connected to the player
+              </span>
+            ))}
           {link && (
             <a
               className="station-header-link"

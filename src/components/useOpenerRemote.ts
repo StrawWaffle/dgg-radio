@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   LISTEN_PROTOCOL_VERSION,
   OPENER_CONTACT_MS,
-  OPENER_ORIGINS,
+  openerOrigins,
   checkWindowMessage,
   type WindowCommand,
   type WindowOutgoing,
@@ -27,6 +27,7 @@ interface OpenerRemoteOptions {
   onCommand: (command: Exclude<WindowCommand, { type: 'dgg-radio:get-state' | 'dgg-radio:skip-mine' }>) => void;
   /** Resolves with null when the skip was taken, or why not. */
   onSkipMine: () => Promise<string | null>;
+  /** Where commands may come from: destiny.gg's and this site's own (openerOrigins) by default. */
   allowedOrigins?: readonly string[];
 }
 
@@ -42,8 +43,8 @@ function liveOpener(): Window | null {
 }
 
 /**
- * Window mode: the station page controlled by the page that opened it, which
- * is Glorp on destiny.gg. Commands count only from the opener's tab (the
+ * Window mode: the station page controlled by the page that opened it: Glorp on
+ * destiny.gg, or DGG Radio's own player card on another site. Commands count only from the opener's tab (the
  * opener or a frame in it, such as bigscreen's chat) on an allowed origin.
  * The page tells the opener its state whenever it changes, and says hello
  * when it loads, on each new track, and every 30 seconds, so an opener that
@@ -59,9 +60,11 @@ export function useOpenerRemote({
   trackId,
   onCommand,
   onSkipMine,
-  allowedOrigins = OPENER_ORIGINS,
-}: OpenerRemoteOptions): { connected: boolean } {
+  allowedOrigins,
+}: OpenerRemoteOptions): { connected: boolean; from: string | null } {
   const [connected, setConnected] = useState(false);
+  /** The origin of the opener's last accepted command: Glorp's destiny.gg, or DGG Radio's own player card. */
+  const [from, setFrom] = useState<string | null>(null);
   const lastContact = useRef(Number.NEGATIVE_INFINITY);
   const lastHello = useRef(Number.NEGATIVE_INFINITY);
   const statusRef = useRef(status);
@@ -76,7 +79,7 @@ export function useOpenerRemote({
   const post = (message: WindowOutgoing) => {
     const opener = liveOpener();
     if (!opener) return;
-    for (const origin of allowedOrigins) {
+    for (const origin of allowedOrigins ?? openerOrigins(window.location.origin)) {
       try {
         opener.postMessage(message, origin);
       } catch {
@@ -114,7 +117,7 @@ export function useOpenerRemote({
     let lastVolumeNote = Number.NEGATIVE_INFINITY;
     const onMessage = (event: MessageEvent) => {
       const opener = liveOpener();
-      const check = checkWindowMessage(event, opener, allowedOrigins);
+      const check = checkWindowMessage(event, opener, allowedOrigins ?? openerOrigins(window.location.origin));
       if (!check) return;
       const type = String((event.data as { type: string }).type).slice(0, 40);
       if ('rejected' in check) {
@@ -128,6 +131,7 @@ export function useOpenerRemote({
         note(`accepted ${type} from ${event.origin}`);
       }
       lastContact.current = Date.now();
+      setFrom(event.origin);
       showConnected(true);
       // Answered to the opener, on the origin that asked, the only one allowed to hear it.
       const reply = (message: WindowOutgoing) => opener!.postMessage(message, event.origin);
@@ -161,5 +165,5 @@ export function useOpenerRemote({
   const statusKey = JSON.stringify(status);
   useEffect(() => post(stateMessage()), [statusKey]);
 
-  return { connected };
+  return { connected, from };
 }

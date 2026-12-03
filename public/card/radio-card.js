@@ -18,6 +18,8 @@ var DggRadioCard = (function () {
 
   // ---- requests
   var RADIO_API = "https://radio-api.strawwaffle.dev";
+  // The station's site, and its origin below (RADIO_ORIGIN): DGG Radio's own unless
+  // start is given another (site), as a local copy of the site is.
   var RADIO_SITE = "https://strawwaffle.dev/dgg-radio/";
   var RADIO_LOGIN = RADIO_API + "/api/auth/login";
   var RADIO_EVERY = 15000, RADIO_JITTER = 5000; // 15 to 20 s between revision checks
@@ -81,6 +83,25 @@ var DggRadioCard = (function () {
       if (body !== undefined) o.data = JSON.stringify(body);
       xhr(o);
     });
+  }
+  /**
+   * One request to DGG Radio's API with fetch, from a page: as [token]'s listener
+   * (an embed token, as a bearer token, and never the cookie), or with no token,
+   * as the cookie's, unless [cookie] is false (a frame on another site, where the
+   * cookie would let that site act for the listener unasked). Resolves as
+   * radioSend does.
+   */
+  function radioFetch(api, method, path, body, token, cookie) {
+    var headers = { accept: "application/json" };
+    if (method !== "GET") headers["content-type"] = "application/json";
+    if (token) headers.authorization = "Bearer " + token;
+    var init = { method: method, headers: headers, credentials: token || cookie === false ? "omit" : "include" };
+    if (body !== undefined) init.body = JSON.stringify(body);
+    return fetch(api + path, init).then(function (r) {
+      return r.text().then(function (text) {
+        return radioAnswer(r.status, text, "retry-after: " + (r.headers.get("retry-after") || ""));
+      });
+    }).catch(function () { return null; });
   }
   /** How long until another search fits the allowance; [times] the searches made, oldest first. */
   function radioSearchWait(times, now) {
@@ -654,7 +675,8 @@ var DggRadioCard = (function () {
     ".dgr-yt{color:var(--r-youtube)}.dgr-sc{color:var(--r-soundcloud)}" +
     ".dgr .dgr-primary{border-color:var(--r-accent);background:var(--r-accent);color:#fff}" +
     ".dgr .dgr-primary:hover:not(:disabled){border-color:var(--r-accent-hover);background:var(--r-accent-hover)}" +
-    ".dgr-foot{padding:10px 14px;font-size:13px}";
+    ".dgr-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;font-size:13px}" +
+    ".dgr .dgr-signout{height:26px;padding:0 8px;border-color:transparent;background:transparent;color:var(--r-muted);font-size:12px}.dgr-signout[hidden]{display:none}";
 
   // ---- the card's state
   // One card per page. opts: what start was given, with the defaults filled in.
@@ -731,9 +753,13 @@ var DggRadioCard = (function () {
    *   mount(card, panel): puts the card and the Queue panel on the page (by default
    *     both at the end of doc's body).
    *   slug, stationName: the station, and its name until the station answers.
+   *   site: the station's site, ending in a slash, where its tab opens and whose
+   *     messages count (https://strawwaffle.dev/dgg-radio/ by default).
    *   keep: what a card on another station handed over (handOver), to keep its tab.
    *   signIn: { href, onClick(event) } for the sign-in links; DGG Radio's own sign-in
-   *     in a new tab by default.
+   *     in a new tab by default; null for none (a page where signing in can't work).
+   *   signOut: { text, onClick() }, a button at the foot of the Queue panel while
+   *     signed in; none by default.
    *   prefs: { get(key), set(key, value) }, kept between visits: countSplit.
    *   log(text), logLines(), logTitle: the connection log, its last lines for the
    *     lamp's popover, and the first line of the copied log.
@@ -764,7 +790,8 @@ var DggRadioCard = (function () {
       wins: o.wins || [],
       mount: o.mount || function (card, panel) { doc.body.appendChild(card); doc.body.appendChild(panel); },
       stationName: o.stationName || "DGG Radio",
-      signIn: o.signIn || { href: RADIO_LOGIN },
+      signIn: o.signIn === null ? null : o.signIn || { href: RADIO_LOGIN },
+      signOut: o.signOut || null,
       prefs: o.prefs || radioMemoryPrefs(),
       log: o.log || noop,
       logLines: o.logLines || function () { return []; },
@@ -780,6 +807,10 @@ var DggRadioCard = (function () {
       onChange: o.onChange || noop,
       onLayout: o.onLayout || noop,
     };
+    if (o.site) {
+      RADIO_SITE = o.site;
+      RADIO_ORIGIN = new URL(o.site).origin;
+    }
     var slug = o.slug || "main", keep = o.keep, win = opts.win;
     if (!doc.getElementById("dgr-style")) {
       var st = doc.createElement("style"); st.id = "dgr-style"; st.textContent = RADIO_CSS;
@@ -848,6 +879,8 @@ var DggRadioCard = (function () {
       tabState: function () { return r === radio && radioRemoteLive(r.remote, Date.now()) ? r.remote.state : null; },
       /** Asks the station again now (the page came back, someone signed in). */
       refresh: function () { if (r === radio) r.poller.refresh(); },
+      /** A short line on the card for the listener (null clears it), as the card's own notices. */
+      say: function (text) { if (r === radio) radioSay(text, true); },
     };
     return handle;
   }
@@ -1235,7 +1268,7 @@ var DggRadioCard = (function () {
         "aria-label": "Save " + cur.media.title + " to a playlist", "aria-expanded": String(radio.pick), title: "Save to another playlist",
         onclick: function (e) { e.stopPropagation(); radio.pick = !radio.pick; radio.pop = false; radio.pickError = null; renderRadio(); } }, [radioIcon("chevron")]);
       actions.appendChild(el("span", { "class": "dgr-save" }, [heart, more]));
-    } else if (snap && !me) {
+    } else if (snap && !me && opts.signIn) {
       actions.appendChild(el("a", { "class": "dgr-signin", href: opts.signIn.href, target: "_blank", rel: "noopener", text: "Sign in to DGG Radio",
         title: "To vote, save and queue", onclick: radioSignIn }));
       actions.appendChild(el("button", { type: "button", "class": "dgr-refresh", text: "Refresh", title: "Look again, once you've signed in", onclick: function () { radio.poller.refresh(); } }));
@@ -1543,7 +1576,8 @@ var DggRadioCard = (function () {
           el("div", { "class": "dgr-part dgr-yours" }),
           el("div", { "class": "dgr-part dgr-next" }),
         ]),
-        el("div", { "class": "dgr-foot" }, [el("a", { "class": "dgr-site", target: "_blank", rel: "noopener" })]),
+        el("div", { "class": "dgr-foot" }, [el("a", { "class": "dgr-site", target: "_blank", rel: "noopener" }),
+          opts.signOut ? el("button", { type: "button", "class": "dgr-signout", text: opts.signOut.text, onclick: function () { opts.signOut.onClick(); } }) : null]),
       ]),
     ]);
     p._input = input;
@@ -1589,6 +1623,8 @@ var DggRadioCard = (function () {
     p.querySelector(".dgr-station-name").textContent = name;
     var site = p.querySelector(".dgr-site");
     site.href = radioStationUrl(radio.slug); site.textContent = radioOpenText(name, radio.slug);
+    var out = p.querySelector(".dgr-signout");
+    if (out) out.hidden = !me;
     if (radio.button) radio.button.classList.toggle("is-active", !p.hidden);
 
     var notes = p.querySelector(".dgr-notices");
@@ -1624,7 +1660,7 @@ var DggRadioCard = (function () {
 
     var signin = p.querySelector(".dgr-signin");
     signin.textContent = "";
-    if (snap && !me) {
+    if (snap && !me && opts.signIn) {
       signin.appendChild(el("p", {}, [el("a", { href: opts.signIn.href, target: "_blank", rel: "noopener", text: "Sign in to DGG Radio", onclick: radioSignIn }),
         " to add tracks and see your queue."]));
     }
@@ -1753,6 +1789,8 @@ var DggRadioCard = (function () {
     ORIGIN: RADIO_ORIGIN,
     // For a userscript's requests, with the manager's GM.xmlHttpRequest (send(xhr, method, path, body)).
     send: radioSend,
+    // For a page's requests: fetchSend(api, method, path, body, token or null, cookie (false: none)).
+    fetchSend: radioFetch,
     stationUrl: radioStationUrl,
     pixels: RADIO_PIXELS,
     pixelSvg: radioPixelSvg,

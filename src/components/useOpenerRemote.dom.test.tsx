@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 describe('the station page controlled by the window that opened it', () => {
-  it('says hello and its state to destiny.gg and the test site when it loads, and hello on each new track', () => {
+  it("says hello and its state to destiny.gg, the test site and the site's own player card when it loads, and hello on each new track", () => {
     const { rerender } = mount();
     expect(opener.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:hello', version: 1 }, DGG);
     expect(opener.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:hello', version: 1 }, TEST_SITE);
@@ -65,14 +65,14 @@ describe('the station page controlled by the window that opened it', () => {
       DGG,
     );
     const targets = new Set(opener.postMessage.mock.calls.map(([, origin]) => origin));
-    expect(targets).toEqual(new Set([DGG, TEST_SITE]));
+    expect(targets).toEqual(new Set([DGG, TEST_SITE, window.location.origin]));
 
     opener.postMessage.mockClear();
     rerender({ current: status(), track: 'q1' });
     expect(opener.postMessage).not.toHaveBeenCalled();
 
     rerender({ current: status({ track: { title: 'Next', artist: 'B', provider: 'soundcloud', mine: true } }), track: 'q2' });
-    expect(posted('dgg-radio:hello')).toHaveLength(2);
+    expect(posted('dgg-radio:hello')).toHaveLength(3); // one to each origin it may be on
     expect(posted('dgg-radio:state').at(-1)![0]).toMatchObject({ track: { title: 'Next', mine: true } });
   });
 

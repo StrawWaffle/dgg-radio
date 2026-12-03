@@ -120,7 +120,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   const owner = station?.myStationRole === 'owner';
   const playing = station?.current ?? null;
 
-  // Window mode: Glorp on destiny.gg, which opened this tab, may control the player.
+  // Window mode: the page that opened this tab may control the player: Glorp on
+  // destiny.gg, or DGG Radio's player card embedded on another site.
   const playerControl = useRef<PlayerControl>(null);
   const remoteStatus = windowStatus(station, playerReport);
   const remote = useOpenerRemote({
@@ -178,7 +179,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
       <PreviewProvider onChange={setPreviewing}>
       <QueueNoticeToast notice={station?.queueNotice ?? null} snapshot={station} />
       <div className={`radio-app${showsBar ? ' has-player-bar' : ''}`}>
-        <SiteHeader link={station?.settings.headerLink ?? null} glorpConnected={remote.connected}>
+        <SiteHeader link={station?.settings.headerLink ?? null} remoteFrom={remote.connected ? remote.from : null}>
           <SiteHeaderPresence
             connected={stationSlug === null ? undefined : connection.connected}
             listeners={station?.listeners ?? null}

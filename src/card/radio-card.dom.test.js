@@ -159,3 +159,50 @@ test('minimise, grip and layout: only where the page asks; stop takes the card a
   assert.strictEqual(document.getElementById('dgr-queue'), null);
   assert.strictEqual(card.snap(), null, 'a stopped card knows nothing');
 });
+
+test('on another site: no sign-in link where it cannot work, a sign-out at the Queue\'s foot, notices from the page', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(ME), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations, 'GET /api/playlists*': { playlists: [], memberships: {} } });
+  const out = [];
+  const card = Card.start({ request: server.request, signIn: null, signOut: { text: 'Disconnect this site', onClick: () => out.push(1) } });
+  await settle();
+  const button = card.panel.querySelector('.dgr-signout');
+  assert.strictEqual(button.textContent, 'Disconnect this site');
+  assert.strictEqual(button.hidden, false, 'shown while signed in');
+  button.click();
+  assert.deepStrictEqual(out, [1]);
+  card.say('The browser blocked it.');
+  assert.match(card.card.querySelector('.dgr-notice').textContent, /blocked it/);
+  card.stop();
+
+  const signedOut = api({ 'GET /api/stations/main': snapshot(null), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const again = Card.start({ request: signedOut.request, signIn: null, signOut: { text: 'Disconnect this site', onClick: () => {} } });
+  await settle();
+  assert.strictEqual(again.card.querySelector('.dgr-signin'), null, 'no sign-in link');
+  assert.strictEqual(again.panel.querySelector('.dgr-signin').textContent, '');
+  assert.strictEqual(again.panel.querySelector('.dgr-signout').hidden, true, 'nothing to sign out of');
+});
+
+test("fetchSend: a token as a bearer token without the cookie; the cookie otherwise, unless left out", async () => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    calls.push([url, init]);
+    return Promise.resolve(new Response('{"ok":true}', { status: 429, headers: { 'retry-after': '7' } }));
+  };
+  try {
+    const a = await Card.fetchSend('https://api.test', 'POST', '/api/queue/q1/vote', { value: 1 }, 'tok-0123456789abcdefghij');
+    await Card.fetchSend('https://api.test', 'GET', '/api/stations/main', undefined, null);
+    await Card.fetchSend('https://api.test', 'GET', '/api/stations/main', undefined, null, false);
+    assert.strictEqual(a.wait, 7000, 'Retry-After read');
+    const [vote, cookie, none] = calls;
+    assert.strictEqual(vote[0], 'https://api.test/api/queue/q1/vote');
+    assert.strictEqual(vote[1].headers.authorization, 'Bearer tok-0123456789abcdefghij');
+    assert.strictEqual(vote[1].credentials, 'omit');
+    assert.strictEqual(vote[1].body, '{"value":1}');
+    assert.strictEqual(cookie[1].credentials, 'include');
+    assert.strictEqual(cookie[1].headers.authorization, undefined);
+    assert.strictEqual(none[1].credentials, 'omit');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

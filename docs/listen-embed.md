@@ -1,4 +1,59 @@
-# Listen embed for other sites
+# Embeds for other sites
+
+## The player card
+
+```
+https://strawwaffle.dev/dgg-radio/embed/card/
+```
+
+DGG Radio's player card ([player-card.md](player-card.md)) for any site to frame:
+what's playing, votes, saving to playlists, the Queue (search, add, your
+queue, join or leave the rotation, up next) and the station picker. Listening
+happens in the station's own tab: **Open** on the card opens it, and the card
+then plays, pauses, snoozes and sets its volume from the frame (window mode,
+below). Another station is named as `?station=late-night`; one picked on the
+card is remembered in that browser.
+
+```html
+<iframe
+  src="https://strawwaffle.dev/dgg-radio/embed/card/"
+  title="DGG Radio"
+  width="420"
+  height="520"
+  style="border: 0"
+></iframe>
+```
+
+- **Size:** the card itself is about 170 pixels tall at 420 wide; the Queue
+  opens over the whole frame, so give it room: 480 to 560 pixels tall reads
+  well. At least 340 wide.
+- **Pop-ups:** the card opens the station tab and, for signing in, DGG Radio's
+  connect window. With a `sandbox` attribute, it needs at least
+  `allow-scripts allow-same-origin allow-popups`; without one nothing is needed.
+- **A Content-Security-Policy on your page** needs
+  `frame-src https://strawwaffle.dev`.
+
+### Signing in
+
+Any site may frame the card. A listener who wants to vote, save or queue from
+it presses **Sign in to DGG Radio** on the card, and DGG Radio asks them in a
+window of its own whether *your site* may use DGG Radio for them (it reads your
+site from the browser, not from anything you send). After **Allow**, the card on
+your site is signed in, in that browser, until they disconnect it from their
+DGG Radio profile. Details: [player-card.md](player-card.md#signing-in-on-another-site).
+
+Inside a frame the card never uses the listener's own DGG Radio sign-in (the
+cookie), so no page can act for a listener who hasn't said yes to it. A browser
+that doesn't tell a frame which site it's on (Firefox before 148) can't connect
+a site: the card stays signed out there and links to DGG Radio's own site.
+
+The card sends your page no messages and takes none; it controls only the
+station tab it opened.
+
+## The listen embed (being replaced by the card)
+
+`/embed/listen/` stays until Community Puzzle has moved to the card, then it
+goes away.
 
 A small DGG Radio player for another site to put in an iframe. It loads
 silent and starts only when the listener presses **Listen live**. It then
@@ -214,15 +269,17 @@ DGG Radio card opens the station and then plays, pauses and sets the volume
 from chat. No server is involved; it is postMessage between the two windows.
 
 - **Who may control it:** only the opener's tab (`window.opener`, or a frame
-  inside it, whose `top` is the opener), and only on `https://www.destiny.gg`
-  or `https://www.omniliberal.dev` (its test site). A frame counts because a
+  inside it, whose `top` is the opener), and only on `https://www.destiny.gg`,
+  `https://www.omniliberal.dev` (its test site) or DGG Radio's own origin (the
+  player card, whose frame on another site opens the tab). The header says
+  "Connected to Glorp" or "Connected to the player". A frame counts because a
   script in a frame that calls `top.open()` makes the top page the opener but
   posts from the frame: Glorp runs in bigscreen's chat frame and its card sits
   on the page around it.
   A message from any other window or origin, another version, or with a
   payload that doesn't validate is ignored. A page opened any other way
   (typed, a link with `noopener`) has no opener and takes no commands.
-- **What it sends:** to `window.opener`, addressed to those two origins by
+- **What it sends:** to `window.opener`, addressed to those origins by
   name, so the browser delivers it only if the opener is on one of them. The
   answer to a frame's command goes to the opener too, on the frame's origin.
 - **Console:** the page writes lines starting `[dgg-radio remote]`: window mode
