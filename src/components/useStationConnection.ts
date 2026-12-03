@@ -52,6 +52,8 @@ export function useStationConnection(apiUrl: string, slug: string | null, listen
   const currentSlug = useRef(slug);
   currentSlug.current = slug;
   const socketRef = useRef<WebSocket | null>(null);
+  /** When the snapshot was last asked for, by a notice, the poll or a page. */
+  const lastLoad = useRef(0);
   const listeningRef = useRef(listening);
   listeningRef.current = listening;
 
@@ -81,6 +83,7 @@ export function useStationConnection(apiUrl: string, slug: string | null, listen
 
   const refresh = useCallback(async () => {
     if (!slug) return;
+    lastLoad.current = Date.now();
     try {
       const station = await apiRequest<StationSnapshot>(`/api/stations/${slug}`);
       // An answer that arrives after a switch belongs to the station left behind.
@@ -102,7 +105,12 @@ export function useStationConnection(apiUrl: string, slug: string | null, listen
     if (!slug) return;
     setLoading(true);
     void refresh();
-    const fallbackPoll = window.setInterval(() => void refresh(), 15_000);
+    // While the socket is open its notices bring every change, so the poll only
+    // checks once a minute; while it is down, every 15 seconds.
+    const fallbackPoll = window.setInterval(() => {
+      const open = socketRef.current?.readyState === WebSocket.OPEN;
+      if (!open || Date.now() - lastLoad.current >= 60_000) void refresh();
+    }, 15_000);
     return () => window.clearInterval(fallbackPoll);
   }, [refresh, slug]);
 
