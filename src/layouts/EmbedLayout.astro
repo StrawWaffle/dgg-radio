@@ -9,6 +9,8 @@ interface Props {
 }
 
 const { title, documentClass = 'embed-document' } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+const apiOrigin = new URL(import.meta.env.PUBLIC_API_URL).origin;
 ---
 
 <!doctype html>
@@ -19,6 +21,9 @@ const { title, documentClass = 'embed-document' } = Astro.props;
     <meta name="robots" content="noindex" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>{title}</title>
+    <link rel="icon" type="image/png" href={`${base}/emotes/YAM.png`} />
+    <link rel="preconnect" href={apiOrigin} />
+    <link rel="preconnect" href="https://i.ytimg.com" />
     <!-- For an embed that needs a stylesheet of its own, such as the emote
          catalogue the watchers overlay draws from. -->
     <slot name="head" />
