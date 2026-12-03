@@ -17,6 +17,7 @@ import {
 import { embedConnectionKind } from './stationSocket';
 import { useStationSnapshot } from './useStationSnapshot';
 import './ListenEmbed.css';
+import { stageThumbnail } from '../client/thumbnails';
 
 const DEFAULT_VOLUME = 0.8;
 
@@ -189,7 +190,7 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
     <main className="listen-root" aria-label="DGG Radio">
       <div
         className="listen-stage"
-        style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
+        style={current?.media.thumbnailUrl ? { backgroundImage: `url(${stageThumbnail(current.media.thumbnailUrl)})` } : undefined}
       >
         {listening && current && (
           <MediaPlayer

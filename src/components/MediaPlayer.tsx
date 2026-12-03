@@ -4,6 +4,7 @@ import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts'
 import type { PlayerReport } from './listenEmbedProtocol';
 import GenreTags from './TrackGenres';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
+import { stageThumbnail } from '../client/thumbnails';
 
 interface YouTubePlayer {
   playVideo(): void;
@@ -876,7 +877,7 @@ export default function MediaPlayer({
       <section className={`embed-media embed-media-${provider}`} aria-label="Synchronized player">
         <div
           className={`embed-media-stage${ending ? ' embed-media-ending' : ''}`}
-          style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
+          style={current?.media.thumbnailUrl ? { backgroundImage: `url(${stageThumbnail(current.media.thumbnailUrl)})` } : undefined}
         >
           <div ref={mountRef} className="embed-media-provider" />
         </div>
@@ -891,7 +892,7 @@ export default function MediaPlayer({
     >
       <div
         className="player-stage"
-        style={current?.media.thumbnailUrl ? { backgroundImage: `url(${current.media.thumbnailUrl})` } : undefined}
+        style={current?.media.thumbnailUrl ? { backgroundImage: `url(${stageThumbnail(current.media.thumbnailUrl)})` } : undefined}
       >
         <div ref={mountRef} className="player-embed" aria-hidden={!playing} />
         {!current && (
