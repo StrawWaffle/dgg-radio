@@ -167,32 +167,32 @@
 .emote.Dancer {
   --emote-w: 32;
   --emote-h: 32;
-  background-image: url('/emotes/Dancer.gif');
+  background-image: url('/emotes/Dancer.webp');
 }
 
 .emote.GatoPls {
   --emote-w: 45;
   --emote-h: 38;
-  background-image: url('/emotes/GatoPls.png');
+  background-image: url('/emotes/GatoPls.webp');
 }
 
 .emote.Listening {
   --emote-w: 48;
   --emote-h: 33;
-  background-image: url('/emotes/Listening.png');
+  background-image: url('/emotes/Listening.webp');
 }
 
 .emote.RainbowPls {
   --emote-w: 32;
   --emote-h: 32;
-  background-image: url('/emotes/RainbowPls.png');
+  background-image: url('/emotes/RainbowPls.webp');
 }
 
 /* A 7144px strip of 188 frames, shown 38px at a time. */
 .emote.catJAM {
   --emote-w: 38;
   --emote-h: 30;
-  background-image: url('/emotes/catJAM.png');
+  background-image: url('/emotes/catJAM.webp');
   animation: catJAM-anim 6.5s steps(188) infinite;
 }
 

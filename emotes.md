@@ -19,9 +19,9 @@ Emotes animate in three different ways, and the difference decides how they can 
 
 ### Sprite sheets
 
-Some emotes are sprite sheets rather than self-animating image files. For example, `public/emotes/catJAM.png` contains 188 horizontal frames, while `public/emotes/RaveDoge.avif` is a 2,700-pixel-wide strip. The `.emote.catJAM` and `.emote.RaveDoge` rules in `public/emotes/emotes.css` animate them by changing `background-position` with keyframes. Rendering either file as a normal `<img>` will not reproduce that animation.
+Some emotes are sprite sheets rather than self-animating image files. For example, `public/emotes/catJAM.webp` contains 188 horizontal frames, while `public/emotes/RaveDoge.avif` is a 2,700-pixel-wide strip. The `.emote.catJAM` and `.emote.RaveDoge` rules in `public/emotes/emotes.css` animate them by changing `background-position` with keyframes. Rendering either file as a normal `<img>` will not reproduce that animation.
 
-The CSS snapshot is unmodified and its `background-image` declarations use the original hashed CDN filenames. Code that uses the local prefix-named assets must override those URLs with the public paths `/emotes/catJAM.png` and `/emotes/RaveDoge.avif`, while retaining the matching dimensions, animation, and keyframes from `public/emotes/emotes.css`.
+The CSS snapshot is unmodified and its `background-image` declarations use the original hashed CDN filenames. Code that uses the local prefix-named assets must override those URLs with the public paths `/emotes/catJAM.webp` and `/emotes/RaveDoge.avif`, while retaining the matching dimensions, animation, and keyframes from `public/emotes/emotes.css`.
 
 ### CSS transforms
 
@@ -38,6 +38,8 @@ Repeats are louder than singles. Rules under `:nth-of-type(2n)` add a rainbow `d
 ### What this project uses
 
 `src/styles/emotes.css` holds the rules for only the emotes this site renders, rewritten to point at the local `/emotes/` paths and to loop. That now covers the nine dancing and music emotes used as avatars, plus `MMMM`.
+
+Dancer, GatoPls, Listening and RainbowPls were GIF or APNG files, and catJAM a PNG strip; they are WebP now (animated, same frames and timing, about a third of the size), re-encoded from those files with ffmpeg's `libwebp_anim` at quality 80 and, for catJAM, sharp.
 
 Their declared sizes are the originals on purpose. `catJAM` and `RaveDoge` animate by stepping `background-position` across one long strip, so their frame offsets are tied to the declared width: changing `background-size`, or the width itself, would desynchronise every frame. Resizing one of these is only safe through a transform, which scales the painted result and leaves both the box and the offsets alone.
 
