@@ -219,3 +219,24 @@ test('compact: the row of actions alone, under a player that shows the track', a
   card.card.querySelector('.dgr-queue').click();
   assert.strictEqual(card.panel.hidden, false, 'the Queue opens');
 });
+
+test("QUEUE can be shown by the page: openQueue true keeps it closed here; the Queue alone opens and says it closed", async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(ME), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations, 'GET /api/playlists*': { playlists: [], memberships: {} } });
+  let asked = 0;
+  const strip = Card.start({ request: server.request, compact: true, openQueue: () => { asked++; return true; } });
+  await settle();
+  strip.card.querySelector('.dgr-queue').click();
+  assert.strictEqual(asked, 1);
+  assert.strictEqual(strip.panel.hidden, true, 'the page shows it, not this frame');
+  strip.stop();
+
+  const closed = [];
+  const alone = Card.start({ request: server.request, compact: true, onQueueClose: () => closed.push(1), openQueue: () => true });
+  await settle();
+  alone.card.hidden = true;
+  alone.openQueue();
+  assert.strictEqual(alone.panel.hidden, false, 'opened by the page, whatever openQueue says');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.strictEqual(alone.panel.hidden, true);
+  assert.deepStrictEqual(closed, [1]);
+});

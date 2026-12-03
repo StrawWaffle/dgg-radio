@@ -1,11 +1,74 @@
 ---
-import EmbedView from '../../components/EmbedView';
+import '@fontsource/vt323';
 import EmbedLayout from '../../layouts/EmbedLayout.astro';
 
 const apiUrl = import.meta.env.PUBLIC_API_URL;
 if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
 ---
 
-<EmbedLayout title="DGG Radio queue embed">
-  <EmbedView client:load apiUrl={apiUrl} mode="queue" />
+<!--
+  DGG Radio's Queue on its own, for a page that frames the listen embed to put
+  over its whole page when QUEUE is pressed there (docs/listen-embed.md,
+  "The Queue over your page"). The card's Queue panel, open, on a see-through
+  frame: its dimmed backdrop covers the page. Closing it (×, Esc, a click on
+  the backdrop) tells the page to take this frame away.
+-->
+<EmbedLayout title="DGG Radio queue" documentClass="queue-document">
+  <script is:inline src={`${base}/card/radio-card.js`}></script>
+  <div id="queue-config" data-api={apiUrl} data-base={base} hidden></div>
 </EmbedLayout>
+
+<script>
+  import { embedSignIn } from '../../client/embedSignIn';
+
+  const config = document.getElementById('queue-config')!.dataset;
+  const base = config.base!;
+  const auth = embedSignIn(config.api!, base);
+
+  // The page around this frame, the only one told the Queue closed.
+  const ancestors = window.location.ancestorOrigins;
+  const parentOrigin =
+    window.parent === window
+      ? null
+      : ancestors && ancestors.length > 0
+        ? ancestors[0]!
+        : document.referrer
+          ? new URL(document.referrer).origin
+          : null;
+
+  const asked = new URLSearchParams(window.location.search).get('station') ?? 'main';
+  type Card = { card: HTMLElement; openQueue(): void; refresh(): void; say(text: string | null): void };
+  const card = (DggRadioCard as unknown as { start(options: object): Card }).start({
+    request: auth.request,
+    site: `${window.location.origin}${base}/`,
+    slug: /^[a-z0-9][a-z0-9-]{1,31}$/.test(asked) ? asked : 'main',
+    compact: true,
+    fonts: false,
+    signIn: auth.signIn,
+    signOut: auth.signOut,
+    popupSite: (auth.site ?? window.location.origin).replace(/^https?:\/\//, ''),
+    onQueueClose() {
+      // The strip under the player looks again for what changed here.
+      auth.changed();
+      if (parentOrigin) window.parent.postMessage({ type: 'dgg-radio:close-queue', version: 1 }, parentOrigin);
+      else card.openQueue(); // On its own, there is nothing else to show.
+    },
+  });
+  auth.attach(card);
+  card.card.hidden = true;
+  card.openQueue();
+</script>
+
+<style is:global>
+  /* See-through, so the Queue's dimmed backdrop lies over the page around it. */
+  html.queue-document {
+    color-scheme: normal;
+  }
+
+  html.queue-document,
+  html.queue-document body {
+    margin: 0;
+    background: transparent;
+  }
+</style>

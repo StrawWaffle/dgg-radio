@@ -20,8 +20,9 @@ joins the track on air at the station's live position and follows the queue,
 from YouTube to SoundCloud and back. Listening needs no account.
 
 Under the player is the card's strip: the votes and the heart for the track on
-air, and **QUEUE**, which opens the card's Queue over the whole frame (search
-or paste a link to add, your queue, join or leave the rotation, up next).
+air, and **QUEUE**, which opens the card's Queue (search or paste a link to
+add, your queue, join or leave the rotation, up next) over the whole frame, or
+over your whole page if it shows it ([The Queue over your page](#the-queue-over-your-page)).
 Signed out, the strip offers **Sign in to DGG Radio** ([Signing in](#signing-in)).
 
 It was built for Community Puzzle (`https://play.dggtrivia.workers.dev`), the
@@ -144,6 +145,7 @@ frame.contentWindow.postMessage({ type: 'dgg-radio:get-state', version: 1 }, 'ht
 | `{ type: 'dgg-radio:get-state', version: 1 }` | Replies with one `dgg-radio:state`. Works at any time, so a page that missed `ready` can ask. |
 | `{ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 }` | Sets this listener's volume, from 0 to 1, and unmutes. A volume outside 0–1 is ignored. |
 | `{ type: 'dgg-radio:pause', version: 1 }` | Pauses this listener. It stays paused through track changes until Listen live is pressed again, which rejoins at the live position. |
+| `{ type: 'dgg-radio:host', version: 1, queue: true }` | Your page shows DGG Radio's Queue over itself ([The Queue over your page](#the-queue-over-your-page)): from now on QUEUE sends `open-queue` instead of opening inside the frame. Send it on `ready`. |
 
 There is no play command: browsers only start audio after a press inside the
 embed, so Listen live is the embed's own button.
@@ -153,6 +155,7 @@ embed, so Listen live is the embed's own button.
 | Message | When |
 | --- | --- |
 | `{ type: 'dgg-radio:ready', version: 1 }` | Once, when the embed can take commands. |
+| `{ type: 'dgg-radio:open-queue', version: 1, station: 'main' }` | QUEUE was pressed, after your page sent `host` with `queue: true`. Show the Queue frame for that station. |
 | `{ type: 'dgg-radio:state', version: 1, ... }` | In reply to `get-state`, and whenever the state, the track, the volume, mute, or listening changes. It is never sent on a timer and never reports the playback position. |
 
 A state message:
@@ -180,6 +183,48 @@ A state message:
 | `error` | A short reason when `state` is `error` or `offline`, otherwise `null`. |
 
 Each field is always present.
+
+## The Queue over your page
+
+A frame can only draw inside itself, so the embed's Queue opens inside your
+frame unless your page shows it over everything. To do that, put a second,
+see-through frame over your whole page when the embed asks, showing
+`/embed/queue/`: the card's Queue, already signed in as the embed is (they
+share the site's sign-in), on a dimmed backdrop. Closing it (×, Esc, or a click
+on the backdrop) sends your page `dgg-radio:close-queue` from that frame, and
+you take the frame away.
+
+```js
+const RADIO = 'https://strawwaffle.dev';
+let queueFrame = null;
+
+window.addEventListener('message', (event) => {
+  if (event.origin !== RADIO || event.data?.version !== 1) return;
+  const { type } = event.data;
+  // radioFrame: the listen embed's iframe.
+  if (type === 'dgg-radio:ready' && event.source === radioFrame.contentWindow) {
+    radioFrame.contentWindow.postMessage({ type: 'dgg-radio:host', version: 1, queue: true }, RADIO);
+  }
+  if (type === 'dgg-radio:open-queue' && event.source === radioFrame.contentWindow && !queueFrame) {
+    queueFrame = document.createElement('iframe');
+    queueFrame.title = 'DGG Radio queue';
+    queueFrame.src = `${RADIO}/dgg-radio/embed/queue/?station=${encodeURIComponent(event.data.station)}`;
+    queueFrame.style.cssText =
+      'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent';
+    document.body.append(queueFrame);
+  }
+  if (type === 'dgg-radio:close-queue' && queueFrame && event.source === queueFrame.contentWindow) {
+    queueFrame.remove();
+    queueFrame = null;
+  }
+});
+```
+
+- The Queue frame needs no `allow`; like the embed, a `sandbox` on it needs
+  `allow-scripts allow-same-origin allow-popups` (signing in opens a window).
+- Put it above everything on your page, the radio window included.
+- What changes in it (a track added, the rotation joined) shows in the embed's
+  strip at once when it closes.
 
 ## A minimal parent page
 

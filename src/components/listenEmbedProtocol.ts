@@ -27,8 +27,13 @@ const command = <T extends string>(type: T) =>
 const getStateCommand = command('dgg-radio:get-state');
 const setVolumeCommand = command('dgg-radio:set-volume').extend({ volume: z.number().min(0).max(1) });
 const pauseCommand = command('dgg-radio:pause');
+/**
+ * The framing page can show DGG Radio's Queue over its whole page (queue: true):
+ * from then on QUEUE asks it to (open-queue) instead of opening inside the frame.
+ */
+const hostCommand = command('dgg-radio:host').extend({ queue: z.boolean() });
 
-const commandSchema = z.discriminatedUnion('type', [getStateCommand, setVolumeCommand, pauseCommand]);
+const commandSchema = z.discriminatedUnion('type', [getStateCommand, setVolumeCommand, pauseCommand, hostCommand]);
 
 export type ListenCommand = z.infer<typeof commandSchema>;
 
@@ -65,6 +70,8 @@ export interface ListenStatus {
 
 export type ListenOutgoing =
   | { type: 'dgg-radio:ready'; version: typeof LISTEN_PROTOCOL_VERSION }
+  /** QUEUE was pressed, on a page that said it shows the Queue itself (host). */
+  | { type: 'dgg-radio:open-queue'; version: typeof LISTEN_PROTOCOL_VERSION; station: string }
   | ({ type: 'dgg-radio:state'; version: typeof LISTEN_PROTOCOL_VERSION } & ListenStatus);
 
 /**

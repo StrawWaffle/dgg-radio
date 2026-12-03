@@ -72,7 +72,12 @@ export interface EmbedSignIn {
   signOut: { text: string; onClick: () => void } | null;
   /** The card started with these, for the sign-in's notices and to look again once connected. */
   attach(card: CardHandle): void;
+  /** Tells this site's other frames of DGG Radio (the Queue over the page, the strip) to look again. */
+  changed(): void;
 }
+
+/** Between this site's frames of DGG Radio: one changed something, the others look again. */
+const CHANNEL = 'dgg-radio:embed';
 
 export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
   const framed = window.top !== window;
@@ -81,12 +86,28 @@ export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
   let card: CardHandle | null = null;
   let popup: Window | null = null;
 
-  let token: KeptToken | null = null;
+  const read = (): KeptToken | null => {
+    try {
+      const kept = JSON.parse(stored(TOKEN_KEY) ?? 'null') as KeptToken | null;
+      return kept && kept.site === site && typeof kept.token === 'string' && Date.parse(kept.expiresAt) > Date.now() ? kept : null;
+    } catch {
+      return null;
+    }
+  };
+  let token = read();
+  // Signed in or out in another of this site's frames (they share this storage).
+  window.addEventListener('storage', (event) => {
+    if (event.key !== TOKEN_KEY) return;
+    token = read();
+    card?.say(null);
+    card?.refresh();
+  });
+  let channel: BroadcastChannel | null = null;
   try {
-    const kept = JSON.parse(stored(TOKEN_KEY) ?? 'null') as KeptToken | null;
-    if (kept && kept.site === site && typeof kept.token === 'string' && Date.parse(kept.expiresAt) > Date.now()) token = kept;
+    channel = new BroadcastChannel(CHANNEL);
+    channel.onmessage = () => card?.refresh();
   } catch {
-    token = null;
+    channel = null;
   }
   const forget = () => {
     token = null;
@@ -146,6 +167,9 @@ export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
       : null,
     attach(started) {
       card = started;
+    },
+    changed() {
+      channel?.postMessage('changed');
     },
   };
 }

@@ -141,4 +141,17 @@ describe('the listen embed', () => {
     expect(screen.getByTestId('card')).toBeDefined();
     expect(cardProps.last).toMatchObject({ apiUrl: 'https://api.test', base: '/dgg-radio', stationSlug: 'main', trackId: 'Live Track' });
   });
+
+  it('opens the Queue in the frame until the framing page says it shows it, then asks the page', () => {
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
+    const openQueue = cardProps.last!.openQueue as () => boolean;
+    expect(openQueue()).toBe(false);
+    send({ type: 'dgg-radio:host', version: 1, queue: true }, 'https://evil.example');
+    expect(openQueue()).toBe(false);
+
+    send({ type: 'dgg-radio:host', version: 1, queue: true });
+    parent.postMessage.mockClear();
+    expect(openQueue()).toBe(true);
+    expect(parent.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:open-queue', version: 1, station: 'main' }, ORIGIN);
+  });
 });

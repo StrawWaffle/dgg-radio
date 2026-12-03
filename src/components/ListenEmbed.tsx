@@ -96,6 +96,15 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
     ...statusRef.current,
   });
 
+  /** The framing page said it shows the Queue over its whole page (dgg-radio:host). */
+  const hostsQueue = useRef(false);
+  /** QUEUE on the strip: the framing page shows it, when it said it would; true when it was asked. */
+  const openQueue = () => {
+    if (!hostsQueue.current) return false;
+    post({ type: 'dgg-radio:open-queue', version: LISTEN_PROTOCOL_VERSION, station: stationSlug });
+    return true;
+  };
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const command = readCommand(event, window.parent === window ? null : window.parent, parentOrigins);
@@ -105,6 +114,8 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
         setMuted(false);
       } else if (command.type === 'dgg-radio:pause') {
         setListening(false);
+      } else if (command.type === 'dgg-radio:host') {
+        hostsQueue.current = command.queue;
       } else {
         // Answered to the origin that asked, the only one allowed to hear it.
         (event.source as Window).postMessage(stateMessage(), event.origin);
@@ -183,7 +194,13 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
         )}
       </div>
 
-      <ListenCard apiUrl={apiUrl} base={base} stationSlug={stationSlug} trackId={current?.id ?? null} />
+      <ListenCard
+        apiUrl={apiUrl}
+        base={base}
+        stationSlug={stationSlug}
+        trackId={current?.id ?? null}
+        openQueue={openQueue}
+      />
 
       <div className="listen-bar">
         <button

@@ -782,6 +782,10 @@ var DggRadioCard = (function () {
    *   onChange(): anything the page may show of the card changed (the snapshot, who's
    *     listening, the card shown or hidden).
    *   onLayout(): the card was drawn again or changed size; the page places it.
+   *   openQueue(): QUEUE was pressed. Returns true when the page shows the Queue
+   *     itself (another frame of the card over the whole page), false to open it
+   *     here as usual.
+   *   onQueueClose(): the Queue panel was closed.
    * Returns the card's handle (see the end of start).
    */
   function start(o) {
@@ -813,6 +817,8 @@ var DggRadioCard = (function () {
       onListeners: o.onListeners || noop,
       onChange: o.onChange || noop,
       onLayout: o.onLayout || noop,
+      openQueue: o.openQueue || null,
+      onQueueClose: o.onQueueClose || noop,
     };
     if (o.site) {
       RADIO_SITE = o.site;
@@ -886,6 +892,8 @@ var DggRadioCard = (function () {
       tabState: function () { return r === radio && radioRemoteLive(r.remote, Date.now()) ? r.remote.state : null; },
       /** Asks the station again now (the page came back, someone signed in). */
       refresh: function () { if (r === radio) r.poller.refresh(); },
+      /** Opens the Queue panel (a page that shows only the Queue opens it at once). */
+      openQueue: function () { if (r === radio) { var own = opts.openQueue; opts.openQueue = null; openRadioQueue(); opts.openQueue = own; } },
       /** A short line on the card for the listener (null clears it), as the card's own notices. */
       say: function (text) { if (r === radio) radioSay(text, true); },
     };
@@ -1604,6 +1612,8 @@ var DggRadioCard = (function () {
   }
   function openRadioQueue() {
     if (!radio || !radio.panel.hidden) return;
+    // The page shows the Queue somewhere bigger than this card's own page (another frame over it).
+    if (opts.openQueue && opts.openQueue()) return;
     radio.pick = false;
     radio.panel.hidden = false;
     radio.poller.refresh();
@@ -1615,6 +1625,7 @@ var DggRadioCard = (function () {
   function closeRadioQueue() {
     if (!radio || radio.panel.hidden) return;
     radio.panel.hidden = true;
+    opts.onQueueClose();
     renderRadio();
     try { radio.button.focus({ preventScroll: true }); } catch (e) { /* the card is minimised */ }
   }

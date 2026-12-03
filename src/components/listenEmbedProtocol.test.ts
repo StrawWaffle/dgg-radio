@@ -25,6 +25,12 @@ describe('listen embed commands', () => {
       volume: 0.3,
     });
     expect(readCommand(message({ type: 'dgg-radio:pause', version: 1 }), parent, [ORIGIN])?.type).toBe('dgg-radio:pause');
+    expect(readCommand(message({ type: 'dgg-radio:host', version: 1, queue: true }), parent, [ORIGIN])).toEqual({
+      type: 'dgg-radio:host',
+      version: 1,
+      queue: true,
+    });
+    expect(readCommand(message({ type: 'dgg-radio:host', version: 1, queue: 'yes' }), parent, [ORIGIN])).toBeNull();
   });
 
   it('ignores other origins, other windows, other versions and bad payloads', () => {
