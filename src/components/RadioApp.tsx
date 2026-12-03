@@ -272,7 +272,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
                 <a
                   className="player-station-link"
                   href={stationPath(station.station.slug)}
-                  aria-label={`${station.station.name}: the station's page`}
+                  title={station.station.name}
                 >
                   <RadioTower size={15} aria-hidden="true" />
                   <span>{station.station.name}</span>
