@@ -296,6 +296,76 @@ function ChatCheck({ profile, apiUrl }: { profile: UserProfile; apiUrl: string }
   );
 }
 
+interface ConnectedSite {
+  site: string;
+  connectedAt: string;
+}
+
+/**
+ * Sites you let use DGG Radio's player card for you (embed tokens), each with
+ * a way to disconnect it in every browser. Shown only on your own profile,
+ * and only once there is one.
+ */
+function ConnectedSites({ apiUrl }: { apiUrl: string }) {
+  const [sites, setSites] = useState<ConnectedSite[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${apiUrl}/api/auth/connections`, { credentials: 'include' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { sites: ConnectedSite[] } | null) => {
+        if (!cancelled && body) setSites(body.sites);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [apiUrl]);
+
+  async function disconnect(site: string) {
+    setBusy(site);
+    setNotice(null);
+    try {
+      const response = await fetch(`${apiUrl}/api/auth/connections`, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ site }),
+      });
+      if (!response.ok) throw new Error();
+      setSites((current) => (current ?? []).filter((entry) => entry.site !== site));
+    } catch {
+      setNotice('That site is still connected. Try again in a moment.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!sites || sites.length === 0) return null;
+  return (
+    <section className="community-section">
+      <div className="community-section-heading">
+        <h2>Connected sites</h2>
+        <span>They can vote, save and manage your queue with DGG Radio's player</span>
+      </div>
+      <ul className="connected-sites">
+        {sites.map((entry) => (
+          <li key={entry.site}>
+            <span>{entry.site.replace(/^https:\/\//, '')}</span>
+            <small>Connected {formatDate(entry.connectedAt)}</small>
+            <button type="button" disabled={busy !== null} onClick={() => void disconnect(entry.site)}>
+              {busy === entry.site ? 'Disconnecting…' : 'Disconnect'}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {notice && <p className="community-error" role="alert">{notice}</p>}
+    </section>
+  );
+}
+
 function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string }) {
   const { stats } = profile;
   const library = usePlaylistLibrary(apiUrl, profile.history.map(({ media }) => media.id));
@@ -333,6 +403,7 @@ function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string
         </div>
         <HistoryTable entries={profile.history} showRequester={false} library={library} />
       </section>
+      {profile.isSelf && <ConnectedSites apiUrl={apiUrl} />}
     </>
   );
 }

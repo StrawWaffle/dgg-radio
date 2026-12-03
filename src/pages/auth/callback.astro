@@ -41,7 +41,11 @@ const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
     })
       .then(async (response) => {
         if (response.ok) {
-          window.location.replace(`${base}/`);
+          // A page that sent the listener here to sign in (embed/connect) asked to come back.
+          const back = sessionStorage.getItem('dgg-radio:return');
+          sessionStorage.removeItem('dgg-radio:return');
+          const ours = `${window.location.origin}${base}/`;
+          window.location.replace(back && back.startsWith(ours) ? back : `${base}/`);
           return;
         }
         const body = await response.json().catch(() => null);

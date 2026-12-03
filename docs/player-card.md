@@ -42,6 +42,51 @@ open below the card), and readers for the snapshot, the server's clock offset,
 
 One card runs per page; starting another stops the first.
 
+## Signing in on another site
+
+A card in another site's iframe doesn't get DGG Radio's session cookie wherever
+the browser blocks third-party cookies (Safari, Firefox, Brave, private windows,
+Chrome with them blocked). So the card on another site signs in with a token of
+its own, which the listener gives that site once:
+
+1. The card opens `https://strawwaffle.dev/dgg-radio/embed/connect/` in a popup
+   on the listener's click. The popup is a top-level page on DGG Radio's own
+   site, where the cookie works; signed out, it runs the usual Destiny sign-in
+   and comes back.
+2. It reads which site to connect from the card's own window, its opener (same
+   origin, so readable): the last of `location.ancestorOrigins`, the top page
+   around the card. Not from the address, so a page that isn't DGG Radio's card
+   can't open it to get a token, and the listener is always asked about the
+   site they are really on. It refuses to work inside a frame, where a page
+   around it could trick the click.
+3. It asks "Let *site* use DGG Radio as *you*?" and on Allow asks the API for a
+   token (`POST /api/auth/embed-token { site }`, made from the cookie). It hands
+   the token to the card with `postMessage`, addressed to DGG Radio's origin
+   only, and closes:
+
+   ```js
+   { type: 'dgg-radio:connected', version: 1, site, token, expiresAt, username }
+   { type: 'dgg-radio:connect-cancelled', version: 1 }
+   ```
+
+4. The card keeps the token in its own storage, which the browser keeps apart
+   for each site it is embedded in, and sends it as `Authorization: Bearer
+   <token>`. It uses a token only while the top page is the site it was given
+   for.
+
+An embed token is a session of its own (`sessions.site`), kept as long as a
+sign-in (30 days). It reaches only what the card does (`EMBED_ROUTES` in
+`src/server/app.ts`): reading the station, voting, saving to playlists,
+searching, and the listener's own queue. Anything else answers
+`403 EMBED_NOT_ALLOWED`; a token can't make another token, nor reach account,
+moderation, station settings or admin routes. A request with a bearer token is
+never also judged by its cookie, and the cookie never takes an embed token.
+
+Listeners see and disconnect their connected sites on their own profile
+("Connected sites"; `GET` and `DELETE /api/auth/connections`), which ends that
+site's tokens in every browser. `EMBED_BLOCKED_SITES` in the API's environment
+(origins, comma-separated) stops a site's tokens working for everyone.
+
 ## Tests
 
 `src/card/radio-card.test.js` runs its parts that need no page (requests and

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -8,7 +8,7 @@ import { getDatabase, type Database } from './db/client';
 import { enqueueChatCheck } from './chat';
 import { resolveFlair } from './flair';
 import { oauthLoginTransactions, sessions, users } from './db/schema';
-import { getAdminUsernames, getEnv, type ServerEnv } from './env';
+import { getAdminUsernames, getEnv, getEmbedBlockedSites, type ServerEnv } from './env';
 
 const SESSION_COOKIE = 'dgg_radio_session';
 const LOGIN_TTL_MS = 5 * 60 * 1_000;
@@ -222,25 +222,69 @@ export function setSessionCookie(context: Context, token: string, expiresAt: Dat
   });
 }
 
+/**
+ * Signs out. With a bearer token (the player card on another site) only that
+ * token ends; otherwise the listener's own sign-in, and its cookie goes.
+ */
 export async function clearSession(context: Context, db: Database = getDatabase()): Promise<void> {
+  const bearer = readBearerToken(context);
+  if (bearer !== null) {
+    await db.delete(sessions).where(and(eq(sessions.tokenHash, sha256Hex(bearer)), isNotNull(sessions.site)));
+    return;
+  }
   const token = getCookie(context, SESSION_COOKIE);
   if (token) {
-    await db.delete(sessions).where(eq(sessions.tokenHash, sha256Hex(token)));
+    await db.delete(sessions).where(and(eq(sessions.tokenHash, sha256Hex(token)), isNull(sessions.site)));
   }
   deleteCookie(context, SESSION_COOKIE, { path: '/' });
 }
 
+/** The token of an `Authorization: Bearer` header, or null when there's none. */
+export function readBearerToken(context: Context): string | null {
+  const header = context.req.header('Authorization');
+  const match = header ? /^Bearer\s+([A-Za-z0-9_-]{20,200})$/.exec(header.trim()) : null;
+  return match ? match[1]! : null;
+}
+
+/**
+ * Who sent the request: by an embed token when it carries one (and then only
+ * by that), else by the listener's own sign-in cookie. A request that sends a
+ * bearer token is never also judged by its cookie.
+ */
 export async function getSessionUser(
   context: Context,
   db: Database = getDatabase(),
 ): Promise<AuthenticatedUser | null> {
+  if (context.req.header('Authorization') !== undefined) {
+    const bearer = readBearerToken(context);
+    return bearer ? getEmbedUserByToken(bearer, db) : null;
+  }
   const token = getCookie(context, SESSION_COOKIE);
   return token ? getSessionUserByToken(token, db) : null;
 }
 
+/** The listener's own sign-in (a cookie's token; never an embed token). */
 export async function getSessionUserByToken(
   token: string,
   db: Database = getDatabase(),
+): Promise<AuthenticatedUser | null> {
+  return findSessionUser(token, null, db);
+}
+
+/** An embed token's listener, unless its site has been blocked since. */
+export async function getEmbedUserByToken(
+  token: string,
+  db: Database = getDatabase(),
+  env: ServerEnv = getEnv(),
+): Promise<AuthenticatedUser | null> {
+  return findSessionUser(token, getEmbedBlockedSites(env), db);
+}
+
+/** [blocked] null: the listener's own sign-in; a set: an embed token, from a site not in it. */
+async function findSessionUser(
+  token: string,
+  blocked: Set<string> | null,
+  db: Database,
 ): Promise<AuthenticatedUser | null> {
   const [result] = await db
     .select({
@@ -254,13 +298,78 @@ export async function getSessionUserByToken(
       topEmote: users.topEmote,
       dggRoles: users.dggRoles,
       dggFeatures: users.dggFeatures,
+      site: sessions.site,
     })
     .from(sessions)
     .innerJoin(users, eq(sessions.userId, users.id))
-    .where(and(eq(sessions.tokenHash, sha256Hex(token)), gt(sessions.expiresAt, new Date())))
+    .where(
+      and(
+        eq(sessions.tokenHash, sha256Hex(token)),
+        gt(sessions.expiresAt, new Date()),
+        blocked === null ? isNull(sessions.site) : isNotNull(sessions.site),
+      ),
+    )
     .limit(1);
 
-  return result ?? null;
+  if (!result) return null;
+  const { site, ...user } = result;
+  if (blocked !== null && (site === null || blocked.has(site))) return null;
+  return user;
+}
+
+/**
+ * A site that may ask for an embed token: an origin alone (scheme, host and
+ * port, nothing after), on https, or on http for a local address while the API
+ * itself runs on http. Returns it as the browser writes origins, or null.
+ */
+export function embedSiteOrigin(value: string, env: ServerEnv = getEnv()): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.origin !== value) return null;
+  if (url.protocol === 'https:') return url.origin;
+  const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  return url.protocol === 'http:' && local && !env.APP_ORIGIN.startsWith('https://') ? url.origin : null;
+}
+
+/**
+ * An embed token for [site], made after the listener said yes on DGG Radio's
+ * own page: a session of its own, tied to the site, kept as long as a sign-in.
+ */
+export async function createEmbedToken(
+  userId: string,
+  site: string,
+  db: Database = getDatabase(),
+): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomToken();
+  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), lt(sessions.expiresAt, new Date())));
+  await db.insert(sessions).values({ tokenHash: sha256Hex(token), userId, expiresAt, site });
+  return { token, expiresAt };
+}
+
+/** The sites a listener has connected and not disconnected, newest first. */
+export async function listEmbedSites(
+  userId: string,
+  db: Database = getDatabase(),
+): Promise<{ site: string; connectedAt: Date; expiresAt: Date }[]> {
+  const rows = await db
+    .select({ site: sessions.site, connectedAt: max(sessions.createdAt), expiresAt: max(sessions.expiresAt) })
+    .from(sessions)
+    .where(and(eq(sessions.userId, userId), isNotNull(sessions.site), gt(sessions.expiresAt, new Date())))
+    .groupBy(sessions.site)
+    .orderBy(desc(max(sessions.createdAt)));
+  return rows.flatMap((row) =>
+    row.site && row.connectedAt && row.expiresAt ? [{ site: row.site, connectedAt: row.connectedAt, expiresAt: row.expiresAt }] : [],
+  );
+}
+
+/** Ends every embed token a listener gave [site], in every browser. */
+export async function revokeEmbedSite(userId: string, site: string, db: Database = getDatabase()): Promise<void> {
+  await db.delete(sessions).where(and(eq(sessions.userId, userId), eq(sessions.site, site)));
 }
 
 export function readSessionTokenFromCookieHeader(cookieHeader: string | undefined): string | null {

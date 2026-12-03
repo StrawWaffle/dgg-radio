@@ -11,6 +11,9 @@ process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 vi.mock('./auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auth')>()),
   getSessionUser: vi.fn(),
+  createEmbedToken: vi.fn(async () => ({ token: 'embed-token-0123456789abcdef', expiresAt: new Date('2027-01-02T00:00:00.000Z') })),
+  listEmbedSites: vi.fn(async () => []),
+  revokeEmbedSite: vi.fn(async () => {}),
 }));
 
 vi.mock('./station', async (importOriginal) => ({
@@ -104,7 +107,7 @@ vi.mock('./watcher-embeds', () => ({
   updateWatcherEmbedSettings: vi.fn(),
 }));
 
-const { getSessionUser } = await import('./auth');
+const { createEmbedToken, getSessionUser, revokeEmbedSite } = await import('./auth');
 const { setUserRole } = await import('./admins');
 const { reorderRules } = await import('./rules');
 const { getStorageSnapshot } = await import('./storage');
@@ -594,6 +597,76 @@ describe('the origin a write may come from', () => {
       expect(await response.json()).toMatchObject({ error: { code: 'INVALID_ORIGIN' } });
     }
     expect(moveMyTracks).not.toHaveBeenCalled();
+  });
+});
+
+describe("a site's embed token", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getSessionUser).mockResolvedValue(user('admin'));
+  });
+
+  const bearer = { Authorization: 'Bearer embed-token-0123456789abcdef', Origin: 'http://localhost:4321' };
+
+  it('reaches what the player card does', async () => {
+    const moved = await app.request('/api/queue/order', {
+      method: 'PATCH',
+      headers: { ...bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [QUEUE_ID], to: 1 }),
+    });
+    expect(moved.status).toBe(200);
+    expect((await app.request('/api/me', { headers: bearer })).status).toBe(200);
+  });
+
+  it("reaches nothing else, even for an admin's token, and does nothing", async () => {
+    for (const [method, path] of [
+      ['GET', '/api/users'],
+      ['GET', '/api/admins'],
+      ['PUT', '/api/stations/main/settings'],
+      ['POST', '/api/queue/x/skip'],
+      ['POST', '/api/stations/main/current/skip'],
+      ['POST', '/api/auth/embed-token'],
+      ['GET', '/api/auth/connections'],
+      ['DELETE', '/api/auth/connections'],
+      ['POST', '/api/playlists/import'],
+      ['DELETE', '/api/playlists/p1'],
+      ['GET', '/api/exports/users'],
+    ] as const) {
+      const response = await app.request(path, { method, headers: { ...bearer, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}' });
+      expect(response.status, `${method} ${path}`).toBe(403);
+      expect(await response.json()).toMatchObject({ error: { code: 'EMBED_NOT_ALLOWED' } });
+    }
+    expect(getSessionUser).not.toHaveBeenCalled();
+    expect(createEmbedToken).not.toHaveBeenCalled();
+  });
+
+  it('may be sent across origins (CORS allows the header)', async () => {
+    const response = await app.request('/api/me', {
+      method: 'OPTIONS',
+      headers: { Origin: 'http://localhost:4321', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    });
+    expect(response.headers.get('Access-Control-Allow-Headers')?.toLowerCase()).toContain('authorization');
+  });
+
+  it("is made for a site from the listener's own sign-in, for an origin only", async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    const made = await request('/api/auth/embed-token', 'POST', { site: 'http://localhost:4321' });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({ token: 'embed-token-0123456789abcdef', site: 'http://localhost:4321', me: { username: 'radio_user' } });
+    expect(createEmbedToken).toHaveBeenCalledWith(USER_ID, 'http://localhost:4321');
+    for (const site of ['https://example.com/page', 'not a site', 'http://example.com']) {
+      const refused = await request('/api/auth/embed-token', 'POST', { site });
+      expect(refused.status, site).toBe(400);
+    }
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request('/api/auth/embed-token', 'POST', { site: 'http://localhost:4321' })).status).toBe(401);
+    expect(createEmbedToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("disconnects a site for the signed-in listener", async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    expect((await request('/api/auth/connections', 'DELETE', { site: 'https://play.dggtrivia.workers.dev' })).status).toBe(200);
+    expect(revokeEmbedSite).toHaveBeenCalledWith(USER_ID, 'https://play.dggtrivia.workers.dev');
   });
 });
 

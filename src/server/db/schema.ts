@@ -159,6 +159,12 @@ export const sessions = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Null for the listener's own sign-in (the cookie). Otherwise the origin of a
+     * site the listener let use DGG Radio's player card for them (an embed
+     * token, sent as a bearer token and good only for what the card does).
+     */
+    site: text('site'),
   },
   (table) => [
     uniqueIndex('sessions_token_hash_unique').on(table.tokenHash),

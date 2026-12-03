@@ -47,6 +47,14 @@ const envSchema = z
     /** Where the browser is sent to authorize. */
     DGG_AUTHORIZE_ORIGIN: providerOrigin,
     ADMIN_DGG_USERNAMES: z.string().default(''),
+    /**
+     * Sites whose embed tokens stop working, as origins separated by commas
+     * (`https://example.com,https://other.example`). Any site may embed the
+     * player card and ask listeners to let it act for them; this is how one
+     * that abuses that is shut out, without waiting for every listener to
+     * disconnect it.
+     */
+    EMBED_BLOCKED_SITES: z.string().default(''),
     YOUTUBE_API_KEY: z.string().min(1),
     /**
      * How YouTube is searched. `innertube` (the default) reads YouTube's own
@@ -99,6 +107,15 @@ export function getAdminUsernames(env: ServerEnv): Set<string> {
   return new Set(
     env.ADMIN_DGG_USERNAMES.split(',')
       .map((username) => username.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/** EMBED_BLOCKED_SITES as a set of origins. */
+export function getEmbedBlockedSites(env: ServerEnv): Set<string> {
+  return new Set(
+    env.EMBED_BLOCKED_SITES.split(',')
+      .map((site) => site.trim().replace(/\/+$/, ''))
       .filter(Boolean),
   );
 }

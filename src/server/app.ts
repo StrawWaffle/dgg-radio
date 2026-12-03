@@ -43,7 +43,11 @@ import {
   clearSession,
   completeAuthorization,
   createAuthorizationUrl,
+  createEmbedToken,
+  embedSiteOrigin,
   getSessionUser,
+  listEmbedSites,
+  revokeEmbedSite,
   setSessionCookie,
   type AuthenticatedUser,
 } from './auth';
@@ -87,7 +91,7 @@ import {
   getUserProfile,
   listHistory,
 } from './community';
-import { getEnv } from './env';
+import { getEmbedBlockedSites, getEnv } from './env';
 import { enqueueLegacyPlay, listLegacyHistory } from './legacy';
 import { MediaLookupError, searchMedia, withYouTubeDefinitions } from './media';
 import {
@@ -197,6 +201,42 @@ const callbackSchema = z.object({
   code: z.string().min(1),
   state: z.string().length(64),
 });
+
+const embedSiteSchema = z.object({ site: z.string().min(1).max(300) });
+
+/**
+ * What an embed token may do: what DGG Radio's player card does on another
+ * site, and nothing else. Reading the station, voting, saving the track on air
+ * to a playlist, searching, and the listener's own queue (add, take back,
+ * reorder, join or leave the rotation, "Keep my spot?", dismiss its notices).
+ * Every other route answers a bearer token with EMBED_NOT_ALLOWED, so a token
+ * a site holds can never reach account settings, moderation, station settings
+ * or admin, nor make another token.
+ */
+const EMBED_ROUTES: [method: string, path: RegExp][] = [
+  ['GET', /^\/api\/me$/],
+  ['POST', /^\/api\/auth\/logout$/],
+  ['GET', /^\/api\/stations$/],
+  ['GET', /^\/api\/stations\/[^/]+$/],
+  ['GET', /^\/api\/stations\/[^/]+\/(?:revision|listeners)$/],
+  ['GET', /^\/api\/search$/],
+  ['GET', /^\/api\/playlists$/],
+  ['POST', /^\/api\/playlists$/],
+  ['PUT', /^\/api\/playlists\/[^/]+\/tracks\/[^/]+$/],
+  ['DELETE', /^\/api\/playlists\/[^/]+\/tracks\/[^/]+$/],
+  ['POST', /^\/api\/queue\/[^/]+\/vote$/],
+  ['POST', /^\/api\/stations\/[^/]+\/queue$/],
+  ['POST', /^\/api\/queue\/withdraw$/],
+  ['PATCH', /^\/api\/queue\/order$/],
+  ['PUT', /^\/api\/stations\/[^/]+\/queue\/seat$/],
+  ['DELETE', /^\/api\/stations\/[^/]+\/queue\/seat$/],
+  ['POST', /^\/api\/stations\/[^/]+\/queue\/still-here$/],
+  ['DELETE', /^\/api\/queue\/[^/]+\/notice$/],
+];
+
+export function embedRouteAllowed(method: string, path: string): boolean {
+  return EMBED_ROUTES.some(([m, pattern]) => m === method && pattern.test(path));
+}
 
 const idParamSchema = z.object({ id: z.uuid() });
 const onAirSchema = z.object({ onAir: z.boolean() });
@@ -339,10 +379,21 @@ export function createApp(dependencies: AppDependencies) {
     cors({
       origin: env.APP_ORIGIN,
       credentials: true,
-      allowHeaders: ['Content-Type'],
+      allowHeaders: ['Content-Type', 'Authorization'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     }),
   );
+  // An embed token (Authorization) reaches only what the player card does.
+  app.use('/api/*', async (context, next) => {
+    if (
+      context.req.method !== 'OPTIONS' &&
+      context.req.header('Authorization') !== undefined &&
+      !embedRouteAllowed(context.req.method, context.req.path)
+    ) {
+      return context.json(errorBody('EMBED_NOT_ALLOWED', "A site's DGG Radio connection can't do that."), 403);
+    }
+    await next();
+  });
   app.use('/api/*', async (context, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(context.req.method)) {
       if (!isTrustedOrigin(context.req.header('Origin'), env.APP_ORIGIN)) {
@@ -513,6 +564,33 @@ export function createApp(dependencies: AppDependencies) {
     })
     .post('/api/auth/logout', async (context) => {
       await clearSession(context);
+      return context.json({ ok: true });
+    })
+    // A site embedding the player card asks DGG Radio's connect page, opened on
+    // the listener's click, for a token of its own. Only the listener's own
+    // sign-in (the cookie, on DGG Radio's page) makes one: a bearer token never
+    // reaches here (EMBED_ROUTES).
+    .post('/api/auth/embed-token', requireUser, zValidator('json', embedSiteSchema), async (context) => {
+      const site = embedSiteOrigin(context.req.valid('json').site);
+      if (!site) return context.json(errorBody('INVALID_SITE', 'That is not a site that can connect.'), 400);
+      if (getEmbedBlockedSites(env).has(site)) {
+        return context.json(errorBody('SITE_BLOCKED', 'DGG Radio has blocked this site from connecting.'), 403);
+      }
+      const user: AuthenticatedUser = context.get('user');
+      const { token, expiresAt } = await createEmbedToken(user.id, site);
+      captureServerEvent(user.id, 'embed_site_connected', { site });
+      return context.json({ token, expiresAt: expiresAt.toISOString(), site, me: toStationUser(user) });
+    })
+    .get('/api/auth/connections', requireUser, async (context) => {
+      const user: AuthenticatedUser = context.get('user');
+      const sites = await listEmbedSites(user.id);
+      return context.json({
+        sites: sites.map((s) => ({ site: s.site, connectedAt: s.connectedAt.toISOString(), expiresAt: s.expiresAt.toISOString() })),
+      });
+    })
+    .delete('/api/auth/connections', requireUser, zValidator('json', embedSiteSchema), async (context) => {
+      const user: AuthenticatedUser = context.get('user');
+      await revokeEmbedSite(user.id, context.req.valid('json').site);
       return context.json({ ok: true });
     })
     .get('/api/stations/:slug', inStation, async (context) => {

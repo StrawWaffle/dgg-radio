@@ -1,0 +1,204 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+const apiUrl = import.meta.env.PUBLIC_API_URL;
+if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+---
+
+<!--
+  Lets a site that embeds DGG Radio's player card act for the listener
+  (docs/player-card.md, "Signing in on another site"). Opened by the card from
+  inside that site's iframe, on a click; asks the listener, then hands the card
+  a token of its own by postMessage and closes.
+-->
+<BaseLayout title="Connect a site — DGG Radio" description="Let a site use DGG Radio's player for you.">
+  <main class="connect">
+    <h1>Connect to DGG Radio</h1>
+    <p class="connect__status" id="status" role="status">Checking…</p>
+    <section class="connect__ask" id="ask" hidden>
+      <p>
+        Let <strong id="site"></strong> use DGG Radio as <strong id="who"></strong>?
+      </p>
+      <p class="connect__muted">Its DGG Radio player could then:</p>
+      <ul>
+        <li>vote on the track that's playing, and save it to your playlists or a new one</li>
+        <li>search, and add tracks to your queue</li>
+        <li>reorder or take back your tracks, and join or leave the rotation</li>
+      </ul>
+      <p class="connect__muted">
+        Nothing else: not your account, your settings or anything a moderator does. Disconnect it any
+        time from your profile on DGG Radio.
+      </p>
+      <div class="connect__buttons">
+        <button type="button" class="connect__allow" id="allow">Allow</button>
+        <button type="button" id="cancel">Don't allow</button>
+      </div>
+    </section>
+    <button type="button" class="connect__allow" id="signin" hidden>Sign in with Destiny</button>
+  </main>
+</BaseLayout>
+
+<script is:inline define:vars={{ apiUrl, base }}>
+  const status = document.getElementById('status');
+  const ask = document.getElementById('ask');
+  const signIn = document.getElementById('signin');
+  const RETURN_KEY = 'dgg-radio:return';
+
+  function stop(message) {
+    status.textContent = message;
+    status.hidden = false;
+    ask.hidden = true;
+    signIn.hidden = true;
+  }
+
+  /**
+   * The site to connect: the top page around the player card that opened this
+   * window. The card is on this same origin, so its window can be read here;
+   * the site is taken from the browser rather than from the address, and a
+   * page that isn't the card can't open this to get a token.
+   */
+  function openerSite() {
+    try {
+      const opener = window.opener;
+      if (!opener || opener.location.origin !== window.location.origin) return null;
+      const ancestors = opener.location.ancestorOrigins;
+      if (!ancestors || ancestors.length === 0) return null;
+      return { opener, site: ancestors[ancestors.length - 1] };
+    } catch {
+      return null;
+    }
+  }
+
+  function send(opener, message) {
+    opener.postMessage(Object.assign({ version: 1 }, message), window.location.origin);
+  }
+
+  async function start() {
+    // In a frame, a page around it could trick the listener into clicking Allow.
+    if (window.top !== window) return stop('This page only works in a window of its own.');
+    const found = openerSite();
+    if (!found) {
+      return stop(
+        "Open this from DGG Radio's player on the site you want to connect. If you did, this browser doesn't tell DGG Radio which site that is; use DGG Radio's own site instead.",
+      );
+    }
+    const { opener, site } = found;
+    let me = null;
+    try {
+      const response = await fetch(`${apiUrl}/api/me`, { credentials: 'include' });
+      me = response.ok ? (await response.json()).me : null;
+    } catch {
+      return stop("DGG Radio isn't answering. Try again in a moment.");
+    }
+    if (!me) {
+      status.textContent = 'Sign in to DGG Radio first.';
+      signIn.hidden = false;
+      signIn.onclick = () => {
+        // The sign-in comes back here (auth/callback), in this same window, which keeps its opener.
+        sessionStorage.setItem(RETURN_KEY, window.location.href);
+        window.location.href = `${apiUrl}/api/auth/login`;
+      };
+      return;
+    }
+    document.getElementById('site').textContent = site.replace(/^https:\/\//, '');
+    document.getElementById('site').title = site;
+    document.getElementById('who').textContent = me.username;
+    status.hidden = true;
+    ask.hidden = false;
+    document.getElementById('cancel').onclick = () => {
+      send(opener, { type: 'dgg-radio:connect-cancelled' });
+      window.close();
+    };
+    document.getElementById('allow').onclick = async () => {
+      document.getElementById('allow').disabled = true;
+      try {
+        const response = await fetch(`${apiUrl}/api/auth/embed-token`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ site }),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.token) return stop(body?.error?.message ?? "That didn't work. Try again from the player.");
+        if (opener.closed) return stop('The player was closed. Connect again from the site.');
+        send(opener, { type: 'dgg-radio:connected', site: body.site, token: body.token, expiresAt: body.expiresAt, username: body.me.username });
+        stop('Connected. You can close this window.');
+        window.close();
+      } catch {
+        stop("DGG Radio isn't answering. Try again in a moment.");
+      }
+    };
+  }
+
+  start();
+</script>
+
+<style>
+  .connect {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    max-width: 28rem;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+  }
+
+  .connect h1 {
+    margin: 0;
+    font-family: var(--font-display, inherit);
+    font-weight: 400;
+  }
+
+  .connect p,
+  .connect ul {
+    margin: 0;
+  }
+
+  .connect ul {
+    padding-left: 1.2rem;
+  }
+
+  .connect__status,
+  .connect__muted {
+    color: var(--muted);
+  }
+
+  .connect__ask {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .connect__ask[hidden],
+  .connect button[hidden],
+  .connect__status[hidden] {
+    display: none;
+  }
+
+  .connect__buttons {
+    display: flex;
+    gap: 0.6rem;
+  }
+
+  .connect button {
+    background: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    padding: 0.5rem 1rem;
+  }
+
+  .connect .connect__allow {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .connect button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+</style>

@@ -875,3 +875,52 @@
 .community-station select {
   padding: 0.35rem 0.5rem;
 }
+
+/* Sites you let use the player card for you, on your own profile. */
+.connected-sites {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connected-sites li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 2.6rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.connected-sites li > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connected-sites small {
+  color: var(--muted);
+}
+
+.connected-sites button {
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.7rem;
+}
+
+.connected-sites button:hover:not(:disabled) {
+  background: var(--line);
+}
+
+.connected-sites button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
