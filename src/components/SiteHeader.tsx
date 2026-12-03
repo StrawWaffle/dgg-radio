@@ -124,7 +124,7 @@ export default function SiteHeader({ children, link = null, remoteFrom = null }:
     <header className="topbar">
       <div className="brand-block">
         <div className="brand-row">
-          <a className="brand" href={sitePath('/player')} aria-label="DGG Radio home">
+          <a className="brand" href={sitePath('/player')}>
             <span className="emote pepeJAM" aria-hidden="true" />
             <span>DGG Radio</span>
             <span className="emote YAM" aria-hidden="true" />
