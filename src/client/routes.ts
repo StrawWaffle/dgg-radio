@@ -9,7 +9,7 @@ import { stationSlugFromPath } from './station';
  */
 export type AppRoute =
   | { view: 'station'; slug: string }
-  | { view: 'stations' | 'stats' | 'history' | 'playlists' | 'profile' | 'track' | 'artist' };
+  | { view: 'stations' | 'stats' | 'history' | 'playlists' | 'profile' | 'track' | 'artist' | 'glorp' };
 
 export type AppView = AppRoute['view'];
 
@@ -21,6 +21,7 @@ const EXACT: Record<string, AppView> = {
   '/stats': 'stats',
   '/history': 'history',
   '/playlists': 'playlists',
+  '/glorp': 'glorp',
   // The bare shells, which say themselves that they need an id.
   '/profile': 'profile',
   '/track': 'track',
@@ -58,6 +59,7 @@ const TITLES: Record<AppView, string> = {
   stats: 'Stats · DGG Radio',
   history: 'History · DGG Radio',
   playlists: 'Playlists · DGG Radio',
+  glorp: 'In destiny.gg chat · DGG Radio',
   // These three name what they show once it has loaded.
   profile: 'Listener profile · DGG Radio',
   track: 'Track · DGG Radio',

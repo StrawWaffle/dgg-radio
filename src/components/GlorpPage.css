@@ -1,0 +1,89 @@
+.glorp-main {
+  width: min(1040px, calc(100% - 32px));
+  margin: 32px auto 56px;
+}
+
+.glorp-main h1 {
+  margin: 0 0 12px;
+  font-size: 38px;
+}
+
+.glorp-lede {
+  max-width: 44rem;
+  margin: 0 0 32px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  line-height: 1.55;
+}
+
+/* Words beside their picture on a wide screen, above it on a narrow one. */
+.glorp-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  padding: 24px 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 860px) {
+  .glorp-section {
+    grid-template-columns: minmax(0, 1fr) 420px;
+    align-items: start;
+    gap: 36px;
+  }
+}
+
+.glorp-text h2 {
+  margin: 0 0 10px;
+  font-size: 26px;
+  font-weight: 400;
+}
+
+.glorp-text p,
+.glorp-text li {
+  max-width: 40rem;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.glorp-text p {
+  margin: 0 0 12px;
+}
+
+.glorp-text ol {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.glorp-text li + li {
+  margin-top: 6px;
+}
+
+.glorp-shot {
+  margin: 0;
+}
+
+.glorp-shot img {
+  display: block;
+  width: 100%;
+  max-width: 620px;
+  height: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+}
+
+.glorp-shot figcaption {
+  margin-top: 8px;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.glorp-more {
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}

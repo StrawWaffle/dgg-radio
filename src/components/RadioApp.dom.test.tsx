@@ -248,17 +248,18 @@ describe('moving between the listener pages', () => {
     link.remove();
   });
 
-  it('points the station footer at Glorp, for listening along from destiny.gg chat', async () => {
+  it('points the station footer at the Glorp page, which the shell shows with the player still on', async () => {
     window.history.replaceState(null, '', '/');
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Playing Now');
-    const link = screen.getByRole('link', { name: 'Get Glorp →' });
-    expect(link.getAttribute('href')).toBe('https://strawwaffle.dev/glorp/#userscript');
-    expect(link.getAttribute('target')).toBe('_blank');
+    const link = screen.getByRole('link', { name: 'How it works →' });
+    expect(link.getAttribute('href')).toMatch(/\/glorp$/);
     expect(link.closest('footer')?.textContent).toContain('a community userscript not made by destiny.gg');
 
-    fireEvent.click(screen.getByRole('link', { name: 'History' }));
-    await waitFor(() => expect(screen.queryByRole('link', { name: 'Get Glorp →' })).toBeNull());
+    fireEvent.click(link);
+    await screen.findByRole('heading', { name: 'DGG Radio in destiny.gg chat' });
+    expect(window.location.pathname).toMatch(/\/glorp$/);
+    expect(screen.queryByRole('link', { name: 'How it works →' })).toBeNull();
   });
 
   it('offers a signed-in listener "Show me as listening", on until turned off, and tells the socket when it is off', async () => {

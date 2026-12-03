@@ -14,6 +14,7 @@ import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import type { QueueJobProgress } from '../shared/contracts';
 import CataloguePage from './CataloguePage';
 import CommunityPage from './CommunityPage';
+import GlorpPage from './GlorpPage';
 import MediaPlayer, { nextYouTubeVideoId, type PlayerControl } from './MediaPlayer';
 import { windowStatus, type PlayerReport } from './listenEmbedProtocol';
 import { useOpenerRemote } from './useOpenerRemote';
@@ -295,9 +296,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
               In destiny.gg chat? Glorp, a community userscript not made by destiny.gg, adds a DGG Radio card to
               chat with the current track, votes, saving and your queue. It uses your sign-in here, and the music
               still plays on this page.{' '}
-              <a href="https://strawwaffle.dev/glorp/#userscript" target="_blank" rel="noopener">
-                Get Glorp →
-              </a>
+              <a href={sitePath('/glorp')}>How it works →</a>
             </p>
             {station?.me && (
               <label className="station-show-listening">
@@ -458,5 +457,7 @@ function View({
     case 'track':
     case 'artist':
       return <CataloguePage apiUrl={apiUrl} kind={route.view} />;
+    case 'glorp':
+      return <GlorpPage />;
   }
 }

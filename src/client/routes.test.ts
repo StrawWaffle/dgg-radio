@@ -10,6 +10,7 @@ describe('which listener page a path is', () => {
     expect(routeFor('/stats')).toEqual({ view: 'stats' });
     expect(routeFor('/stations')).toEqual({ view: 'stations' });
     expect(routeFor('/playlists')).toEqual({ view: 'playlists' });
+    expect(routeFor('/glorp')).toEqual({ view: 'glorp' });
     expect(routeFor('/profile/Alice')).toEqual({ view: 'profile' });
     expect(routeFor('/track/youtube/abc')).toEqual({ view: 'track' });
     expect(routeFor('/artist/soundcloud/someone')).toEqual({ view: 'artist' });
