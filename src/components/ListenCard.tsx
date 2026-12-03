@@ -42,6 +42,7 @@ export default function ListenCard({ apiUrl, base, stationSlug, trackId, openQue
       signOut: auth.signOut,
       popupSite: (auth.site ?? window.location.origin).replace(/^https?:\/\//, ''),
       openQueue: () => openQueueRef.current(),
+      onPreview: auth.previewing,
       mount(cardElement: HTMLElement, panel: HTMLElement) {
         host.appendChild(cardElement);
         document.body.appendChild(panel);

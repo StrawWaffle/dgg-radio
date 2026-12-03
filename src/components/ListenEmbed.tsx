@@ -1,5 +1,6 @@
 import { AlertTriangle, ExternalLink, Pause, Play, RotateCw, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CHANNEL, type EmbedChannelMessage } from '../client/embedSignIn';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import ListenCard from './ListenCard';
@@ -129,6 +130,22 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
   // Only on a change worth showing; the position never ticks through here.
   useEffect(() => post(stateMessage()), [status]);
 
+  // A search result's preview in the Queue (here, or over the framing page):
+  // the station is silent for this listener while it plays, and plays on.
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => {
+    let channel: BroadcastChannel;
+    try {
+      channel = new BroadcastChannel(CHANNEL);
+    } catch {
+      return;
+    }
+    channel.onmessage = (event: MessageEvent<EmbedChannelMessage>) => {
+      if (event.data?.type === 'preview') setPreviewing(event.data.playing);
+    };
+    return () => channel.close();
+  }, []);
+
   const listen = () => {
     setPlayerError(null);
     setAttempt((count) => count + 1);
@@ -182,6 +199,7 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
             embedded
             captions={false}
             volume={muted ? 0 : Math.round(volume * 100)}
+            silenced={previewing}
             onPlayerError={(text) => setPlayerError(text)}
             warmUpVideoId={nextYouTubeVideoId(station?.queue)}
           />

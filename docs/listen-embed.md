@@ -23,6 +23,11 @@ Under the player is the card's strip: the votes and the heart for the track on
 air, and **QUEUE**, which opens the card's Queue (search or paste a link to
 add, your queue, join or leave the rotation, up next) over the whole frame, or
 over your whole page if it shows it ([The Queue over your page](#the-queue-over-your-page)).
+A search can be limited to YouTube or SoundCloud, and each result can be
+previewed in the Queue or opened on its own site without adding it. While a
+preview plays, the embed's player is silent for that listener; the station
+plays on, in step, and is heard again when the preview closes. On a wide
+window the Queue grows with it, and its corner drags it to any size.
 Signed out, the strip offers **Sign in to DGG Radio** ([Signing in](#signing-in)).
 
 It was built for Community Puzzle (`https://play.dggtrivia.workers.dev`), the

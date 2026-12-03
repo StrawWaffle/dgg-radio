@@ -108,6 +108,21 @@ var DggRadioCard = (function () {
     var recent = times.filter(function (t) { return now - t < 60000; });
     return recent.length < RADIO_SEARCHES ? 0 : 60000 - (now - recent[recent.length - RADIO_SEARCHES]);
   }
+  /** The Queue's search filter: the API's provider, and its label. */
+  var RADIO_PROVIDERS = [["all", "All"], ["youtube", "YouTube"], ["soundcloud", "SoundCloud"]];
+  /** A result's own player from its provider, to preview it, or null when its link makes none. */
+  function radioPreviewSource(result) {
+    if (result.provider === "soundcloud") {
+      return "https://w.soundcloud.com/player/?url=" + encodeURIComponent(result.url) + "&auto_play=true&visual=false&hide_related=true&show_comments=false&show_reposts=false";
+    }
+    try {
+      var url = new URL(result.url);
+      var id = url.hostname === "youtu.be" ? url.pathname.slice(1) : url.searchParams.get("v");
+      return id && /^[A-Za-z0-9_-]{6,20}$/.test(id) ? "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&rel=0" : null;
+    } catch (e) {
+      return null;
+    }
+  }
   /** A link to add, or null for words to search. Bare youtube.com/… and soundcloud.com/… count too. */
   function radioLink(s) {
     s = String(s || "").trim();
@@ -653,7 +668,9 @@ var DggRadioCard = (function () {
     ".dgr-error{margin:9px 0 0;color:var(--r-danger);font-size:13px}" +
     // The Queue: over the whole page, on DGG Radio's dimmed backdrop.
     "#dgr-queue{position:fixed;inset:0;z-index:2147483550;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.65)}" +
-    ".dgr-dialog{display:flex;flex-direction:column;width:min(30rem,100%);max-height:calc(100vh - 32px);border:1px solid var(--r-line-strong);border-radius:8px;background:var(--r-surface);overflow:hidden}" +
+    ".dgr-dialog{display:flex;flex-direction:column;box-sizing:border-box;width:min(30rem,100%);max-width:100%;max-height:calc(100vh - 32px);border:1px solid var(--r-line-strong);border-radius:8px;background:var(--r-surface);overflow:hidden}" +
+    // Wider and taller with the window, and the corner drags it to any size.
+    "@media (min-width:760px){.dgr-dialog{width:clamp(30rem,52vw,64rem);height:min(48rem,calc(100vh - 32px));min-width:22rem;min-height:18rem;resize:both}}" +
     ".dgr-dialog>header{display:flex;align-items:center;gap:8px;padding:10px 10px 10px 14px;border-bottom:1px solid var(--r-line)}" +
     ".dgr-dialog>header h2{flex:1;min-width:0;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--r-display);font-size:24px;font-weight:400;letter-spacing:.01em;color:var(--r-text)}" +
     ".dgr-dialog>header h2 small{margin-left:.4em;font-family:var(--r-mono);font-size:13px;color:var(--r-muted)}" +
@@ -673,6 +690,14 @@ var DggRadioCard = (function () {
     ".dgr-track .dgr-mine{color:var(--r-accent-soft)}" +
     ".dgr-track time{flex:none;font-size:12px;color:var(--r-faint)}" +
     ".dgr-track button{height:26px}.dgr-track .dgr-icon{width:26px}" +
+    ".dgr-filter{display:inline-flex;margin-top:8px}.dgr .dgr-filter button{height:26px;padding:0 9px;border-radius:0;font-size:12px}" +
+    ".dgr .dgr-filter button:first-child{border-radius:6px 0 0 6px}.dgr .dgr-filter button:last-child{border-radius:0 6px 6px 0}" +
+    ".dgr .dgr-filter button+button{margin-left:-1px}.dgr .dgr-filter button[aria-pressed=true]{position:relative;border-color:var(--r-accent);color:var(--r-text)}" +
+    ".dgr-results{margin-top:6px}.dgr-results .dgr-track{flex-wrap:wrap}.dgr-results .dgr-track>div{flex-basis:0}" +
+    ".dgr .dgr-track a.dgr-icon{display:inline-grid;place-items:center;box-sizing:border-box;height:26px;border:1px solid var(--r-line-strong);border-radius:6px;color:var(--r-muted)}" +
+    ".dgr .dgr-track a.dgr-icon:hover{color:var(--r-text)}.dgr .dgr-track button[aria-pressed=true]{border-color:var(--r-accent)}" +
+    ".dgr-results .dgr-track>.dgr-preview{display:block;flex:1 0 100%;padding:0 0 8px}.dgr-preview iframe{display:block;width:100%;max-width:480px;border:0;border-radius:6px;background:#000}" +
+    ".dgr-preview-youtube iframe{aspect-ratio:16/9}.dgr-preview-soundcloud iframe{height:120px}" +
     ".dgr-yt{color:var(--r-youtube)}.dgr-sc{color:var(--r-soundcloud)}" +
     ".dgr .dgr-primary{border-color:var(--r-accent);background:var(--r-accent);color:#fff}" +
     ".dgr .dgr-primary:hover:not(:disabled){border-color:var(--r-accent-hover);background:var(--r-accent-hover)}" +
@@ -786,6 +811,9 @@ var DggRadioCard = (function () {
    *     itself (another frame of the card over the whole page), false to open it
    *     here as usual.
    *   onQueueClose(): the Queue panel was closed.
+   *   onPreview(playing): a search result's preview opened (true) or closed (false).
+   *     The page silences the station for this listener meanwhile; the station
+   *     itself plays on.
    * Returns the card's handle (see the end of start).
    */
   function start(o) {
@@ -819,6 +847,7 @@ var DggRadioCard = (function () {
       onLayout: o.onLayout || noop,
       openQueue: o.openQueue || null,
       onQueueClose: o.onQueueClose || noop,
+      onPreview: o.onPreview || noop,
     };
     if (o.site) {
       RADIO_SITE = o.site;
@@ -837,7 +866,7 @@ var DggRadioCard = (function () {
     ["dgr-card", "dgr-queue"].forEach(function (id) { var old = doc.getElementById(id); if (old) old.remove(); });
     radio = { slug: slug, doc: doc, win: win, snap: null, offset: 0, trouble: null, busy: false, notice: null, queueNotice: null,
       lib: null, libFor: null, libError: null, pick: false, pickBelow: false, pickError: null, signInAt: 0, lastFocus: 0, tick: null,
-      results: null, searchTimes: [], searchRest: 0, panelMsg: null, panelOk: null, card: null, panel: null, button: null, off: [],
+      results: null, query: null, provider: "all", preview: null, searchTimes: [], searchRest: 0, panelMsg: null, panelOk: null, card: null, panel: null, button: null, off: [],
       remote: keep ? keep.remote : radioRemote(), watched: keep ? keep.watched : null, stationsOpen: false, remoteBox: null, ping: null, sliding: false, volume: null, display: null, dyn: null, pop: false,
       listeners: null, listenersTag: null, listenersAsking: false, refreshedFor: null, still: null };
     radio.card = el("div", { id: "dgr-card", "class": "dgr", role: "region", "aria-label": "DGG Radio" });
@@ -901,6 +930,7 @@ var DggRadioCard = (function () {
   }
   function stop() {
     if (!radio) return;
+    radioPreview(null);
     radio.poller.stop();
     clearTimeout(radio.tick);
     clearInterval(radio.ping);
@@ -1595,6 +1625,9 @@ var DggRadioCard = (function () {
           el("div", { "class": "dgr-part dgr-notices" }),
           el("div", { "class": "dgr-part dgr-adding" }, [
             el("form", { "class": "dgr-form", onsubmit: function (e) { e.preventDefault(); radioSubmit(input); } }, [el("div", {}, [input, go])]),
+            el("div", { "class": "dgr-filter", role: "group", "aria-label": "Search where" }, RADIO_PROVIDERS.map(function (pr) {
+              return el("button", { type: "button", "data-provider": pr[0], "aria-pressed": "false", text: pr[1], onclick: function () { radioFilter(pr[0]); } });
+            })),
             el("div", { "class": "dgr-msg" }),
             el("div", { "class": "dgr-results" }),
           ]),
@@ -1625,6 +1658,7 @@ var DggRadioCard = (function () {
   function closeRadioQueue() {
     if (!radio || radio.panel.hidden) return;
     radio.panel.hidden = true;
+    radioPreview(null);
     opts.onQueueClose();
     renderRadio();
     try { radio.button.focus({ preventScroll: true }); } catch (e) { /* the card is minimised */ }
@@ -1641,8 +1675,7 @@ var DggRadioCard = (function () {
           !by && provider ? (m.artist ? " · " : "") : null, !by ? provider : null]),
       ]),
       el("time", { text: radioTime(m.durationSeconds) }),
-      extra || null,
-    ]);
+    ].concat(extra || []));
   }
   /** The Queue panel, drawn again from what's known. Its input keeps what's typed. */
   function renderRadioPanel() {
@@ -1674,18 +1707,44 @@ var DggRadioCard = (function () {
     var msg = p.querySelector(".dgr-msg");
     msg.textContent = "";
     if (radio.panelMsg) msg.appendChild(el("p", { "class": radio.panelOk ? "dgr-ok" : "dgr-error", role: "status" }, radio.panelMsg));
+    // Signed out with a preview open: it closes (and draws the panel again).
+    if (!me && radio.preview) return radioPreview(null);
     var results = p.querySelector(".dgr-results");
-    results.textContent = "";
-    if (me && radio.results) {
+    // Drawn again only when they change: a new frame would restart a preview that's playing.
+    var drawn = [radio.results, radio.preview, radio.busy, !!me];
+    var same = radio.resultsDrawn && drawn.every(function (x, i) { return x === radio.resultsDrawn[i]; });
+    radio.resultsDrawn = drawn;
+    if (!same) results.textContent = "";
+    if (!same && me && radio.results) {
       if (!radio.results.length) results.appendChild(el("p", { text: "Nothing found." }));
       radio.results.forEach(function (r) {
+        var open = radio.preview === r.url;
         var add = el("button", { type: "button", "class": "dgr-icon", title: "Add to your queue", "aria-label": "Add " + r.title + " to your queue",
           onclick: function () { radioAdd(r.url, r.title); } }, [radioIcon("plus")]);
         add.disabled = radio.busy;
-        results.appendChild(radioTrackRow(r, add));
+        var source = radioPreviewSource(r);
+        var row = radioTrackRow(r, [
+          source ? el("button", { type: "button", "class": "dgr-icon", "aria-pressed": open ? "true" : "false",
+            title: open ? "Close the preview" : "Preview here. The station is muted for you while it plays.",
+            "aria-label": (open ? "Close the preview of " : "Preview ") + r.title,
+            onclick: function () { radioPreview(open ? null : r.url); } }, [radioIcon(open ? "x" : "play")]) : null,
+          el("a", { "class": "dgr-icon", href: r.url, target: "_blank", rel: "noopener noreferrer",
+            title: "Open the original on " + (r.provider === "soundcloud" ? "SoundCloud" : "YouTube"), "aria-label": "Open " + r.title + " on " + (r.provider === "soundcloud" ? "SoundCloud" : "YouTube") }, [radioIcon("open")]),
+          add,
+        ]);
+        if (open && source) {
+          row.appendChild(el("div", { "class": "dgr-preview dgr-preview-" + r.provider }, [
+            el("iframe", { src: source, title: "Preview of " + r.title, allow: "autoplay; encrypted-media" }),
+          ]));
+        }
+        results.appendChild(row);
       });
     }
     p.querySelectorAll(".dgr-adding button").forEach(function (b) { if (b.type === "submit") b.disabled = radio.busy; });
+    p.querySelectorAll(".dgr-filter button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-provider") === radio.provider ? "true" : "false");
+      b.disabled = radio.busy;
+    });
 
     var signin = p.querySelector(".dgr-signin");
     signin.textContent = "";
@@ -1743,14 +1802,31 @@ var DggRadioCard = (function () {
     if (text.length < 2) return radioPanelSay("Type at least two letters.");
     radioSearch(text.slice(0, 120));
   }
+  /** All, YouTube or SoundCloud: a search already shown is asked again, else it's the next one's. */
+  function radioFilter(provider) {
+    if (!radio || radio.busy || radio.provider === provider) return;
+    radio.provider = provider;
+    if (radio.query && radio.results) radioSearch(radio.query);
+    else renderRadioPanel();
+  }
+  /** Opens a result's preview (its url), or closes the open one (null). Nothing is added; the station plays on. */
+  function radioPreview(url) {
+    if (!radio || radio.preview === url) return;
+    var was = radio.preview;
+    radio.preview = url;
+    if (!url || !was) opts.onPreview(!!url);
+    if (radio.panel) renderRadioPanel();
+  }
   /** Search, on submit only: each one costs the station a YouTube lookup, 10 a minute at most. */
   function radioSearch(q) {
     var wait = Math.max(radioSearchWait(radio.searchTimes, Date.now()), radio.searchRest - Date.now());
     if (wait > 0) return radioPanelSay("That's ten searches this minute. Search again in " + Math.ceil(wait / 1000) + " s.");
     radio.searchTimes = radio.searchTimes.filter(function (t) { return Date.now() - t < 60000; }).concat(Date.now());
     var r = radio;
+    r.query = q;
+    radioPreview(null);
     r.busy = true; radioPanelSay("Searching…", true);
-    radioCall("GET", "/api/search?q=" + encodeURIComponent(q) + "&provider=all").then(function (a) {
+    radioCall("GET", "/api/search?q=" + encodeURIComponent(q) + "&provider=" + r.provider).then(function (a) {
       if (radio !== r) return;
       r.busy = false;
       if (a && a.status === 401) { radioSignedOut(); r.results = null; radioPanelSay("Signed out of DGG Radio."); renderRadio(); return; }

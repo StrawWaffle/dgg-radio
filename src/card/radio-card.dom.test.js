@@ -117,7 +117,7 @@ test('the Queue: words search, a link adds to your queue, join the rotation', as
   panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
   await settle();
   assert(server.calls.some((c) => c[0] === 'GET' && c[1] === '/api/search?q=paper%20lanterns&provider=all'));
-  const add = panel.querySelector('.dgr-results button');
+  const add = panel.querySelector('.dgr-results button[aria-label^="Add "]');
   assert(add, 'a result to add');
   add.click();
   await settle();
@@ -128,6 +128,58 @@ test('the Queue: words search, a link adds to your queue, join the rotation', as
   assert(server.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/stations/main/queue/seat'), 'joined');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   assert.strictEqual(panel.hidden, true, 'Escape closes it');
+});
+
+test('the Queue: results filtered by provider, previewed without adding, opened at the source', async () => {
+  const found = [
+    { url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Clip', artist: 'Band', durationSeconds: 99, provider: 'youtube' },
+    { url: 'https://soundcloud.com/band/song', title: 'Song', artist: 'Band', durationSeconds: 120, provider: 'soundcloud' },
+  ];
+  let snaps = 0;
+  const server = api({
+    'GET /api/stations/main': () => { snaps++; return snapshot(ME); },
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'GET /api/search*': { results: found, youtube: 'ok' },
+  });
+  const previews = [];
+  const card = Card.start({ request: server.request, onPreview: (playing) => previews.push(playing) });
+  await settle();
+  card.card.querySelector('.dgr-queue').click();
+  const panel = card.panel;
+  const filter = (name) => [...panel.querySelectorAll('.dgr-filter button')].find((b) => b.textContent === name);
+  assert.strictEqual(filter('All').getAttribute('aria-pressed'), 'true');
+  filter('SoundCloud').click();
+  assert(!server.calls.some((c) => c[1].startsWith('/api/search')), 'no search before words are typed');
+  panel.querySelector('#dgr-add').value = 'band';
+  panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+  assert(server.calls.some((c) => c[1] === '/api/search?q=band&provider=soundcloud'));
+  filter('YouTube').click();
+  await settle();
+  assert(server.calls.some((c) => c[1] === '/api/search?q=band&provider=youtube'), 'the search shown is asked again');
+  assert.strictEqual(filter('YouTube').getAttribute('aria-pressed'), 'true');
+
+  const open = panel.querySelector('.dgr-results a[aria-label="Open Clip on YouTube"]');
+  assert.strictEqual(open.getAttribute('href'), found[0].url);
+  assert.strictEqual(open.getAttribute('target'), '_blank');
+
+  panel.querySelector('.dgr-results button[aria-label="Preview Clip"]').click();
+  const frame = panel.querySelector('.dgr-preview iframe');
+  assert.strictEqual(frame.getAttribute('src'), 'https://www.youtube-nocookie.com/embed/abcdefghijk?autoplay=1&rel=0');
+  assert.deepStrictEqual(previews, [true]);
+  card.refresh();
+  await settle();
+  assert(snaps > 1);
+  assert.strictEqual(panel.querySelector('.dgr-preview iframe'), frame, 'a new snapshot leaves the preview playing');
+  panel.querySelector('.dgr-results button[aria-label="Preview Song"]').click();
+  assert.match(panel.querySelector('.dgr-preview iframe').getAttribute('src'), /^https:\/\/w\.soundcloud\.com\/player\/\?url=https%3A%2F%2Fsoundcloud\.com%2Fband%2Fsong/);
+  assert.deepStrictEqual(previews, [true], 'one preview to another: still previewing');
+  assert(!server.calls.some((c) => c[0] === 'POST'), 'nothing added');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.strictEqual(panel.querySelector('.dgr-preview'), null);
+  assert.deepStrictEqual(previews, [true, false], 'closing the Queue ends the preview');
 });
 
 test('another station picked on the card goes to the page (onStation); the tab is handed over', async () => {

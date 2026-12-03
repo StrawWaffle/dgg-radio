@@ -74,10 +74,15 @@ export interface EmbedSignIn {
   attach(card: CardHandle): void;
   /** Tells this site's other frames of DGG Radio (the Queue over the page, the strip) to look again. */
   changed(): void;
+  /** start's onPreview: tells this site's frames of DGG Radio a search result's preview opened or closed. */
+  previewing(playing: boolean): void;
 }
 
+/** What this site's frames of DGG Radio tell each other on CHANNEL. */
+export type EmbedChannelMessage = { type: 'changed' } | { type: 'preview'; playing: boolean };
+
 /** Between this site's frames of DGG Radio: one changed something, the others look again. */
-const CHANNEL = 'dgg-radio:embed';
+export const CHANNEL = 'dgg-radio:embed';
 
 export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
   const framed = window.top !== window;
@@ -105,7 +110,9 @@ export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
   let channel: BroadcastChannel | null = null;
   try {
     channel = new BroadcastChannel(CHANNEL);
-    channel.onmessage = () => card?.refresh();
+    channel.onmessage = (event: MessageEvent<EmbedChannelMessage>) => {
+      if (event.data?.type === 'changed') card?.refresh();
+    };
   } catch {
     channel = null;
   }
@@ -169,7 +176,10 @@ export function embedSignIn(apiUrl: string, base: string): EmbedSignIn {
       card = started;
     },
     changed() {
-      channel?.postMessage('changed');
+      channel?.postMessage({ type: 'changed' } satisfies EmbedChannelMessage);
+    },
+    previewing(playing) {
+      channel?.postMessage({ type: 'preview', playing } satisfies EmbedChannelMessage);
     },
   };
 }

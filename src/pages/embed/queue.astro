@@ -48,6 +48,7 @@ const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
     signIn: auth.signIn,
     signOut: auth.signOut,
     popupSite: (auth.site ?? window.location.origin).replace(/^https?:\/\//, ''),
+    onPreview: auth.previewing,
     onQueueClose() {
       // The strip under the player looks again for what changed here.
       auth.changed();
@@ -57,6 +58,8 @@ const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
   });
   auth.attach(card);
   card.card.hidden = true;
+  // Taken away by the page with a preview playing: the player under it is heard again.
+  window.addEventListener('pagehide', () => auth.previewing(false));
   card.openQueue();
 </script>
 
