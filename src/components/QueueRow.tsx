@@ -15,6 +15,7 @@ import { sitePath } from '../client/paths';
 import { userClass } from './flair';
 import type { MoveDestination } from './reorder';
 import { listRowProps, SelectCheckbox, type RowDrag, type RowSelect } from './SortableRows';
+import { smallThumbnail } from '../client/thumbnails';
 
 export interface QueueRowProps {
   item: QueueItem;
@@ -71,7 +72,7 @@ export default function QueueRow({
       {/* The place in line is a badge on the artwork, so the title keeps the width. */}
       <span className="queue-thumb">
         {item.media.thumbnailUrl ? (
-          <img className="queue-art" src={item.media.thumbnailUrl} alt="" loading="lazy" />
+          <img className="queue-art" src={smallThumbnail(item.media.thumbnailUrl)} alt="" loading="lazy" />
         ) : (
           <span className="queue-art queue-art-empty"><ListMusic size={17} /></span>
         )}

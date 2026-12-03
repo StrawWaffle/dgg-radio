@@ -46,6 +46,7 @@ import { useRequestPreferences } from './useRequestPreferences';
 import { useRoomBelow } from './useRoomBelow';
 import { useToast } from './Toasts';
 import { searchPath, youtubeSearchNote } from '../client/search';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface StationPageProps {
   apiUrl: string;
@@ -731,7 +732,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                     return (
                     <li key={result.url} className={tooLong ? 'search-too-long' : undefined}>
                       {result.thumbnailUrl ? (
-                        <img src={result.thumbnailUrl} alt="" loading="lazy" />
+                        <img src={smallThumbnail(result.thumbnailUrl)} alt="" loading="lazy" />
                       ) : (
                         <span className="search-art-empty">
                           <ListMusic size={16} />

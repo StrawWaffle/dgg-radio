@@ -16,6 +16,7 @@ import {
   type RowSelect,
 } from './SortableRows';
 import type { PlaylistLibraryController } from './usePlaylistLibrary';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface PlaylistTracksProps {
   name: string;
@@ -145,7 +146,7 @@ function TrackRow({
       {drag.handle}
       <SelectCheckbox selection={selection} label={media.title} />
       {media.thumbnailUrl ? (
-        <img src={media.thumbnailUrl} alt="" loading="lazy" />
+        <img src={smallThumbnail(media.thumbnailUrl)} alt="" loading="lazy" />
       ) : (
         <span className="playlist-art-empty"><ListMusic size={16} /></span>
       )}

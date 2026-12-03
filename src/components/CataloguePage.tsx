@@ -19,6 +19,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './CommunityPage.css';
 import './CataloguePage.css';
 import { appPathname, sitePath } from '../client/paths';
+import { smallThumbnail } from '../client/thumbnails';
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   dateStyle: 'medium',
@@ -126,7 +127,7 @@ function TrackGrid({
           <li key={`${track.provider}:${track.providerMediaId}`}>
             <a href={trackPath(track.provider, track.providerMediaId)}>
               {track.thumbnailUrl ? (
-                <img src={track.thumbnailUrl} alt="" loading="lazy" />
+                <img src={smallThumbnail(track.thumbnailUrl)} alt="" loading="lazy" />
               ) : (
                 <span className="catalogue-art"><ListMusic size={18} /></span>
               )}
@@ -285,7 +286,7 @@ function ArtistView({ artist }: { artist: ArtistDetail }) {
                   <td>
                     <div className="history-track">
                       {track.thumbnailUrl ? (
-                        <img src={track.thumbnailUrl} alt="" loading="lazy" />
+                        <img src={smallThumbnail(track.thumbnailUrl)} alt="" loading="lazy" />
                       ) : (
                         <span className="history-art-empty"><ListMusic size={16} /></span>
                       )}

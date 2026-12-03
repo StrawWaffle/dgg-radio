@@ -70,6 +70,7 @@ import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG, type ConnectionKind } from '../shared/stationConnection';
 import './AdminPanel.css';
 import { BASE_PATH, sitePath } from '../client/paths';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface AdminPanelProps {
   apiUrl: string;
@@ -2703,7 +2704,7 @@ function BlockForm({
           {results.map((result) => (
             <li key={result.url}>
               {result.thumbnailUrl ? (
-                <img src={result.thumbnailUrl} alt="" loading="lazy" />
+                <img src={smallThumbnail(result.thumbnailUrl)} alt="" loading="lazy" />
               ) : (
                 <span className="admin-block-art"><ListMusic size={14} /></span>
               )}

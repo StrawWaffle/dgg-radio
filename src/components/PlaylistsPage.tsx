@@ -30,6 +30,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import './PlaylistsPage.css';
 import { sitePath } from '../client/paths';
 import { searchPath, youtubeSearchNote } from '../client/search';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface PlaylistsPageProps {
   apiUrl: string;
@@ -509,7 +510,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                           {results.map((result) => (
                             <li key={result.url}>
                               {result.thumbnailUrl ? (
-                                <img src={result.thumbnailUrl} alt="" loading="lazy" />
+                                <img src={smallThumbnail(result.thumbnailUrl)} alt="" loading="lazy" />
                               ) : (
                                 <span className="playlist-art-empty"><ListMusic size={16} /></span>
                               )}

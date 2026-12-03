@@ -25,6 +25,7 @@ import { ArtistLink, ProviderLink, TrackLink } from './TrackLinks';
 import { usePlaylistLibrary, type PlaylistLibraryController } from './usePlaylistLibrary';
 import './CommunityPage.css';
 import { sitePath } from '../client/paths';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface CommunityPageProps {
   apiUrl: string;
@@ -182,7 +183,7 @@ function HistoryTable({
               <td>
                 <div className="history-track">
                   {entry.media.thumbnailUrl ? (
-                    <img src={entry.media.thumbnailUrl} alt="" loading="lazy" />
+                    <img src={smallThumbnail(entry.media.thumbnailUrl)} alt="" loading="lazy" />
                   ) : (
                     <span className="history-art-empty"><ListMusic size={16} /></span>
                   )}
@@ -583,7 +584,7 @@ function LegacyTrackTable({ tracks }: { tracks: LegacyTrackStats[] }) {
               <td>
                 <div className="history-track">
                   {entry.thumbnailUrl ? (
-                    <img src={entry.thumbnailUrl} alt="" loading="lazy" />
+                    <img src={smallThumbnail(entry.thumbnailUrl)} alt="" loading="lazy" />
                   ) : (
                     <span className="history-art-empty"><ListMusic size={16} /></span>
                   )}
@@ -883,7 +884,7 @@ function TracksSection({ stats }: { stats: CommunityStats }) {
                   <td>
                     <div className="history-track">
                       {entry.media.thumbnailUrl ? (
-                        <img src={entry.media.thumbnailUrl} alt="" loading="lazy" />
+                        <img src={smallThumbnail(entry.media.thumbnailUrl)} alt="" loading="lazy" />
                       ) : (
                         <span className="history-art-empty"><ListMusic size={16} /></span>
                       )}
@@ -1318,7 +1319,7 @@ function LegacyHistory({
                 <td>
                   <div className="history-track">
                     {entry.thumbnailUrl ? (
-                      <img src={entry.thumbnailUrl} alt="" loading="lazy" />
+                      <img src={smallThumbnail(entry.thumbnailUrl)} alt="" loading="lazy" />
                     ) : (
                       <span className="history-art-empty"><ListMusic size={16} /></span>
                     )}

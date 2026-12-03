@@ -6,6 +6,7 @@ import { stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import { useStationSnapshot } from './useStationSnapshot';
 import './EmbedView.css';
+import { smallThumbnail } from '../client/thumbnails';
 
 interface EmbedViewProps {
   apiUrl: string;
@@ -79,7 +80,7 @@ function QueueEmbed({ queue }: { queue: QueueItem[] }) {
           <li className="embed-queue-item" key={item.id}>
             <span className="embed-queue-position">{index + 1}</span>
             {item.media.thumbnailUrl ? (
-              <img className="embed-queue-art" src={item.media.thumbnailUrl} alt="" />
+              <img className="embed-queue-art" src={smallThumbnail(item.media.thumbnailUrl)} alt="" />
             ) : (
               <span className="embed-queue-art embed-queue-art-empty" aria-hidden="true" />
             )}
