@@ -1,0 +1,161 @@
+// @vitest-environment jsdom
+// The player card on a page: started with a stand-in for the API, as the Glorp
+// userscript and the listen embed start it.
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, beforeAll, test } from 'vitest';
+
+const src = readFileSync(join(import.meta.dirname, '../../public/card/radio-card.js'), 'utf8');
+let Card;
+beforeAll(() => {
+  // jsdom draws nothing; the display does without a context.
+  HTMLCanvasElement.prototype.getContext = () => null;
+  Card = new Function(`${src}\nreturn DggRadioCard;`)();
+});
+afterEach(() => { Card.stop(); document.body.innerHTML = ''; });
+
+const T0 = Date.now();
+const ME = { id: 'u-me', username: 'Kettle' };
+function snapshot(me, extra) {
+  return Object.assign({
+    revision: 5,
+    serverTime: new Date(T0).toISOString(),
+    station: { slug: 'main', name: 'DGG Radio' },
+    onAir: true,
+    current: {
+      id: 'q1', upvotes: 2, downvotes: 0, myVote: 0, startedAt: new Date(T0 - 30000).toISOString(),
+      requestedBy: { id: 'u-pine', username: 'Pinecone42' },
+      media: { id: 'm1', title: 'Snowfall', artist: 'Paper Lanterns', durationSeconds: 200, provider: 'youtube' },
+    },
+    queue: [],
+    me,
+    myQueue: [],
+    inQueue: false,
+    myNotices: [],
+  }, extra);
+}
+
+/** The API, answering from [routes] by "METHOD path"; every call is kept. */
+function api(routes) {
+  const calls = [];
+  const request = (method, path, body) => {
+    calls.push([method, path, body]);
+    const key = Object.keys(routes).find((k) => k === `${method} ${path}` || (k.endsWith('*') && `${method} ${path}`.startsWith(k.slice(0, -1))));
+    const body2 = key ? routes[key] : null;
+    const answer = typeof body2 === 'function' ? body2(body) : body2;
+    return Promise.resolve(answer === null ? { status: 404, body: null, error: { code: 'HTTP_404', message: null }, wait: 0 }
+      : { status: 200, body: answer, error: null, wait: 0 });
+  };
+  return { calls, request };
+}
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+const stations = { stations: [{ slug: 'main', name: 'DGG Radio' }, { slug: 'lofi-den', name: 'Lofi Den' }] };
+
+test('signed out: the station on the display, a sign-in link of the page\'s own, no minimise or grip', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(null), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const clicked = [];
+  const card = Card.start({
+    request: server.request,
+    signIn: { href: 'https://example.test/connect', onClick: (e) => { e.preventDefault(); clicked.push(1); } },
+  });
+  await settle();
+  assert.strictEqual(document.getElementById('dgr-card'), card.card);
+  assert(document.getElementById('dgr-queue'), 'the Queue panel is on the page, hidden');
+  assert.deepStrictEqual(server.calls.map((c) => c[1]).slice(0, 3).sort(), ['/api/stations', '/api/stations/main', '/api/stations/main/listeners']);
+  const link = card.card.querySelector('a.dgr-signin');
+  assert.strictEqual(link.getAttribute('href'), 'https://example.test/connect');
+  link.click();
+  assert.deepStrictEqual(clicked, [1], "the page's own sign-in runs");
+  assert.strictEqual(card.card.querySelector('.dgr-minimise'), null, 'nothing to minimise to');
+  assert.strictEqual(card.card.querySelector('.dgr-grip'), null);
+  assert.match(card.card.querySelector('.dgr-lcd').title, /Snowfall/);
+});
+
+test('signed in: votes count at once and go to the API; the heart saves to Liked', async () => {
+  let votes = 0;
+  const server = api({
+    'GET /api/stations/main': () => snapshot(ME, votes ? { current: Object.assign(snapshot(ME).current, { upvotes: 3, myVote: 1 }) } : {}),
+    'GET /api/stations/main/listeners': { count: 1, nicks: ['Kettle'] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [{ id: 'p-liked', name: 'Liked', builtIn: true, trackCount: 4 }], memberships: { m1: [] } },
+    'POST /api/queue/q1/vote': () => { votes++; return { ok: true }; },
+    'PUT /api/playlists/p-liked/tracks/m1': { ok: true },
+  });
+  const card = Card.start({ request: server.request });
+  await settle();
+  const up = card.card.querySelector('.dgr-up');
+  assert(up, 'an upvote button');
+  assert.strictEqual(up.textContent, '2');
+  up.click();
+  assert.strictEqual(card.card.querySelector('.dgr-up').textContent, '3', 'shown at once');
+  await settle();
+  assert.deepStrictEqual(server.calls.find((c) => c[1] === '/api/queue/q1/vote'), ['POST', '/api/queue/q1/vote', { value: 1 }]);
+  assert.strictEqual(card.card.querySelector('.dgr-up').getAttribute('aria-pressed'), 'true');
+  card.card.querySelector('.dgr-heart').click();
+  await settle();
+  assert(server.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/playlists/p-liked/tracks/m1'), 'saved to Liked');
+});
+
+test('the Queue: words search, a link adds to your queue, join the rotation', async () => {
+  const server = api({
+    'GET /api/stations/main': snapshot(ME, { myQueue: [{ id: 'q9', media: { id: 'm9', title: 'Mine', artist: 'Me', durationSeconds: 100, provider: 'youtube' }, requestedBy: ME }] }),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'GET /api/search*': { results: [{ url: 'https://youtu.be/a', title: 'Found', artist: 'Band', durationSeconds: 99, provider: 'youtube' }] },
+    'POST /api/stations/main/queue': { ok: true },
+    'PUT /api/stations/main/queue/seat': { ok: true },
+  });
+  const card = Card.start({ request: server.request });
+  await settle();
+  card.card.querySelector('.dgr-queue').click();
+  const panel = card.panel;
+  assert.strictEqual(panel.hidden, false, 'open');
+  const input = panel.querySelector('#dgr-add');
+  input.value = 'paper lanterns';
+  panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+  assert(server.calls.some((c) => c[0] === 'GET' && c[1] === '/api/search?q=paper%20lanterns&provider=all'));
+  const add = panel.querySelector('.dgr-results button');
+  assert(add, 'a result to add');
+  add.click();
+  await settle();
+  assert.deepStrictEqual(server.calls.find((c) => c[1] === '/api/stations/main/queue'), ['POST', '/api/stations/main/queue', { url: 'https://youtu.be/a' }]);
+  assert.match(panel.querySelector('.dgr-yours').textContent, /Mine/);
+  [...panel.querySelectorAll('.dgr-yours button')].find((b) => /Join queue/.test(b.textContent)).click();
+  await settle();
+  assert(server.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/stations/main/queue/seat'), 'joined');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  assert.strictEqual(panel.hidden, true, 'Escape closes it');
+});
+
+test('another station picked on the card goes to the page (onStation); the tab is handed over', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(null), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const picked = [];
+  const card = Card.start({ request: server.request, onStation: (slug, name) => picked.push([slug, name]) });
+  await settle();
+  card.card.querySelector('button.dgr-station').click();
+  const option = [...card.card.querySelectorAll('.dgr-stations button')].find((b) => /Lofi Den/.test(b.textContent));
+  option.click();
+  assert.deepStrictEqual(picked, [['lofi-den', 'Lofi Den']]);
+  const kept = card.handOver();
+  assert(kept && kept.remote, 'the tab it holds, to start the next card with');
+});
+
+test('minimise, grip and layout: only where the page asks; stop takes the card away', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(null), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const hidden = [];
+  let layouts = 0, changes = 0;
+  const card = Card.start({ request: server.request, minimise: (on) => hidden.push(on), grip: true, onLayout: () => { layouts++; }, onChange: () => { changes++; } });
+  await settle();
+  assert(card.card.querySelector('.dgr-grip'), 'a grip');
+  card.card.querySelector('.dgr-minimise').click();
+  assert.deepStrictEqual(hidden, [true]);
+  assert(layouts > 0 && changes > 0, 'the page hears when to place the card and redraw its own parts');
+  card.setBelow(true);
+  card.stop();
+  assert.strictEqual(document.getElementById('dgr-card'), null);
+  assert.strictEqual(document.getElementById('dgr-queue'), null);
+  assert.strictEqual(card.snap(), null, 'a stopped card knows nothing');
+});
