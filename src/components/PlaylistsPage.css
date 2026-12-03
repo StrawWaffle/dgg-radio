@@ -528,3 +528,8 @@
   padding-top: 0.6rem;
   font-family: var(--font-mono);
 }
+
+/* Holds the page's height while the library loads, so the footer stays put. */
+.playlists-loading {
+  min-height: 60vh;
+}

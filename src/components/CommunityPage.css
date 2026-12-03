@@ -607,6 +607,12 @@
   font-size: 14px;
 }
 
+/* Holds the page's height while it loads, so the footer isn't pushed down
+   (a layout shift) when the data arrives. */
+.community-loading {
+  min-height: 60vh;
+}
+
 .community-error {
   padding: 12px 0;
   border-top: 1px solid var(--danger-line);

@@ -1,5 +1,7 @@
 ---
 import '@fontsource/vt323';
+import vt323Latin from '@fontsource/vt323/files/vt323-latin-400-normal.woff2?url';
+import shareTechMonoLatin from '@fontsource/share-tech-mono/files/share-tech-mono-latin-400-normal.woff2?url';
 import '@fontsource/share-tech-mono';
 import '../styles/global.css';
 import '../styles/emotes.css';
@@ -28,6 +30,10 @@ const apiOrigin = new URL(import.meta.env.PUBLIC_API_URL).origin;
          page waits on; their connections start while the script loads. -->
     <link rel="preconnect" href={apiOrigin} />
     <link rel="preconnect" href="https://i.ytimg.com" />
+    <!-- The two faces every page sets its header in: fetched with the page, so
+         the header is drawn once in them rather than moving when they arrive. -->
+    <link rel="preload" as="font" type="font/woff2" href={vt323Latin} crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href={shareTechMonoLatin} crossorigin />
     <script is:inline define:vars={{ base }}>
       // The 404 page sends a path behind a shell (a profile, a track, a station) to
       // that shell with the real path in `?route=` (src/client/paths.ts). Put it
