@@ -147,61 +147,13 @@ a.listen-icon:hover {
   }
 }
 
-/* Votes and saving, for a listener signed in to DGG Radio. */
-.listen-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 6px 8px;
+/* DGG Radio's player card, compact, under the player (ListenCard): votes, saving and the Queue. */
+.listen-card {
+  flex: none;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
 
-.listen-votes {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-
-.listen-vote {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 9px;
-}
-
-.listen-vote:disabled {
-  cursor: default;
-}
-
-.listen-vote-up.is-active {
-  border-color: var(--success-line);
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.listen-vote-down.is-active {
-  border-color: var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger);
-}
-
-.listen-actions .save-playlist > button {
-  height: 30px;
-}
-
-.listen-sign-in {
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.listen-notice {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--danger);
-  font-size: 13px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.listen-card:empty {
+  display: none;
 }

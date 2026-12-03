@@ -206,3 +206,16 @@ test("fetchSend: a token as a bearer token without the cookie; the cookie otherw
     globalThis.fetch = realFetch;
   }
 });
+
+test('compact: the row of actions alone, under a player that shows the track', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(ME), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations, 'GET /api/playlists*': { playlists: [], memberships: {} } });
+  const card = Card.start({ request: server.request, compact: true });
+  await settle();
+  assert(card.card.classList.contains('is-compact'));
+  for (const gone of ['.dgr-lcd', '.dgr-seg', '.dgr-remote', '.dgr-lamp', '.dgr-station', '.dgr-minimise']) {
+    assert.strictEqual(card.card.querySelector(gone), null, gone);
+  }
+  assert(card.card.querySelector('.dgr-up') && card.card.querySelector('.dgr-heart') && card.card.querySelector('.dgr-queue'));
+  card.card.querySelector('.dgr-queue').click();
+  assert.strictEqual(card.panel.hidden, false, 'the Queue opens');
+});

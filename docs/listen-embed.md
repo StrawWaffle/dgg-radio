@@ -1,67 +1,28 @@
 # Embeds for other sites
 
-## The player card
+Two embeds, for two kinds of frame. Both carry DGG Radio's player card
+([player-card.md](player-card.md)), and both sign in the same way
+([Signing in](#signing-in)).
 
-```
-https://strawwaffle.dev/dgg-radio/embed/card/
-```
+- **The listen embed** (`/embed/listen/`): the player itself (the video, with
+  **Listen live**), a thin strip of the card under it (votes, saving, the
+  Queue) and a control bar. The framing page can control it by message. For a
+  window of the site's own, as Community Puzzle has.
+- **The card embed** (`/embed/card/`): the full card at its own size, as Glorp
+  shows it, playing in the station's own tab. For a small spot that only needs
+  the controls.
 
-DGG Radio's player card ([player-card.md](player-card.md)) for any site to frame:
-what's playing, votes, saving to playlists, the Queue (search, add, your
-queue, join or leave the rotation, up next) and the station picker. Listening
-happens in the station's own tab: **Open** on the card opens it, and the card
-then plays, pauses, snoozes and sets its volume from the frame (window mode,
-below). Another station is named as `?station=late-night`; one picked on the
-card is remembered in that browser.
-
-```html
-<iframe
-  src="https://strawwaffle.dev/dgg-radio/embed/card/"
-  title="DGG Radio"
-  width="420"
-  height="520"
-  style="border: 0"
-></iframe>
-```
-
-- **Size:** the card itself is about 170 pixels tall at 420 wide; the Queue
-  opens over the whole frame, so give it room: 480 to 560 pixels tall reads
-  well. At least 340 wide.
-- **Pop-ups:** the card opens the station tab and, for signing in, DGG Radio's
-  connect window. With a `sandbox` attribute, it needs at least
-  `allow-scripts allow-same-origin allow-popups`; without one nothing is needed.
-- **A Content-Security-Policy on your page** needs
-  `frame-src https://strawwaffle.dev`.
-
-### Signing in
-
-Any site may frame the card. A listener who wants to vote, save or queue from
-it presses **Sign in to DGG Radio** on the card, and DGG Radio asks them in a
-window of its own whether *your site* may use DGG Radio for them (it reads your
-site from the browser, not from anything you send). After **Allow**, the card on
-your site is signed in, in that browser, until they disconnect it from their
-DGG Radio profile. Details: [player-card.md](player-card.md#signing-in-on-another-site).
-
-Inside a frame the card never uses the listener's own DGG Radio sign-in (the
-cookie), so no page can act for a listener who hasn't said yes to it. A browser
-that doesn't tell a frame which site it's on (Firefox before 148) can't connect
-a site: the card stays signed out there and links to DGG Radio's own site.
-
-The card sends your page no messages and takes none; it controls only the
-station tab it opened.
-
-## The listen embed (being replaced by the card)
-
-`/embed/listen/` stays until Community Puzzle has moved to the card, then it
-goes away.
+## The listen embed
 
 A small DGG Radio player for another site to put in an iframe. It loads
 silent and starts only when the listener presses **Listen live**. It then
 joins the track on air at the station's live position and follows the queue,
-from YouTube to SoundCloud and back. Listening needs no account. A listener
-signed in to DGG Radio can also vote on the track and save it to a playlist
-(see [Signed-in listeners](#signed-in-listeners)); there is no queue editing
-or other account control in it.
+from YouTube to SoundCloud and back. Listening needs no account.
+
+Under the player is the card's strip: the votes and the heart for the track on
+air, and **QUEUE**, which opens the card's Queue over the whole frame (search
+or paste a link to add, your queue, join or leave the rotation, up next).
+Signed out, the strip offers **Sign in to DGG Radio** ([Signing in](#signing-in)).
 
 It was built for Community Puzzle (`https://play.dggtrivia.workers.dev`), the
 one site allowed to control it by message. Any site can frame it and use its
@@ -95,13 +56,13 @@ main station.
   embed, even after the listener presses Listen live.
 - **Minimum size: 360 × 300.** YouTube requires its player to be at least
   200 × 200 and visible while it plays, so the video area never gets shorter
-  than 200 pixels. Below it are the vote row (about 44 pixels, shown on
-  Community Puzzle while a track is on air) and the control bar (52 pixels).
-  480 × 340 is comfortable. Below 400 pixels wide, the volume slider is dropped, and mute
+  than 200 pixels. Below it are the card's strip (about 44 pixels) and the
+  control bar (52 pixels). 480 × 340 is comfortable; the Queue opens over the
+  whole frame, so a taller frame shows more of it. Below 400 pixels wide, the volume slider is dropped, and mute
   and the parent's own slider remain.
 - **No `sandbox` attribute.** If you add one, it needs at least
-  `allow-scripts allow-same-origin allow-popups`, or the players won't load and
-  "Open DGG Radio" won't open.
+  `allow-scripts allow-same-origin allow-popups`, or the players won't load,
+  signing in won't open its window, and "Open DGG Radio" won't open.
 - **A Content-Security-Policy on your page** needs
   `frame-src https://strawwaffle.dev`.
 
@@ -113,31 +74,54 @@ on DGG Radio's side is needed to frame it.
 Remove the iframe. That stops playback and closes its station connection and
 players along with the document. Nothing else needs to be done.
 
-## Signed-in listeners
+## The card embed
 
-The embed has no sign-in of its own. It uses DGG Radio's session cookie,
-which the browser sends inside the iframe only where third-party cookies are
-allowed: Chrome by default, but not Safari, Firefox, Brave or Chrome's
-Incognito. There, a listener who is signed in to DGG Radio sees:
+```
+https://strawwaffle.dev/dgg-radio/embed/card/
+```
 
-- upvote and downvote buttons with the counts, which work as on the station
-  page (pressing the same one again takes the vote back);
-- the heart, which saves the track to their Liked playlist, and the arrow
-  beside it, which opens their other playlists.
+The full card: the dot-matrix display of what's playing, votes, saving to
+playlists, the Queue and the station picker. Listening happens in the
+station's own tab: **Open** on the card opens it, and the card then plays,
+pauses, snoozes and sets its volume from the frame (window mode, below).
+Another station is named as `?station=late-night`; one picked on the card is
+remembered in that browser. The card sends the framing page no messages and
+takes none.
 
-Signed out, the counts show with a "Sign in to vote and save" link, which
-signs in on DGG Radio in a new tab. The embed checks again when the listener
-comes back to the tab. In a browser that blocks the cookie, signing in there
-changes nothing in the embed.
+```html
+<iframe
+  src="https://strawwaffle.dev/dgg-radio/embed/card/"
+  title="DGG Radio"
+  width="380"
+  height="200"
+  style="border: 0"
+></iframe>
+```
 
-A signed-in listener in the embed counts as a listener for the station's
-skip ratio, like one on the station page; one person in both is counted once.
+- **Size:** the card is about 190 pixels tall at 380 wide, and the frame is
+  see-through around it. Its Queue opens over the whole frame, so a frame only
+  as tall as the card shows a cramped Queue; 480 or more reads well.
+- **Pop-ups:** the card opens the station tab and, for signing in, DGG Radio's
+  connect window. With a `sandbox` attribute, it needs at least
+  `allow-scripts allow-same-origin allow-popups`; without one nothing is needed.
 
-These controls only appear when every page framing the embed is on the
-allowed list (`https://play.dggtrivia.workers.dev`). Anywhere else, a page
-could trick a signed-in listener into voting or saving by clicking through
-it. DGG Radio's static hosting can't send the header that limits framing, so
-the embed checks its ancestors itself.
+## Signing in
+
+Any site may frame either embed. A listener who wants to vote, save or queue
+from it presses **Sign in to DGG Radio**, and DGG Radio asks them in a window
+of its own whether *your site* may use DGG Radio for them (it reads your site
+from the browser, not from anything you send). After **Allow**, the embed on
+your site is signed in, in that browser, until they disconnect it from their
+DGG Radio profile. Details: [player-card.md](player-card.md#signing-in-on-another-site).
+
+Inside a frame the embeds never use the listener's own DGG Radio sign-in (the
+cookie), so no page can act for a listener who hasn't said yes to it, and
+signing in works whatever the browser does with third-party cookies. A browser
+that doesn't tell a frame which site it's on (Firefox before 148) can't connect
+a site: the embed stays signed out there.
+
+The sign-in opens a window, so a `sandbox` attribute on the iframe needs
+`allow-popups` (see the markup notes below).
 
 ## Messages
 

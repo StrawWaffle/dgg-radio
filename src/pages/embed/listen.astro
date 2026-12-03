@@ -4,9 +4,12 @@ import EmbedLayout from '../../layouts/EmbedLayout.astro';
 
 const apiUrl = import.meta.env.PUBLIC_API_URL;
 if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
 ---
 
 <!-- For another site to frame (docs/listen-embed.md), rather than for OBS. -->
 <EmbedLayout title="DGG Radio" documentClass="listen-document">
-  <ListenEmbed client:load apiUrl={apiUrl} />
+  <!-- DGG Radio's player card, for the strip under the player (ListenCard). -->
+  <script is:inline src={`${base}/card/radio-card.js`}></script>
+  <ListenEmbed client:load apiUrl={apiUrl} base={base} />
 </EmbedLayout>

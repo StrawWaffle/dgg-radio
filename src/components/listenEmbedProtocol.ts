@@ -252,23 +252,6 @@ export function windowStatus(
 }
 
 /**
- * Whether the embed may act for a signed-in listener: on its own, or framed
- * only by allowed sites. Anywhere else a page could trick someone into
- * clicking vote or save through it. A browser that does not list the frame's
- * ancestors (Firefox) also blocks the cookie those actions need, so it loses
- * nothing.
- */
-export function signedInActionsAllowed(
-  ancestorOrigins: ArrayLike<string> | undefined,
-  framed: boolean,
-  allowedOrigins: readonly string[],
-): boolean {
-  if (!framed) return true;
-  if (!ancestorOrigins || ancestorOrigins.length === 0) return false;
-  return Array.from(ancestorOrigins).every((origin) => allowedOrigins.includes(origin));
-}
-
-/**
  * The origins allowed to control this embed. A development build also trusts
  * a local page that frames it, so the contract can be tried without deploying.
  */

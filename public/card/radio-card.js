@@ -554,6 +554,7 @@ var DggRadioCard = (function () {
     // The card itself; the page places it. Its pickers and popovers sit against it, above, or below with is-below.
     "#dgr-card{position:relative;padding:8px;border:1px solid var(--r-line-strong);border-radius:8px;background:var(--r-surface);user-select:none;-webkit-user-select:none}" +
     "#dgr-card[hidden],#dgr-queue[hidden]{display:none}" +
+    "#dgr-card.is-compact{padding:6px 8px;border:0;border-radius:0}#dgr-card.is-compact .dgr-actions{margin-top:0}" +
     ".dgr-head{display:flex;align-items:stretch;gap:6px}" +
     ".dgr-grip{flex:none;display:flex;align-items:center;justify-content:center;width:12px;margin-left:-2px;color:var(--r-faint)}" +
     // The dot-matrix display: what plays, and under it the requester, the time and the link lamp.
@@ -768,6 +769,10 @@ var DggRadioCard = (function () {
    *   minimise: a function (true) that hides the card, which shows its minimise
    *     buttons; none by default.
    *   grip: shows a grip at the display's left, for a page that drags the card.
+   *   compact: only the row of actions (votes, saving, Queue) and its notices, for a
+   *     strip under a player that shows the track itself: no display, no station
+   *     tab controls, no station picker.
+   *   stationPicker: false hides the station picker (always hidden when compact).
    *   fonts: false when the page already has Share Tech Mono and VT323.
    *   popupSite: the site to allow pop-ups for, named when the browser blocks the tab.
    *   onStation(slug, name): another station was picked on the card, or the one shown
@@ -800,6 +805,8 @@ var DggRadioCard = (function () {
       visible: o.visible || function () { return document.visibilityState === "visible"; },
       minimise: o.minimise || null,
       grip: o.grip === true,
+      compact: o.compact === true,
+      stationPicker: o.stationPicker !== false && o.compact !== true,
       popupSite: o.popupSite || location.hostname.replace(/^www\./, ""),
       onStation: o.onStation || noop,
       onSnapshot: o.onSnapshot || noop,
@@ -1009,11 +1016,13 @@ var DggRadioCard = (function () {
     radio.tick = null;
     var snap = radio.snap, h = radio.head;
     var g = snap && snap.onAir ? radioProgress(snap.current, radio.offset, Date.now()) : null;
-    var segs = radio.seg.children, lit = g ? Math.round(segs.length * g.elapsed / g.total) : 0;
-    for (var i = 0; i < segs.length; i++) segs[i].classList.toggle("is-on", i < lit);
-    h.clock.textContent = g ? radioTime(g.elapsed) + " / " + radioTime(g.total) : "";
-    if (g) { radio.seg.setAttribute("aria-valuenow", String(Math.round(g.elapsed))); radio.seg.setAttribute("aria-valuemax", String(g.total)); }
-    else radio.seg.removeAttribute("aria-valuenow");
+    if (h) {
+      var segs = radio.seg.children, lit = g ? Math.round(segs.length * g.elapsed / g.total) : 0;
+      for (var i = 0; i < segs.length; i++) segs[i].classList.toggle("is-on", i < lit);
+      h.clock.textContent = g ? radioTime(g.elapsed) + " / " + radioTime(g.total) : "";
+      if (g) { radio.seg.setAttribute("aria-valuenow", String(Math.round(g.elapsed))); radio.seg.setAttribute("aria-valuemax", String(g.total)); }
+      else radio.seg.removeAttribute("aria-valuenow");
+    }
     var ask = radio.still ? radioStillHere(snap, radio.offset, Date.now()) : null;
     if (radio.still && (!ask || ask.open !== radio.still.open)) { renderRadio(); return; }
     if (ask) radio.still.sec.textContent = ask.open ? ask.seconds + " s left" : "";
@@ -1140,6 +1149,14 @@ var DggRadioCard = (function () {
   /** The parts made once: the head with the display, the segments, the controls, and a box for the rest. */
   function buildRadioCard() {
     var r = radio;
+    if (opts.compact) {
+      // Under a player that shows the track itself: the row of actions and its notices only.
+      r.card.classList.add("is-compact");
+      r.display = { set: noop, resize: noop, wake: noop, stop: noop };
+      r.dyn = el("div", { "class": "dgr-dyn" });
+      r.card.appendChild(r.dyn);
+      return;
+    }
     var canvas = el("canvas", { "aria-hidden": "true" });
     var dots = el("div", { "class": "dgr-dots" }, [canvas]);
     var req = el("span", { "class": "dgr-req" });
@@ -1230,7 +1247,8 @@ var DggRadioCard = (function () {
     var typed = typing ? typing.value : "";
     var focused = typing && radio.doc.activeElement === typing;
     var stationName = radioStationName();
-    if (cur) {
+    if (!h) radio.trackLine = null;
+    else if (cur) {
       radio.trackLine = cur.media.title + (cur.media.artist ? " · " + cur.media.artist : "");
       h.req.textContent = "";
       h.req.appendChild(document.createTextNode("REQ "));
@@ -1274,7 +1292,7 @@ var DggRadioCard = (function () {
       actions.appendChild(el("button", { type: "button", "class": "dgr-refresh", text: "Refresh", title: "Look again, once you've signed in", onclick: function () { radio.poller.refresh(); } }));
     }
     actions.appendChild(el("span", { "class": "dgr-gap" }));
-    actions.appendChild(radioStationPicker());
+    if (opts.stationPicker) actions.appendChild(radioStationPicker());
     radio.button = el("button", { type: "button", "class": "dgr-queue" + (radio.panel && !radio.panel.hidden ? " is-active" : ""),
       title: "Up next, and your queue", "aria-label": "Queue", "aria-haspopup": "dialog",
       onclick: function (e) { e.stopPropagation(); openRadioQueue(); } }, ["QUEUE"]);

@@ -2,14 +2,13 @@ import { AlertTriangle, ExternalLink, Pause, Play, RotateCw, Volume2, VolumeX } 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { stationPath, stationSlugFromSearch } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
-import ListenActions from './ListenActions';
+import ListenCard from './ListenCard';
 import MediaPlayer, { nextYouTubeVideoId } from './MediaPlayer';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import {
   LISTEN_PROTOCOL_VERSION,
   allowedParentOrigins,
   readCommand,
-  signedInActionsAllowed,
   type ListenOutgoing,
   type ListenState,
   type ListenStatus,
@@ -26,11 +25,11 @@ const DEFAULT_VOLUME = 0.8;
  * framing page can read what is playing and set the volume through
  * listenEmbedProtocol.ts.
  */
-export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
+export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: string }) {
   const [stationSlug] = useState(() =>
     typeof window === 'undefined' ? MAIN_STATION_SLUG : stationSlugFromSearch(window.location.search),
   );
-  const { station, error: stationError, refresh } = useStationSnapshot(
+  const { station, error: stationError } = useStationSnapshot(
     apiUrl,
     embedConnectionKind('listen'),
     stationSlug,
@@ -79,16 +78,6 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
     () =>
       typeof window === 'undefined' ? [] : allowedParentOrigins(document.referrer, import.meta.env.DEV),
     [],
-  );
-
-  // Read after mount, like the station: the prerendered page is not framed.
-  const [actionsAllowed, setActionsAllowed] = useState(false);
-  useEffect(
-    () =>
-      setActionsAllowed(
-        signedInActionsAllowed(window.location.ancestorOrigins, window.parent !== window, parentOrigins),
-      ),
-    [parentOrigins],
   );
 
   /**
@@ -194,9 +183,7 @@ export default function ListenEmbed({ apiUrl }: { apiUrl: string }) {
         )}
       </div>
 
-      {actionsAllowed && current && (
-        <ListenActions apiUrl={apiUrl} current={current} me={station?.me ?? null} refresh={refresh} />
-      )}
+      <ListenCard apiUrl={apiUrl} base={base} stationSlug={stationSlug} trackId={current?.id ?? null} />
 
       <div className="listen-bar">
         <button

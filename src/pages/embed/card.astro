@@ -8,154 +8,87 @@ const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
 ---
 
 <!--
-  DGG Radio's player card for another site to frame (docs/listen-embed.md): the
-  card from public/card/radio-card.js, filling the frame. Listening happens in
-  the station's own tab, opened from the card and controlled by it (window
-  mode). Signing in here goes through embed/connect, which gives this site a
-  token of its own (docs/player-card.md, "Signing in on another site").
+  DGG Radio's player card for another site to frame (docs/listen-embed.md, "The
+  player card"), at its own size, playing in the station's own tab, opened from
+  the card and controlled by it (window mode). Signing in here goes through
+  embed/connect (src/client/embedSignIn.ts).
 -->
 <EmbedLayout title="DGG Radio" documentClass="card-document">
   <script is:inline src={`${base}/card/radio-card.js`}></script>
-  <script is:inline define:vars={{ apiUrl, base }}>
-    const framed = window.top !== window;
-    // The site around this frame: the top page. Without ancestorOrigins (a
-    // browser that doesn't say), the card can't tell which site it's on, so it
-    // can't be connected to one.
-    const ancestors = window.location.ancestorOrigins;
-    const site = framed && ancestors && ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
-    const TOKEN_KEY = 'dgg-radio:embed-token';
-    const STATION_KEY = 'dgg-radio:card-station';
-    const connectUrl = `${window.location.origin}${base}/embed/connect/`;
-
-    function stored(key) {
-      try {
-        return window.localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    }
-    function store(key, value) {
-      try {
-        if (value === null) window.localStorage.removeItem(key);
-        else window.localStorage.setItem(key, value);
-      } catch {
-        // Storage refused (a private window): it lasts as long as the page.
-      }
-    }
-
-    /**
-     * The token this site was given, kept in this frame's storage, which the
-     * browser keeps apart for each site that frames it. Used only while the top
-     * page is still that site, and until it expires.
-     */
-    let token = null;
-    try {
-      const kept = JSON.parse(stored(TOKEN_KEY) ?? 'null');
-      if (kept && kept.site === site && typeof kept.token === 'string' && Date.parse(kept.expiresAt) > Date.now()) token = kept;
-    } catch {
-      token = null;
-    }
-    function forget() {
-      token = null;
-      store(TOKEN_KEY, null);
-    }
-
-    /**
-     * In a frame only the token speaks for the listener: with the cookie, any
-     * page around this one could act for them without asking. On its own (not
-     * framed) the page is DGG Radio's, and the cookie is the sign-in.
-     */
-    function request(method, path, body) {
-      const bearer = framed && token ? token.token : null;
-      return DggRadioCard.fetchSend(apiUrl, method, path, body, bearer, !framed).then((answer) => {
-        // Disconnected on DGG Radio, expired, or the site blocked: signed out here.
-        if (answer && answer.status === 401 && bearer && token && token.token === bearer) forget();
-        return answer;
-      });
-    }
-
-    let card = null;
-    let popup = null;
-
-    function signIn() {
-      if (!framed) return { href: `${apiUrl}/api/auth/login` };
-      if (!site) return null;
-      return {
-        href: connectUrl,
-        onClick(event) {
-          event.preventDefault();
-          popup = window.open(connectUrl, 'dgg-radio-connect', 'popup,width=440,height=660');
-          if (!popup) card.say(`The browser blocked DGG Radio's sign-in window. Allow pop-ups for ${site.replace(/^https?:\/\//, '')}, then try again.`);
-        },
-      };
-    }
-
-    window.addEventListener('message', (event) => {
-      if (event.origin !== window.location.origin || !popup || event.source !== popup) return;
-      const data = event.data;
-      if (!data || data.version !== 1) return;
-      if (data.type === 'dgg-radio:connected' && data.site === site && typeof data.token === 'string') {
-        token = { token: data.token, site: data.site, expiresAt: data.expiresAt };
-        store(TOKEN_KEY, JSON.stringify(token));
-        popup = null;
-        card.say(null);
-        card.refresh();
-      } else if (data.type === 'dgg-radio:connect-cancelled') {
-        popup = null;
-      }
-    });
-
-    function start(slug, stationName, keep) {
-      card = DggRadioCard.start({
-        request,
-        site: `${window.location.origin}${base}/`,
-        slug,
-        stationName,
-        keep,
-        fonts: false,
-        signIn: signIn(),
-        signOut: framed
-          ? {
-              text: 'Disconnect this site',
-              onClick() {
-                const bearer = token && token.token;
-                forget();
-                if (bearer) void DggRadioCard.fetchSend(apiUrl, 'POST', '/api/auth/logout', undefined, bearer);
-                card.refresh();
-              },
-            }
-          : null,
-        popupSite: (site ?? window.location.origin).replace(/^https?:\/\//, ''),
-        // The card sits at the top of the frame: its pickers open below it.
-        onLayout: () => card && card.setBelow(true),
-        onStation(next, name) {
-          store(STATION_KEY, next);
-          const handOver = card.handOver();
-          card.stop();
-          start(next, name, handOver);
-        },
-      });
-      card.setBelow(true);
-    }
-
-    const asked = new URLSearchParams(window.location.search).get('station');
-    const slug = asked ?? stored(STATION_KEY) ?? 'main';
-    start(/^[a-z0-9][a-z0-9-]{1,31}$/.test(slug) ? slug : 'main', null, null);
-  </script>
+  <div id="card-config" data-api={apiUrl} data-base={base} hidden></div>
 </EmbedLayout>
 
+<script>
+  import { embedSignIn } from '../../client/embedSignIn';
+
+  const config = document.getElementById('card-config')!.dataset;
+  const apiUrl = config.api!;
+  const base = config.base!;
+  const STATION_KEY = 'dgg-radio:card-station';
+  const auth = embedSignIn(apiUrl, base);
+
+  function storedStation(): string | null {
+    try {
+      return window.localStorage.getItem(STATION_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  // DggRadioCard's handle; typed loosely, as the card is a plain script.
+  type Card = { stop(): void; handOver(): unknown; setBelow(below: boolean): void; refresh(): void; say(text: string | null): void };
+
+  function start(slug: string, stationName: string | null, keep: unknown): void {
+    let card: Card | null = null;
+    card = (DggRadioCard as unknown as { start(options: object): Card }).start({
+      request: auth.request,
+      site: `${window.location.origin}${base}/`,
+      slug,
+      stationName,
+      keep,
+      fonts: false,
+      signIn: auth.signIn,
+      signOut: auth.signOut,
+      popupSite: (auth.site ?? window.location.origin).replace(/^https?:\/\//, ''),
+      // The card sits at the top of the frame: its pickers open below it.
+      onLayout: () => card?.setBelow(true),
+      onStation(next: string, name: string) {
+        try {
+          window.localStorage.setItem(STATION_KEY, next);
+        } catch {
+          // Not kept: the next visit starts on the station in the address.
+        }
+        const handOver = card!.handOver();
+        card!.stop();
+        start(next, name, handOver);
+      },
+    });
+    card.setBelow(true);
+    auth.attach(card);
+  }
+
+  const asked = new URLSearchParams(window.location.search).get('station') ?? storedStation() ?? 'main';
+  start(/^[a-z0-9][a-z0-9-]{1,31}$/.test(asked) ? asked : 'main', null, null);
+</script>
+
 <style is:global>
+  /*
+   * See-through around the card. A frame whose color scheme differs from the
+   * page around it is painted opaque by the browser, and the site's is dark.
+   */
+  html.card-document {
+    color-scheme: normal;
+  }
+
   html.card-document,
   html.card-document body {
     margin: 0;
-    min-height: 100%;
-    background: #18191b;
+    background: transparent;
   }
 
-  /* The card fills the frame. */
+  /* The card at its own size, as in Glorp; the frame around it can be as tall as the card. */
   html.card-document #dgr-card {
-    min-height: 100vh;
-    border: 0;
-    border-radius: 0;
+    margin: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 </style>

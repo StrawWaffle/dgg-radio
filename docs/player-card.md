@@ -11,9 +11,11 @@ It is one card for every place that shows the station outside its own pages:
 
 - **The Glorp userscript** on destiny.gg loads it with `@require`, pinned to a
   commit of this repo and the file's SHA-256 (below).
-- **The card embed** (`/embed/card/`, [listen-embed.md](listen-embed.md#the-player-card))
-  loads it from the site, at `https://strawwaffle.dev/dgg-radio/card/radio-card.js`,
-  so it always runs the latest.
+- **The embeds** load it from the site, at
+  `https://strawwaffle.dev/dgg-radio/card/radio-card.js`, so they always run the
+  latest: the listen embed as a compact strip under its player (`compact: true`),
+  the card embed in full ([listen-embed.md](listen-embed.md)). Their sign-in is
+  `src/client/embedSignIn.ts`.
 
 It is a plain script with no build step, written for old engines (no modules,
 no arrow functions), since a userscript manager evaluates it as it is. It

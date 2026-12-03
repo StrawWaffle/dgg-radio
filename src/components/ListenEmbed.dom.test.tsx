@@ -16,6 +16,15 @@ vi.mock('./MediaPlayer', () => ({
   nextYouTubeVideoId: () => null,
 }));
 
+// The card strip is DGG Radio's player card, tested in src/card/; here only that it is given the station.
+const cardProps = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
+vi.mock('./ListenCard', () => ({
+  default: (props: Record<string, unknown>) => {
+    cardProps.last = props;
+    return <div data-testid="card" />;
+  },
+}));
+
 const ORIGIN = 'https://play.dggtrivia.workers.dev';
 
 function snapshot(title = 'Live Track'): StationSnapshot {
@@ -53,7 +62,7 @@ afterEach(() => {
 
 describe('the listen embed', () => {
   it('starts silent and joins the station on Listen live', () => {
-    render(<ListenEmbed apiUrl="https://api.test" />);
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     expect(player()).toBeNull();
     expect(parent.postMessage).toHaveBeenCalledWith({ type: 'dgg-radio:ready', version: 1 }, ORIGIN);
     expect(lastState()).toMatchObject({
@@ -68,7 +77,7 @@ describe('the listen embed', () => {
   });
 
   it("follows the parent page's volume and pause, and answers a request for its state", () => {
-    render(<ListenEmbed apiUrl="https://api.test" />);
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);
 
     send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 });
@@ -88,7 +97,7 @@ describe('the listen embed', () => {
   });
 
   it('turns the volume with the wheel over its slider and tells the parent page', () => {
-    render(<ListenEmbed apiUrl="https://api.test" />);
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);
     send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.3 });
     const slider = screen.getByRole('slider', { name: 'Volume' });
@@ -102,16 +111,16 @@ describe('the listen embed', () => {
   });
 
   it('ignores commands from other sites', () => {
-    render(<ListenEmbed apiUrl="https://api.test" />);
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);
     send({ type: 'dgg-radio:pause', version: 1 }, 'https://evil.example');
     expect(player()).not.toBeNull();
   });
 
   it('stays paused through a track change and plays the new one on Listen live', () => {
-    const { rerender } = render(<ListenEmbed apiUrl="https://api.test" />);
+    const { rerender } = render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     state.station = snapshot('Next Track');
-    rerender(<ListenEmbed apiUrl="https://api.test" />);
+    rerender(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     expect(player()).toBeNull();
     expect(lastState()).toMatchObject({ state: 'paused', track: { title: 'Next Track' } });
 
@@ -122,8 +131,14 @@ describe('the listen embed', () => {
   it('says when the station cannot be reached', () => {
     state.station = null;
     state.error = 'The station API returned 503.';
-    render(<ListenEmbed apiUrl="https://api.test" />);
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
     expect(screen.getByText(/reach DGG Radio/)).toBeDefined();
     expect(lastState()).toMatchObject({ state: 'offline', track: null, error: 'The station API returned 503.' });
+  });
+
+  it('puts the player card under the player, on the station and the track on air', () => {
+    render(<ListenEmbed base="/dgg-radio" apiUrl="https://api.test" />);
+    expect(screen.getByTestId('card')).toBeDefined();
+    expect(cardProps.last).toMatchObject({ apiUrl: 'https://api.test', base: '/dgg-radio', stationSlug: 'main', trackId: 'Live Track' });
   });
 });
