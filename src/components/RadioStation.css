@@ -1889,3 +1889,13 @@ p.queue-job {
 .search-copy .search-over-limit {
   color: var(--danger);
 }
+
+/* A page's code on its way: holds the page's height so the footer doesn't jump. */
+.view-loading {
+  min-height: 60vh;
+  width: min(1120px, calc(100% - 48px));
+  margin: 32px auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}

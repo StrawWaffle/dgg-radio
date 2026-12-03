@@ -1,5 +1,5 @@
 import { RadioTower, Settings } from 'lucide-react';
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   captureClientEvent,
   captureClientException,
@@ -12,18 +12,13 @@ import { sitePath } from '../client/paths';
 import { lastStationSlug, rememberStation, stationPath } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import type { QueueJobProgress } from '../shared/contracts';
-import CataloguePage from './CataloguePage';
-import CommunityPage from './CommunityPage';
-import GlorpPage from './GlorpPage';
 import { SessionContext } from './sessionContext';
 import MediaPlayer, { nextYouTubeVideoId, type PlayerControl } from './MediaPlayer';
 import { windowStatus, type PlayerReport } from './listenEmbedProtocol';
 import { useOpenerRemote } from './useOpenerRemote';
-import PlaylistsPage from './PlaylistsPage';
 import SiteHeader, { SiteHeaderAccount, SiteHeaderPresence } from './SiteHeader';
 import SiteNav from './SiteNav';
 import StationPage from './StationPage';
-import StationsPage from './StationsPage';
 import { PreviewProvider } from './SearchTools';
 import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
@@ -32,6 +27,14 @@ import { useStationConnection, type StationConnection } from './useStationConnec
 import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationLayout';
 import type { AppRoute } from '../client/routes';
 import './RadioStation.css';
+
+// The station page comes with the app; every other page loads when it is
+// first opened, so the station doesn't wait on code it never shows.
+const CataloguePage = lazy(() => import('./CataloguePage'));
+const CommunityPage = lazy(() => import('./CommunityPage'));
+const GlorpPage = lazy(() => import('./GlorpPage'));
+const PlaylistsPage = lazy(() => import('./PlaylistsPage'));
+const StationsPage = lazy(() => import('./StationsPage'));
 
 interface RadioAppProps {
   apiUrl: string;
@@ -292,7 +295,9 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             }
           />
           <ViewBoundary key={viewKey}>
-            <View apiUrl={apiUrl} route={route} connection={connection} layout={layout} />
+            <Suspense fallback={<p className="view-loading">Loading…</p>}>
+              <View apiUrl={apiUrl} route={route} connection={connection} layout={layout} />
+            </Suspense>
           </ViewBoundary>
         </div>
 
