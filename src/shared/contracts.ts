@@ -104,45 +104,85 @@ export const playlistPageSchema = z.object({
 });
 
 /**
- * How many tracks one import request resolves. A file may hold more; the rest
- * are reported rather than resolved, because one request that walks thousands
- * of tracks through the provider stops being a request and becomes a job with
- * progress to report.
+ * How many tracks one import request resolves. The import page splits a bigger
+ * file into requests of at most this many, because one request that walks
+ * thousands of tracks through the provider stops being a request and becomes a
+ * job with progress to report.
  */
 export const MAX_IMPORT_TRACKS = 1_000;
+/** How many playlists one import request may name. */
+export const MAX_IMPORT_PLAYLISTS = 50;
 
 export const personalPlaylistSchema = z.object({
   name: z.string().trim().min(1).max(80),
 });
 
+/** Where an imported file came from: each has its own export snippet under `public/`. */
+export const IMPORT_SOURCES = ['queup', 'youtube-music'] as const;
+export type ImportSource = (typeof IMPORT_SOURCES)[number];
+
 /**
- * A file written by `public/queup-export-playlists.js`, read leniently on
- * purpose: a track QueUp recorded oddly should be reported by name in the
- * result, not turn the whole import into a validation error.
+ * One track as an export names it, read leniently on purpose: a track recorded
+ * oddly should be reported by name in the result, not turn the whole import
+ * into a validation error.
  */
-export const queupImportSchema = z.object({
-  source: z.literal('queup'),
+const importTrackSchema = z.object({
+  provider: z.string(),
+  providerMediaId: z.string().min(1).max(128),
+  title: z.string().default(''),
+});
+
+/**
+ * A file written by `public/queup-export-playlists.js` or
+ * `public/youtube-music-export-playlists.js`. The import page reads it, lets
+ * the listener choose playlists, and sends it on as import requests.
+ * `unavailable` names entries the source had no playable id for, such as a
+ * YouTube Music upload, so the page can say they were left behind.
+ */
+export const playlistFileSchema = z.object({
+  source: z.enum(IMPORT_SOURCES),
   kind: z.literal('playlists'),
   playlists: z
     .array(
       z.object({
-        name: z.string().trim().min(1).max(200),
-        tracks: z
-          .array(
-            z.object({
-              provider: z.string(),
-              providerMediaId: z.string().min(1).max(128),
-              title: z.string().default(''),
-            }),
-          )
-          .max(5_000),
+        /** The source's own id for the playlist. */
+        id: z.string().optional(),
+        // Any length: a YouTube Mix is named after every artist in it. The
+        // page shortens it to a playlist name before sending it.
+        name: z.string().trim().min(1),
+        about: z.string().optional(),
+        tracks: z.array(importTrackSchema),
+        unavailable: z.array(z.object({ title: z.string() })).default([]),
       }),
     )
-    .min(1)
-    .max(50),
+    .min(1),
 });
+export type PlaylistFile = z.infer<typeof playlistFileSchema>;
 
-export interface QueupImportResult {
+/**
+ * One import request. A playlist bigger than a request arrives in parts under
+ * the same name, and each part adds to the playlist the first one made.
+ */
+export const playlistImportSchema = z
+  .object({
+    source: z.enum(IMPORT_SOURCES),
+    playlists: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(200),
+          tracks: z.array(importTrackSchema),
+        }),
+      )
+      .min(1)
+      .max(MAX_IMPORT_PLAYLISTS),
+  })
+  .refine(
+    (request) => request.playlists.reduce((total, playlist) => total + playlist.tracks.length, 0) <= MAX_IMPORT_TRACKS,
+    `One import takes at most ${MAX_IMPORT_TRACKS} tracks.`,
+  );
+export type PlaylistImport = z.infer<typeof playlistImportSchema>;
+
+export interface PlaylistImportResult {
   playlists: Array<{
     name: string;
     /** False when the tracks went into a playlist of that name you already had. */

@@ -15,7 +15,7 @@ import {
   playlistQueueSchema,
   playlistTracksSchema,
   playlistPageSchema,
-  queupImportSchema,
+  playlistImportSchema,
   reorderSchema,
   moveMyTracksSchema,
   withdrawTracksSchema,
@@ -148,7 +148,7 @@ import {
   createPlaylist,
   deletePlaylist,
   getPlaylist,
-  importQueupPlaylists,
+  importPlaylists,
   listPlaylists,
   PlaylistError,
   playlistQueueSource,
@@ -766,20 +766,20 @@ export function createApp(dependencies: AppDependencies) {
           await getPlaylist(context.req.valid('param').id, context.get('user').id, undefined, context.req.valid('query')),
         ),
     )
-    // A whole library moved over from QueUp, exported by
-    // `public/queup-export-playlists.js` in the owner's own browser. It costs
-    // provider lookups, so it is limited like the other import routes.
+    // A library moved over from QueUp or YouTube Music, exported by one of the
+    // snippets under `public/` in the owner's own browser and sent by the
+    // import page in parts. It costs provider lookups, so it is limited like
+    // the other import routes; the page waits out a refusal and carries on.
     .post(
       '/api/playlists/import',
       requireUser, countsAsActivity,
       limitPerUser('playlist-import', 5),
-      zValidator('json', queupImportSchema),
+      zValidator('json', playlistImportSchema),
       async (context) => {
-        const imported = await importQueupPlaylists(
-          context.req.valid('json'),
-          context.get('user').id,
-        );
-        captureServerEvent(context.get('user').id, 'queup_playlists_imported', {
+        const request = context.req.valid('json');
+        const imported = await importPlaylists(request, context.get('user').id);
+        captureServerEvent(context.get('user').id, 'playlists_imported', {
+          source: request.source,
           playlists: imported.playlists.length,
           saved: imported.playlists.reduce((total, entry) => total + entry.saved, 0),
           skipped: imported.playlists.reduce((total, entry) => total + entry.skipped.length, 0),

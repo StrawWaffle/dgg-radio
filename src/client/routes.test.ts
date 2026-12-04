@@ -10,6 +10,7 @@ describe('which listener page a path is', () => {
     expect(routeFor('/stats')).toEqual({ view: 'stats' });
     expect(routeFor('/stations')).toEqual({ view: 'stations' });
     expect(routeFor('/playlists')).toEqual({ view: 'playlists' });
+    expect(routeFor('/playlists/import')).toEqual({ view: 'import' });
     expect(routeFor('/glorp')).toEqual({ view: 'glorp' });
     expect(routeFor('/profile/Alice')).toEqual({ view: 'profile' });
     expect(routeFor('/track/youtube/abc')).toEqual({ view: 'track' });
@@ -22,6 +23,7 @@ describe('which listener page a path is', () => {
     expect(routeFor('/auth/callback')).toBeNull();
     expect(routeFor('/profile/a/b')).toBeNull();
     expect(routeFor('/queup-export-playlists.js')).toBeNull();
+    expect(routeFor('/youtube-music-export-playlists.js')).toBeNull();
   });
 
   it('only takes links on this site', () => {

@@ -26,7 +26,7 @@ The Astro frontend is a static site on GitHub Pages, at https://strawwaffle.dev/
 - Volume and play state remembered per browser
 - The station's QueUp years imported and readable in their own history tab, with a
   search across both histories, numbered pages, and a self-service import for
-  anyone bringing their own QueUp playlists across
+  anyone bringing their own QueUp or YouTube Music playlists across
 - A history page whose tab, search and page number live in the address bar, so
   what somebody is reading can be sent to somebody else
 - A genre on tracks either MusicBrainz or Discogs knows, each source in its own
@@ -365,24 +365,35 @@ prose in the station description — so nothing there maps onto rules either.
 
 ### Personal playlists
 
-Playlists are private. QueUp answers for them only with the owner's login cookie
-and only when the request comes from queup.net itself, so there is no way to
-fetch somebody's playlists on their behalf: they have to run the export in their
-own browser. `public/queup-export-playlists.js` is that export, served at
-`/queup-export-playlists.js` and linked from the playlists page.
+Playlists on QueUp and YouTube Music are private, readable only with the owner's
+login and only from the service's own site, so there is no way to fetch
+somebody's playlists on their behalf: they run the export in their own browser.
+Each source has a snippet under `public/`, served from the site root and
+explained, with a copy button, on `/playlists/import`:
+
+- `queup-export-playlists.js`, run on queup.net, saves `queup-playlists.json`.
+- `youtube-music-export-playlists.js`, run on music.youtube.com, saves
+  `youtube-music-playlists.json`. It asks YouTube Music's own `browse` endpoint
+  what its library page and each playlist page ask, signed in the way the page
+  is (a `SAPISIDHASH` header from the page's cookie), and reads every playlist in
+  the library plus Liked Music. It finds renderers by name rather than by path,
+  since YouTube moves them around more often than it renames them. Songs the
+  owner uploaded have no public video, so they are listed under `unavailable`.
 
 Anyone moving their library:
 
-1. Signs in at queup.net.
+1. Signs in on the source site.
 2. Opens the browser console and pastes the snippet in. Chrome asks them to type
    "allow pasting" first.
-3. Gets `queup-playlists.json`, and chooses it under **Import from QueUp** on
-   `/playlists`.
+3. Chooses or drops the file on `/playlists/import`, and picks which playlists
+   to bring.
 
-The import creates each playlist and saves its tracks, reporting anything it
-could not take. A playlist whose name they already have is added to rather than
-duplicated, so importing again after adding tracks on QueUp brings across only
-what is new.
+The page sends the chosen playlists in requests of at most 1,000 tracks
+(`MAX_IMPORT_TRACKS`), splitting a long playlist into parts under its name, and
+waits out the per-minute import limit when it hits it. Each playlist is created
+and its tracks saved, and anything that could not be taken is reported. A
+playlist whose name they already have is added to rather than duplicated, so
+importing again later brings across only what is new.
 
 QueUp stored SoundCloud tracks by numeric id, which names nothing on its own, so
 those are resolved through SoundCloud during the import. YouTube tracks cost

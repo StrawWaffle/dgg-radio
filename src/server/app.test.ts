@@ -92,7 +92,7 @@ vi.mock('./playlists', async (importOriginal) => ({
   playlistQueueSource: vi.fn(),
   queuePlaylistTrack: vi.fn(),
   removePlaylistTracks: vi.fn(),
-  importQueupPlaylists: vi.fn().mockResolvedValue({ playlists: [] }),
+  importPlaylists: vi.fn().mockResolvedValue({ playlists: [] }),
   renamePlaylist: vi.fn(),
   deletePlaylist: vi.fn(),
   addPlaylistTrack: vi.fn(),
@@ -151,6 +151,7 @@ const {
   moveMyTracks,
   recordActivity,
 } = await import('./station');
+const { importPlaylists } = await import('./playlists');
 const { createApp } = await import('./app');
 const { listenersTag } = await import('./presence');
 
@@ -330,6 +331,20 @@ describe('role authorization', () => {
     expect(withdrawQueuedTracks).toHaveBeenCalledWith(ids, listener);
     expect(onStationChanged).toHaveBeenCalledTimes(1);
     expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+  });
+
+  it('refuses an import request holding more tracks than one may', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    const tracks = Array.from({ length: 1001 }, (_, index) => ({
+      provider: 'youtube',
+      providerMediaId: `id${index}`,
+    }));
+    const response = await request('/api/playlists/import', 'POST', {
+      source: 'youtube-music',
+      playlists: [{ name: 'Too big', tracks }],
+    });
+    expect(response.status).toBe(400);
+    expect(importPlaylists).not.toHaveBeenCalled();
   });
 
   it('refuses a withdrawal signed out, malformed, or turned down by the station, and broadcasts none', async () => {
@@ -929,7 +944,7 @@ describe('activity, for the "Keep my spot?" check', () => {
     [`/api/playlists/${PLAYLIST_ID}/tracks/${MEDIA_ID}`, 'DELETE', undefined],
     [`/api/playlists/${PLAYLIST_ID}/tracks/remove`, 'POST', { mediaIds: [MEDIA_ID] }],
     [`/api/playlists/${PLAYLIST_ID}/order`, 'PATCH', { mediaIds: [MEDIA_ID], to: 0 }],
-    ['/api/playlists/import', 'POST', { source: 'queup', kind: 'playlists', playlists: [{ name: 'Old', tracks: [{ provider: 'youtube', providerMediaId: 'dQw4w9WgXcQ' }] }] }],
+    ['/api/playlists/import', 'POST', { source: 'youtube-music', playlists: [{ name: 'Old', tracks: [{ provider: 'youtube', providerMediaId: 'dQw4w9WgXcQ' }] }] }],
     ['/api/stations/main/queue/still-here', 'POST', undefined],
   ];
 

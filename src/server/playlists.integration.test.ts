@@ -81,7 +81,7 @@ const {
   createPlaylist,
   deletePlaylist,
   getPlaylist,
-  importQueupPlaylists,
+  importPlaylists,
   likedPlaylistId,
   listPlaylists,
   playlistQueueSource,
@@ -780,7 +780,6 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
 
     const file = (playlists: Array<{ name: string; ids: string[] }>) => ({
       source: 'queup' as const,
-      kind: 'playlists' as const,
       playlists: playlists.map(({ name, ids }) => ({
         name,
         tracks: ids.map((id) => ({ provider: 'youtube', providerMediaId: id, title: `Track ${id}` })),
@@ -791,7 +790,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       const owner = await createUser('owner');
       resolveEveryTrack();
 
-      const result = await importQueupPlaylists(
+      const result = await importPlaylists(
         file([
           { name: 'Driving', ids: ['aaaaaaaaaaa', 'bbbbbbbbbbb'] },
           { name: 'Late night', ids: ['ccccccccccc'] },
@@ -820,7 +819,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       await addPlaylistTrack(existing, already.id, owner.id, db);
       resolveEveryTrack();
 
-      const result = await importQueupPlaylists(
+      const result = await importPlaylists(
         file([{ name: 'driving', ids: ['aaaaaaaaaaa', 'bbbbbbbbbbb'] }]),
         owner.id,
         db,
@@ -837,7 +836,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       // the failing one is not reliably the first to ask.
       resolveEveryTrack('aaaaaaaaaaa');
 
-      const result = await importQueupPlaylists(
+      const result = await importPlaylists(
         file([{ name: 'Driving', ids: ['aaaaaaaaaaa', 'bbbbbbbbbbb'] }]),
         owner.id,
         db,
@@ -854,10 +853,9 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       const owner = await createUser('owner');
       resolveEveryTrack();
 
-      const result = await importQueupPlaylists(
+      const result = await importPlaylists(
         {
           source: 'queup',
-          kind: 'playlists',
           playlists: [
             {
               name: 'Driving',
@@ -882,7 +880,7 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
       const owner = await createUser('owner');
       resolveEveryTrack();
 
-      await importQueupPlaylists(
+      await importPlaylists(
         file([
           { name: 'Driving', ids: ['aaaaaaaaaaa'] },
           { name: 'Late night', ids: ['aaaaaaaaaaa'] },

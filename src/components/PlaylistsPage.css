@@ -396,10 +396,18 @@
 }
 
 /*
- * Moving a library in from QueUp. It sits under the heading because it is a
- * one-time thing most people do once and then never look at again, so it takes
- * one row rather than a panel of its own.
+ * Moving a library in is a one-time thing with a page of its own; the
+ * playlists page only points at it, in one line under the heading.
  */
+.playlist-import-link {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: -12px 0 24px;
+  font-size: 0.85rem;
+}
+
+/* The import page's file panel. */
 .playlist-import {
   position: relative;
   display: flex;

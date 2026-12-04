@@ -1,12 +1,10 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
-import { z } from 'zod';
 import {
   isPlaylistUrl,
-  MAX_IMPORT_TRACKS,
   MAX_PLAYLIST_TRACKS,
-  queupImportSchema,
   type LegacySaveResult,
-  type QueupImportResult,
+  type PlaylistImport,
+  type PlaylistImportResult,
   type PlaylistDetail,
   type PlaylistLibrary,
   type PlaylistSaveResult,
@@ -595,8 +593,6 @@ export async function playlistQueueSource(
   };
 }
 
-export type QueupExport = z.infer<typeof queupImportSchema>;
-
 /** Resolving each distinct track once, whichever playlists it appears in. */
 type TrackKey = string;
 
@@ -609,7 +605,7 @@ function trackKey(provider: string, providerMediaId: string): TrackKey {
 
 /** Resolves in small parallel groups, the same way a provider playlist import does. */
 async function resolveTracks(
-  tracks: QueupExport['playlists'][number]['tracks'],
+  tracks: PlaylistImport['playlists'][number]['tracks'],
   db: Database,
 ): Promise<Map<TrackKey, ResolvedTrack>> {
   const resolved = new Map<TrackKey, ResolvedTrack>();
@@ -637,27 +633,27 @@ async function resolveTracks(
 }
 
 /**
- * Imports playlists exported from QueUp into someone's own library.
+ * Imports playlists exported from QueUp or YouTube Music into someone's own
+ * library, one request of the import page at a time.
  *
  * A playlist whose name they already have is added to rather than duplicated,
- * so re-importing after adding tracks on QueUp brings across what is new and
- * leaves the rest alone. Tracks are resolved once each across the whole file,
- * and the YouTube half is asked about fifty at a time, so importing a library
- * costs a handful of provider calls rather than one per track.
+ * so re-importing after adding tracks at the source brings across what is new
+ * and leaves the rest alone, and a playlist sent in parts lands in one. Tracks
+ * are resolved once each across the request, and the YouTube half is asked
+ * about fifty at a time, so a request costs a handful of provider calls rather
+ * than one per track.
  */
-export async function importQueupPlaylists(
-  file: QueupExport,
+export async function importPlaylists(
+  request: PlaylistImport,
   ownerId: string,
   db: Database = getDatabase(),
-): Promise<QueupImportResult> {
-  // One list of every distinct track in the file, trimmed to what a single
-  // request can honestly resolve. Everything past that is reported below.
-  const wanted: QueupExport['playlists'][number]['tracks'] = [];
+): Promise<PlaylistImportResult> {
+  const wanted: PlaylistImport['playlists'][number]['tracks'] = [];
   const seen = new Set<TrackKey>();
-  for (const playlist of file.playlists) {
-    for (const track of playlist.tracks.slice(0, MAX_PLAYLIST_TRACKS)) {
+  for (const playlist of request.playlists) {
+    for (const track of playlist.tracks) {
       const key = trackKey(track.provider, track.providerMediaId);
-      if (seen.has(key) || wanted.length >= MAX_IMPORT_TRACKS) continue;
+      if (seen.has(key)) continue;
       seen.add(key);
       wanted.push(track);
     }
@@ -677,8 +673,8 @@ export async function importQueupPlaylists(
     .where(eq(playlists.ownerUserId, ownerId));
   const byName = new Map(existing.map((row) => [row.name.toLowerCase(), row.id]));
 
-  const result: QueupImportResult = { playlists: [] };
-  for (const playlist of file.playlists) {
+  const result: PlaylistImportResult = { playlists: [] };
+  for (const playlist of request.playlists) {
     const name = playlist.name.slice(0, 80).trim();
     const known = byName.get(name.toLowerCase());
     const playlistId = known ?? (await createPlaylist(name, ownerId, db));
@@ -695,15 +691,9 @@ export async function importQueupPlaylists(
     let full = false;
 
     for (const track of playlist.tracks) {
-      const answer = resolved.get(trackKey(track.provider, track.providerMediaId));
+      // Every track in the request was resolved above.
+      const answer = resolved.get(trackKey(track.provider, track.providerMediaId))!;
       const title = track.title || track.providerMediaId;
-      if (!answer) {
-        outcome.skipped.push({
-          title,
-          reason: `Only ${MAX_IMPORT_TRACKS} tracks are imported at a time. Import the file again for the rest.`,
-        });
-        continue;
-      }
       if ('reason' in answer) {
         outcome.skipped.push({ title, reason: answer.reason });
         continue;

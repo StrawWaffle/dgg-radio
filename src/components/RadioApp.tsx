@@ -34,6 +34,7 @@ const CataloguePage = lazy(() => import('./CataloguePage'));
 const CommunityPage = lazy(() => import('./CommunityPage'));
 const GlorpPage = lazy(() => import('./GlorpPage'));
 const PlaylistsPage = lazy(() => import('./PlaylistsPage'));
+const ImportPage = lazy(() => import('./ImportPage'));
 const StationsPage = lazy(() => import('./StationsPage'));
 
 interface RadioAppProps {
@@ -205,7 +206,9 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
             route.view === 'station' || route.view === 'stations' || route.view === 'stats' ||
             route.view === 'history' || route.view === 'playlists'
               ? route.view
-              : undefined
+              : route.view === 'import'
+                ? 'playlists'
+                : undefined
           }
           listenHref={stationPath(listenSlug ?? MAIN_STATION_SLUG)}
         />
@@ -462,6 +465,8 @@ function View({
       return <StationsPage apiUrl={apiUrl} />;
     case 'playlists':
       return <PlaylistsPage apiUrl={apiUrl} />;
+    case 'import':
+      return <ImportPage apiUrl={apiUrl} />;
     case 'stats':
     case 'history':
     case 'profile':
