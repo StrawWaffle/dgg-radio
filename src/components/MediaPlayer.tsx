@@ -5,6 +5,7 @@ import type { PlayerReport } from './listenEmbedProtocol';
 import GenreTags from './TrackGenres';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import { stageThumbnail } from '../client/thumbnails';
+import { curvedVolume, volumeCurveEnabled } from '../client/volumeCurve';
 
 interface YouTubePlayer {
   playVideo(): void;
@@ -535,8 +536,12 @@ export default function MediaPlayer({
   const [muted, setMuted] = useState(false);
   /** What the slider shows: nothing while muted, the chosen volume otherwise. */
   const audibleVolume = muted ? 0 : volume;
+  /** Experimental, opt-in per browser (client/volumeCurve.ts): the slider follows loudness. */
+  const [volumeCurve, setVolumeCurve] = useState(false);
+  useEffect(() => setVolumeCurve(volumeCurveEnabled()), []);
   /** What the provider is told, which a preview silences too. */
-  const providerVolume = silenced ? 0 : (volumeOverride ?? audibleVolume);
+  const chosenVolume = volumeOverride ?? audibleVolume;
+  const providerVolume = silenced ? 0 : volumeCurve ? curvedVolume(chosenVolume) : chosenVolume;
   /** For a player that becomes ready after the volume last changed. */
   const providerVolumeRef = useRef(providerVolume);
   providerVolumeRef.current = providerVolume;

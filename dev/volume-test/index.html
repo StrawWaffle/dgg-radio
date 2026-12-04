@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volume test</title>
+<!--
+  Local test page for the station player's volume, not part of the site.
+  Each provider's player is shown with its own controls, with the station's
+  mute button and slider underneath, so the two volume controls can be
+  compared. Our controls call the provider exactly as MediaPlayer.tsx does
+  (applyYouTubeVolume, widget.setVolume, the same mute and wheel rules, the
+  same calls on a track load); keep them in step if that file changes.
+  YouTube refuses to play from file://, so serve it: see README.md here.
+-->
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111317;
+    --panel: #1a1d23;
+    --line: #2c313a;
+    --text: #e4e6ea;
+    --muted: #8b919c;
+    --accent: #e5b53d;
+    --bad: #ef6b5b;
+    --good: #67c48a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.4 system-ui, sans-serif;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0; }
+  p { margin: 0 0 12px; color: var(--muted); max-width: 70ch; }
+  .sources {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 6px 8px;
+    align-items: center;
+    max-width: 900px;
+    margin-bottom: 16px;
+  }
+  input[type=text] {
+    width: 100%;
+    padding: 5px 7px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: inherit;
+  }
+  button {
+    padding: 5px 10px;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--muted); }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+    gap: 16px;
+  }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .frame { aspect-ratio: 16 / 9; background: #000; }
+  .frame > *, .frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .ours {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px;
+    border: 1px dashed var(--line);
+    border-radius: 4px;
+  }
+  .ours .mute { width: 34px; height: 34px; padding: 0; font-size: 16px; }
+  .ours .volume { width: 160px; accent-color: var(--accent); }
+  .ours output { font-variant-numeric: tabular-nums; min-width: 6ch; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  td { padding: 3px 6px; border-top: 1px solid var(--line); }
+  td:first-child { color: var(--muted); width: 55%; }
+  td.mismatch { color: var(--bad); font-weight: 600; }
+  td.match { color: var(--good); }
+  .log {
+    height: 180px;
+    overflow: auto;
+    margin: 0;
+    padding: 6px;
+    background: #0c0d10;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: 12px/1.45 ui-monospace, Consolas, monospace;
+    white-space: pre-wrap;
+  }
+  .log .provider { color: var(--accent); }
+  .log .mine { color: #7fb4ff; }
+  .outside { display: flex; gap: 6px; }
+  label.check { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Volume test</h1>
+<p>Each player keeps its own controls. The bar under it is the station's mute button and volume slider, wired the way the station player calls the provider. The table polls what the provider itself reports every 250 ms; red means it disagrees with our slider. Moving the provider's own volume is logged in yellow, our calls in blue.</p>
+
+<div class="sources">
+  <label for="yt-source">YouTube</label>
+  <input id="yt-source" type="text" value="https://www.youtube.com/watch?v=aqz-KE-bpKQ">
+  <button id="yt-load" type="button">Load as next track</button>
+  <label for="sc-source">SoundCloud</label>
+  <input id="sc-source" type="text" value="https://soundcloud.com/forss/flickermood">
+  <button id="sc-load" type="button">Load as next track</button>
+  <span></span>
+  <label class="check"><input id="curve" type="checkbox"> Volume curve (the station's <code>?volume-curve=on</code>): the slider follows loudness, half way is 20 dB down</label>
+</div>
+
+<div class="grid">
+  <section id="yt">
+    <div class="head"><h2>YouTube</h2><button type="button" data-clear>Clear log</button></div>
+    <div class="frame"><div id="yt-player"></div></div>
+    <div class="label">Our controls</div>
+    <div class="ours">
+      <button class="mute" type="button" aria-label="Mute">🔊</button>
+      <input class="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
+      <output>80</output>
+    </div>
+    <table><tbody></tbody></table>
+    <pre class="log"></pre>
+  </section>
+
+  <section id="sc">
+    <div class="head">
+      <h2>SoundCloud</h2>
+      <label class="check"><input id="sc-visual" type="checkbox" checked> visual (as on the station)</label>
+      <button type="button" data-clear>Clear log</button>
+    </div>
+    <div class="frame" id="sc-frame"></div>
+    <div class="label">SoundCloud's widget has no volume control of its own. These set the widget's volume directly, as another controller would (Glorp's card, a page embedding the player):</div>
+    <div class="outside">
+      <button type="button" data-outside="0">0</button>
+      <button type="button" data-outside="25">25</button>
+      <button type="button" data-outside="50">50</button>
+      <button type="button" data-outside="100">100</button>
+    </div>
+    <div class="label">Our controls</div>
+    <div class="ours">
+      <button class="mute" type="button" aria-label="Mute">🔊</button>
+      <input class="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
+      <output>80</output>
+    </div>
+    <table><tbody></tbody></table>
+    <pre class="log"></pre>
+  </section>
+</div>
+
+<script>
+'use strict';
+
+/* Constants from MediaPlayer.tsx and useWheelStep.ts. */
+const UNMUTED_FALLBACK_VOLUME = 50;
+const VOLUME_WHEEL_STEP = 10;
+const PIXELS_PER_STEP = 40;
+const SOUNDCLOUD_OPTIONS = { hide_related: true, show_comments: false, show_user: true, show_reposts: false, visual: true };
+
+/** Copied from src/client/volumeCurve.ts. */
+const VOLUME_CURVE_RANGE_DB = 40;
+function curvedVolume(volume) {
+  if (volume <= 0) return 0;
+  const decibels = ((Math.min(100, volume) - 100) / 100) * VOLUME_CURVE_RANGE_DB;
+  return Math.max(1, Math.round(100 * 10 ** (decibels / 20)));
+}
+const curveBox = document.getElementById('curve');
+/** What the provider is told for a slider position, as MediaPlayer's providerVolume. */
+const shape = (volume) => (curveBox.checked ? curvedVolume(volume) : volume);
+
+function time() {
+  const now = new Date();
+  return now.toLocaleTimeString('en-GB') + '.' + String(now.getMilliseconds()).padStart(3, '0');
+}
+
+/**
+ * The station's mute button and slider for one provider: the same state
+ * (volume kept through a mute, zero counts as muted, unmuting zero goes to 50,
+ * the wheel moves ten) and the same "tell the provider whenever the audible
+ * volume changes" as MediaPlayer's effect on providerVolume.
+ */
+function stationControls(root, sendVolume) {
+  const button = root.querySelector('.ours .mute');
+  const slider = root.querySelector('.ours .volume');
+  const output = root.querySelector('.ours output');
+  const logEl = root.querySelector('.log');
+  const state = { volume: 80, muted: false, lastSent: null };
+  const audible = () => (state.muted ? 0 : state.volume);
+  /** The level the provider is told, after the curve when it is on. */
+  const level = () => shape(audible());
+
+  function log(kind, text) {
+    const atBottom = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 4;
+    const line = document.createElement('span');
+    line.className = kind;
+    line.textContent = `${time()}  ${text}\n`;
+    logEl.append(line);
+    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+  }
+  root.querySelector('[data-clear]').addEventListener('click', () => logEl.replaceChildren());
+
+  function render() {
+    const silent = state.muted || state.volume === 0;
+    slider.value = String(audible());
+    output.value = `${audible()}${state.muted ? ' (muted)' : ''}`;
+    button.textContent = silent ? '🔇' : '🔊';
+    button.setAttribute('aria-label', silent ? 'Unmute' : 'Mute');
+  }
+
+  function set(next, why) {
+    const before = audible();
+    Object.assign(state, next);
+    render();
+    const after = audible();
+    if (after !== before) {
+      state.lastSent = shape(after);
+      log('mine', `${why}: our volume ${before} → ${after}, sent ${shape(after)} to the player`);
+      sendVolume(shape(after));
+    }
+  }
+
+  slider.addEventListener('input', () => set({ volume: Number(slider.value), muted: false }, 'slider'));
+  button.addEventListener('click', () => {
+    if (state.muted || state.volume === 0) {
+      set({ muted: false, volume: state.volume === 0 ? UNMUTED_FALLBACK_VOLUME : state.volume }, 'unmute button');
+    } else {
+      set({ muted: true }, 'mute button');
+    }
+  });
+  let travelled = 0;
+  slider.addEventListener('wheel', (event) => {
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    const step = (direction) => set({ volume: Math.min(100, Math.max(0, audible() + direction * VOLUME_WHEEL_STEP)), muted: false }, 'wheel');
+    if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return step(event.deltaY < 0 ? 1 : -1);
+    if (Math.sign(travelled) !== Math.sign(event.deltaY)) travelled = 0;
+    travelled += event.deltaY;
+    if (Math.abs(travelled) < PIXELS_PER_STEP) return;
+    travelled = 0;
+    step(event.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+
+  curveBox.addEventListener('change', () => {
+    state.lastSent = level();
+    log('mine', `curve ${curveBox.checked ? 'on' : 'off'}: sent ${level()} to the player`);
+    sendVolume(level());
+  });
+  render();
+  return { state, audible, level, log };
+}
+
+/** Rows of "what we think" against "what the provider says", redrawn on each poll. */
+function readout(root, rows) {
+  const body = root.querySelector('tbody');
+  body.replaceChildren(...rows.map(([name]) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td></td><td></td>';
+    tr.firstChild.textContent = name;
+    return tr;
+  }));
+  return (values) => {
+    values.forEach(([text, verdict], i) => {
+      const cell = body.children[i].lastChild;
+      cell.textContent = text;
+      cell.className = verdict ?? '';
+    });
+  };
+}
+
+function youtubeId(source) {
+  const trimmed = source.trim();
+  try {
+    const url = new URL(trimmed);
+    if (url.hostname === 'youtu.be') return url.pathname.slice(1);
+    return url.searchParams.get('v') ?? url.pathname.split('/').pop();
+  } catch {
+    return trimmed;
+  }
+}
+
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`${src} failed to load`));
+    document.head.append(script);
+  });
+}
+
+/* ---------- YouTube ---------- */
+
+(function youtube() {
+  const root = document.getElementById('yt');
+  let player = null;
+  /** Copied from MediaPlayer.tsx: zero is a real mute, anything else is set before unmuting. */
+  function applyYouTubeVolume(volume) {
+    if (volume === 0) {
+      player.mute();
+      return;
+    }
+    player.setVolume(volume);
+    player.unMute();
+  }
+  const ours = stationControls(root, (volume) => player && applyYouTubeVolume(volume));
+  const draw = readout(root, [
+    ['Our slider shows'],
+    ['Last volume we sent'],
+    ['Player volume (getVolume)'],
+    ['Player muted (isMuted)'],
+    ['Player plays at (curve applied)'],
+  ]);
+
+  window.onYouTubeIframeAPIReady = () => {
+    player = new YT.Player('yt-player', {
+      videoId: youtubeId(document.getElementById('yt-source').value),
+      // The station's own player has controls: 0; this one shows them for comparison.
+      playerVars: { controls: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
+      events: {
+        onReady: () => {
+          ours.log('provider', `ready; player starts at volume ${player.getVolume()}, muted ${player.isMuted()}`);
+          // As MediaPlayer's load(): the listener's volume first, then the track.
+          applyYouTubeVolume(ours.level());
+          ours.log('mine', `on ready: sent volume ${ours.level()} (as load() does)`);
+          ours.state.lastSent = ours.level();
+        },
+        onStateChange: ({ data }) => {
+          const names = { '-1': 'unstarted', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'cued' };
+          ours.log('provider', `state: ${names[data] ?? data}`);
+        },
+        onError: ({ data }) => {
+          const meaning = { 2: 'bad video id', 5: 'HTML5 player error', 100: 'video not found or private', 101: 'owner does not allow embedding here', 150: 'owner does not allow embedding here', 153: 'no referrer sent' };
+          ours.log('provider', `error ${data}${meaning[data] ? `: ${meaning[data]}` : ''}`);
+        },
+        onAutoplayBlocked: () => ours.log('provider', 'autoplay blocked'),
+      },
+    });
+  };
+
+  document.getElementById('yt-load').addEventListener('click', () => {
+    if (!player) return;
+    const videoId = youtubeId(document.getElementById('yt-source').value);
+    ours.log('mine', `next track ${videoId}: applyYouTubeVolume(${ours.level()}) then loadVideoById, as load() does`);
+    applyYouTubeVolume(ours.level());
+    ours.state.lastSent = ours.level();
+    player.loadVideoById({ videoId, startSeconds: 0 });
+  });
+
+  let previous = null;
+  setInterval(() => {
+    if (!player?.getVolume) return;
+    const volume = player.getVolume();
+    const muted = player.isMuted();
+    const heard = muted ? 0 : volume;
+    if (previous && (previous.volume !== volume || previous.muted !== muted)) {
+      ours.log('provider', `player now reports volume ${volume}${muted ? ', muted' : ''} (was ${previous.volume}${previous.muted ? ', muted' : ''})`);
+    }
+    previous = { volume, muted };
+    const audible = ours.audible();
+    draw([
+      [`${audible}${ours.state.muted ? ' (muted)' : ''}`],
+      [ours.state.lastSent ?? '—'],
+      [volume, volume === shape(ours.state.volume) || audible === 0 ? 'match' : 'mismatch'],
+      [String(muted), muted === (audible === 0) ? 'match' : 'mismatch'],
+      [heard, heard === ours.level() ? 'match' : 'mismatch'],
+    ]);
+  }, 250);
+
+  loadScript('https://www.youtube.com/iframe_api').catch((error) => ours.log('provider', error.message));
+})();
+
+/* ---------- SoundCloud ---------- */
+
+(function soundcloud() {
+  const root = document.getElementById('sc');
+  const frame = document.getElementById('sc-frame');
+  let widget = null;
+  let ready = false;
+  const ours = stationControls(root, (volume) => ready && widget.setVolume(volume));
+  const draw = readout(root, [
+    ['Our slider shows'],
+    ['Last volume we sent'],
+    ['Widget volume (getVolume)'],
+  ]);
+  const options = () => ({ ...SOUNDCLOUD_OPTIONS, visual: document.getElementById('sc-visual').checked });
+
+  /** As MediaPlayer's start(): the listener's volume, then play. Seeking is left out here. */
+  function start() {
+    ours.log('mine', `track loaded: setVolume(${ours.level()}), play (as start() does)`);
+    widget.setVolume(ours.level());
+    ours.state.lastSent = ours.level();
+    widget.play();
+  }
+
+  function create() {
+    ready = false;
+    const iframe = document.createElement('iframe');
+    iframe.allow = 'autoplay';
+    iframe.title = 'SoundCloud player';
+    const query = new URLSearchParams({ url: document.getElementById('sc-source').value.trim(), auto_play: 'false' });
+    for (const [key, value] of Object.entries(options())) query.set(key, String(value));
+    iframe.src = `https://w.soundcloud.com/player/?${query}`;
+    frame.replaceChildren(iframe);
+    widget = SC.Widget(iframe);
+    const events = SC.Widget.Events;
+    widget.bind(events.READY, () => {
+      ready = true;
+      widget.getVolume((volume) => ours.log('provider', `ready; widget starts at volume ${volume}`));
+      widget.setVolume(ours.level());
+      ours.state.lastSent = ours.level();
+      ours.log('mine', `on ready: sent volume ${ours.level()}`);
+    });
+    widget.bind(events.PLAY, () => ours.log('provider', 'play'));
+    widget.bind(events.PAUSE, () => ours.log('provider', 'pause'));
+    widget.bind(events.FINISH, () => ours.log('provider', 'finish'));
+    widget.bind(events.ERROR, () => ours.log('provider', 'error'));
+  }
+
+  document.getElementById('sc-load').addEventListener('click', () => {
+    if (!ready) return;
+    const url = document.getElementById('sc-source').value.trim();
+    ours.log('mine', `next track: widget.load(${url}) with callback start()`);
+    widget.load(url, { ...options(), auto_play: true, callback: start });
+  });
+  for (const button of root.querySelectorAll('[data-outside]')) {
+    button.addEventListener('click', () => {
+      if (!ready) return;
+      const volume = Number(button.dataset.outside);
+      ours.log('provider', `outside controller: widget.setVolume(${volume}), our slider not told`);
+      widget.setVolume(volume);
+    });
+  }
+  document.getElementById('sc-visual').addEventListener('change', () => {
+    ours.log('mine', 'widget made again for the visual switch');
+    create();
+  });
+
+  let previous = null;
+  setInterval(() => {
+    if (!ready) return;
+    widget.getVolume((raw) => {
+      const volume = Math.round(raw);
+      if (previous !== null && previous !== volume) ours.log('provider', `widget now reports volume ${volume} (was ${previous})`);
+      previous = volume;
+      const audible = ours.audible();
+      draw([
+        [`${audible}${ours.state.muted ? ' (muted)' : ''}`],
+        [ours.state.lastSent ?? '—'],
+        [raw === volume ? volume : `${volume} (raw ${raw})`, volume === ours.level() ? 'match' : 'mismatch'],
+      ]);
+    });
+  }, 250);
+
+  loadScript('https://w.soundcloud.com/player/api.js').then(create, (error) => ours.log('provider', error.message));
+})();
+</script>
+</body>
+</html>

@@ -193,6 +193,26 @@ describe('listening while muted', () => {
     expect(latest().audible).toBe(0);
   });
 
+  it('hands YouTube the slider unchanged, unless this browser opted into the volume curve', async () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(latest().loaded).toHaveLength(1));
+    expect(latest().audible).toBe(50);
+    cleanup();
+
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
+    window.localStorage.setItem('dgg-radio:volume-curve', 'on');
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(latest().loaded).toHaveLength(1));
+    // Half way on the slider is 20 dB down; the slider itself still says 50.
+    expect(latest().audible).toBe(10);
+    expect(slider().value).toBe('50');
+    fireEvent.change(slider(), { target: { value: '100' } });
+    expect(latest().audible).toBe(100);
+  });
+
   it('is silent in an embed told to play at volume 0', async () => {
     const { rerender } = render(<MediaPlayer current={track(10)} serverTime={null} embedded volume={0} />);
     await waitFor(() => expect(FakeYouTubePlayer.created).toHaveLength(1));
