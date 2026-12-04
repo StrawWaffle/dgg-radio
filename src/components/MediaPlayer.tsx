@@ -1,11 +1,12 @@
-import { AlertTriangle, BellOff, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, BellOff, ChartSpline, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import type { PlayerReport } from './listenEmbedProtocol';
 import GenreTags from './TrackGenres';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import { stageThumbnail } from '../client/thumbnails';
-import { curvedVolume } from '../client/volumeCurve';
+import VolumeBubble from './VolumeBubble';
+import { curvedVolume, readVolumeCurve, writeVolumeCurve } from '../client/volumeCurve';
 
 interface YouTubePlayer {
   playVideo(): void;
@@ -536,8 +537,16 @@ export default function MediaPlayer({
   const [muted, setMuted] = useState(false);
   /** What the slider shows: nothing while muted, the chosen volume otherwise. */
   const audibleVolume = muted ? 0 : volume;
-  /** What the provider is told, on the loudness curve, which a preview silences too. */
-  const providerVolume = silenced ? 0 : curvedVolume(volumeOverride ?? audibleVolume);
+  /** Whether the slider follows loudness (client/volumeCurve.ts). Read after mount, like the volume. */
+  const [volumeCurve, setVolumeCurve] = useState(true);
+  useEffect(() => setVolumeCurve(readVolumeCurve()), []);
+  const toggleVolumeCurve = () => {
+    setVolumeCurve(!volumeCurve);
+    writeVolumeCurve(!volumeCurve);
+  };
+  /** What the provider is told, which a preview silences too. */
+  const chosenVolume = volumeOverride ?? audibleVolume;
+  const providerVolume = silenced ? 0 : volumeCurve ? curvedVolume(chosenVolume) : chosenVolume;
   /** For a player that becomes ready after the volume last changed. */
   const providerVolumeRef = useRef(providerVolume);
   providerVolumeRef.current = providerVolume;
@@ -980,19 +989,35 @@ export default function MediaPlayer({
           >
             {silent ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
           </button>
-          <input
-            ref={volumeSliderRef}
-            className="volume"
-            type="range"
-            min="0"
-            max="100"
-            value={audibleVolume}
-            aria-label="Volume"
-            onChange={(event) => {
-              setVolume(Number(event.target.value));
-              setMuted(false);
-            }}
-          />
+          <span className="volume-bubble-anchor volume">
+            <input
+              ref={volumeSliderRef}
+              type="range"
+              min="0"
+              max="100"
+              value={audibleVolume}
+              aria-label="Volume"
+              onChange={(event) => {
+                setVolume(Number(event.target.value));
+                setMuted(false);
+              }}
+            />
+            <VolumeBubble slider={volumeSliderRef} value={audibleVolume} />
+          </span>
+          <button
+            className="icon-button volume-curve-button"
+            type="button"
+            aria-pressed={volumeCurve}
+            aria-label="Volume follows loudness"
+            title={
+              volumeCurve
+                ? 'Volume follows loudness: half way is much quieter, with more room at the quiet end. Click for a straight volume.'
+                : 'Straight volume: half way is only a little quieter. Click to make the volume follow loudness.'
+            }
+            onClick={toggleVolumeCurve}
+          >
+            <ChartSpline size={17} aria-hidden="true" />
+          </button>
           {compact ? stationLink : controls}
         </div>
       </div>

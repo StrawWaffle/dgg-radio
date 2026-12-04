@@ -38,6 +38,15 @@ beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
 describe('muting the player', () => {
+  it('shows the slider as a percentage while it moves', () => {
+    render(<MediaPlayer current={null} serverTime={null} />);
+    const bubble = () => screen.getByText(/%$/, { selector: '.volume-bubble' });
+    expect(bubble().hidden).toBe(true);
+    fireEvent.input(slider(), { target: { value: '42' } });
+    expect(bubble().hidden).toBe(false);
+    expect(bubble().textContent).toBe('42%');
+  });
+
   it('mutes and comes back to the volume it had, and remembers it', () => {
     render(<MediaPlayer current={null} serverTime={null} />);
     fireEvent.change(slider(), { target: { value: '35' } });
@@ -199,12 +208,36 @@ describe('listening while muted', () => {
     render(<MediaPlayer current={track(10)} serverTime={null} />);
     fireEvent.click(screen.getByText('Start listening'));
     await waitFor(() => expect(latest().loaded).toHaveLength(1));
-    // Half way on the slider is 20 dB down.
-    expect(latest().audible).toBe(10);
+    // Half way on the slider is 12 dB down.
+    expect(latest().audible).toBe(25);
     expect(slider().value).toBe('50');
     fireEvent.change(slider(), { target: { value: '100' } });
     expect(latest().audible).toBe(100);
     expect(stored().volume).toBe(100);
+  });
+
+  it('switches to a straight volume from the button beside the slider, and remembers it', async () => {
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(latest().loaded).toHaveLength(1));
+    const curve = () => screen.getByRole('button', { name: 'Volume follows loudness' });
+    expect(curve().getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(curve());
+    expect(curve().getAttribute('aria-pressed')).toBe('false');
+    expect(latest().audible).toBe(50);
+    expect(window.localStorage.getItem('dgg-radio:volume-curve')).toBe('off');
+    cleanup();
+
+    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
+    render(<MediaPlayer current={track(10)} serverTime={null} />);
+    expect(curve().getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByText('Start listening'));
+    await waitFor(() => expect(latest().loaded).toHaveLength(1));
+    expect(latest().audible).toBe(50);
+    fireEvent.click(curve());
+    expect(latest().audible).toBe(25);
   });
 
   it('is silent in an embed told to play at volume 0', async () => {

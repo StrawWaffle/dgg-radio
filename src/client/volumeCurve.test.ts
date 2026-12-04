@@ -7,10 +7,10 @@ describe('the curve', () => {
     expect(curvedVolume(0)).toBe(0);
   });
 
-  it('puts half way 20 dB down instead of 6', () => {
-    expect(curvedVolume(50)).toBe(10);
-    expect(curvedVolume(75)).toBe(32);
-    expect(curvedVolume(25)).toBe(3);
+  it('puts half way 12 dB down instead of 6', () => {
+    expect(curvedVolume(50)).toBe(25);
+    expect(curvedVolume(75)).toBe(56);
+    expect(curvedVolume(20)).toBe(4);
   });
 
   it('never rounds an audible slider down to 0, which YouTube would play at 5', () => {

@@ -127,7 +127,7 @@
   <input id="sc-source" type="text" value="https://soundcloud.com/forss/flickermood">
   <button id="sc-load" type="button">Load as next track</button>
   <span></span>
-  <label class="check"><input id="curve" type="checkbox" checked> Volume curve, as on the station: the slider follows loudness, half way is 20 dB down. Untick for a straight level.</label>
+  <label class="check"><input id="curve" type="checkbox" checked> Volume curve, as on the station: the slider follows loudness, half way is 12 dB down. Untick for a straight level.</label>
 </div>
 
 <div class="grid">
@@ -179,11 +179,9 @@ const PIXELS_PER_STEP = 40;
 const SOUNDCLOUD_OPTIONS = { hide_related: true, show_comments: false, show_user: true, show_reposts: false, visual: true };
 
 /** Copied from src/client/volumeCurve.ts. */
-const VOLUME_CURVE_RANGE_DB = 40;
 function curvedVolume(volume) {
   if (volume <= 0) return 0;
-  const decibels = ((Math.min(100, volume) - 100) / 100) * VOLUME_CURVE_RANGE_DB;
-  return Math.max(1, Math.round(100 * 10 ** (decibels / 20)));
+  return Math.max(1, Math.round((Math.min(100, volume) / 100) ** 2 * 100));
 }
 const curveBox = document.getElementById('curve');
 /** What the provider is told for a slider position, as MediaPlayer's providerVolume. */

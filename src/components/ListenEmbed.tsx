@@ -17,6 +17,7 @@ import {
 import { embedConnectionKind } from './stationSocket';
 import { useStationSnapshot } from './useStationSnapshot';
 import './ListenEmbed.css';
+import VolumeBubble from './VolumeBubble';
 import { stageThumbnail } from '../client/thumbnails';
 
 const DEFAULT_VOLUME = 0.7;
@@ -260,19 +261,21 @@ export default function ListenEmbed({ apiUrl, base }: { apiUrl: string; base: st
         >
           {silent ? <VolumeX size={17} /> : <Volume2 size={17} />}
         </button>
-        <input
-          ref={volumeSliderRef}
-          className="listen-volume"
-          type="range"
-          min="0"
-          max="100"
-          value={silent ? 0 : Math.round(volume * 100)}
-          aria-label="Volume"
-          onChange={(event) => {
-            setVolume(Number(event.target.value) / 100);
-            setMuted(false);
-          }}
-        />
+        <span className="volume-bubble-anchor listen-volume">
+          <input
+            ref={volumeSliderRef}
+            type="range"
+            min="0"
+            max="100"
+            value={silent ? 0 : Math.round(volume * 100)}
+            aria-label="Volume"
+            onChange={(event) => {
+              setVolume(Number(event.target.value) / 100);
+              setMuted(false);
+            }}
+          />
+          <VolumeBubble slider={volumeSliderRef} value={silent ? 0 : Math.round(volume * 100)} />
+        </span>
         <a className="listen-icon" href={stationUrl} target="_blank" rel="noopener" aria-label="Open DGG Radio" title="Open DGG Radio">
           <ExternalLink size={17} />
         </a>
