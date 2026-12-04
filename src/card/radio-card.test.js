@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 
-const src = readFileSync(new URL('../../public/card/radio-card.js', import.meta.url), 'utf8');
+const src = readFileSync(new URL('../../public/card/radio-card.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const bodyStart = src.indexOf('  "use strict";');
 const bodyEnd = src.lastIndexOf('\n  return {');
 assert(bodyStart > 0 && bodyEnd > bodyStart, "the card's wrapper is where these tests expect it");
