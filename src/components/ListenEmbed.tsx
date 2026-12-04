@@ -19,7 +19,7 @@ import { useStationSnapshot } from './useStationSnapshot';
 import './ListenEmbed.css';
 import { stageThumbnail } from '../client/thumbnails';
 
-const DEFAULT_VOLUME = 0.8;
+const DEFAULT_VOLUME = 0.7;
 
 /**
  * The station for another site to frame: silent until the listener presses

@@ -828,7 +828,7 @@ describe('controlled from Glorp on destiny.gg', () => {
     render(<RadioApp apiUrl={API} pagePath="/" />);
     await screen.findByText('Playing Now');
     send({ type: 'dgg-radio:set-volume', version: 1, volume: 0.15 }, 'https://evil.example');
-    expect((within(player()).getByRole('slider', { name: 'Volume' }) as HTMLInputElement).value).toBe('80');
+    expect((within(player()).getByRole('slider', { name: 'Volume' }) as HTMLInputElement).value).toBe('70');
     expect(screen.queryByText('Connected to Glorp')).toBeNull();
   });
 

@@ -127,7 +127,7 @@
   <input id="sc-source" type="text" value="https://soundcloud.com/forss/flickermood">
   <button id="sc-load" type="button">Load as next track</button>
   <span></span>
-  <label class="check"><input id="curve" type="checkbox"> Volume curve (the station's <code>?volume-curve=on</code>): the slider follows loudness, half way is 20 dB down</label>
+  <label class="check"><input id="curve" type="checkbox" checked> Volume curve, as on the station: the slider follows loudness, half way is 20 dB down. Untick for a straight level.</label>
 </div>
 
 <div class="grid">
@@ -137,8 +137,8 @@
     <div class="label">Our controls</div>
     <div class="ours">
       <button class="mute" type="button" aria-label="Mute">🔊</button>
-      <input class="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
-      <output>80</output>
+      <input class="volume" type="range" min="0" max="100" value="70" aria-label="Volume">
+      <output>70</output>
     </div>
     <table><tbody></tbody></table>
     <pre class="log"></pre>
@@ -161,8 +161,8 @@
     <div class="label">Our controls</div>
     <div class="ours">
       <button class="mute" type="button" aria-label="Mute">🔊</button>
-      <input class="volume" type="range" min="0" max="100" value="80" aria-label="Volume">
-      <output>80</output>
+      <input class="volume" type="range" min="0" max="100" value="70" aria-label="Volume">
+      <output>70</output>
     </div>
     <table><tbody></tbody></table>
     <pre class="log"></pre>
@@ -205,7 +205,7 @@ function stationControls(root, sendVolume) {
   const slider = root.querySelector('.ours .volume');
   const output = root.querySelector('.ours output');
   const logEl = root.querySelector('.log');
-  const state = { volume: 80, muted: false, lastSent: null };
+  const state = { volume: 70, muted: false, lastSent: null };
   const audible = () => (state.muted ? 0 : state.volume);
   /** The level the provider is told, after the curve when it is on. */
   const level = () => shape(audible());

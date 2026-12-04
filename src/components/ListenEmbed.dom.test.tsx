@@ -72,7 +72,7 @@ describe('the listen embed', () => {
     });
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Listen live' })[0]);
-    expect(player()?.dataset.volume).toBe('80');
+    expect(player()?.dataset.volume).toBe('70');
     expect(lastState()).toMatchObject({ state: 'playing', listening: true });
   });
 

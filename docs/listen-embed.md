@@ -286,8 +286,12 @@ window.addEventListener('message', (event) => {
 - **iPhone and iPad:** iOS doesn't let a page set the volume of media, so
   `set-volume` and the embed's slider may have no effect there. The device's
   volume buttons still work, and mute does.
-- **The provider's volume curve:** YouTube maps the volume onto its own
-  curve, so 0.5 on YouTube and on SoundCloud may not sound the same.
+- **Volume follows loudness:** the embed puts the volume on a curve of
+  40 dB before the player gets it, so 0.5 is 20 dB down, not the 6 dB a
+  straight level would give. Send the slider's position as it is; don't
+  curve it again. YouTube and SoundCloud get the same level, but YouTube
+  turns loud music down to its own target and SoundCloud doesn't, so a
+  SoundCloud track can still sound louder at the same volume.
 - **Autoplay rules:** if a browser still refuses to start a track after
   Listen live, `state` becomes `error` with a reason, and Retry or Listen live
   starts it again.

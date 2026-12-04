@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { curvedVolume } from '../client/volumeCurve';
 import type { QueueItem } from '../shared/contracts';
 import { endScreensHidden } from './EmbedView';
 import type { PlayerReport } from './listenEmbedProtocol';
@@ -188,29 +189,22 @@ describe('listening while muted', () => {
     expect(latest().audible).toBe(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
-    expect(latest().audible).toBe(60);
+    expect(latest().audible).toBe(curvedVolume(60));
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
     expect(latest().audible).toBe(0);
   });
 
-  it('hands YouTube the slider unchanged, unless this browser opted into the volume curve', async () => {
+  it('hands YouTube the slider on the loudness curve, and shows and keeps the slider as it is', async () => {
     window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
     render(<MediaPlayer current={track(10)} serverTime={null} />);
     fireEvent.click(screen.getByText('Start listening'));
     await waitFor(() => expect(latest().loaded).toHaveLength(1));
-    expect(latest().audible).toBe(50);
-    cleanup();
-
-    window.localStorage.setItem('dgg-radio.player', JSON.stringify({ listening: false, volume: 50, muted: false }));
-    window.localStorage.setItem('dgg-radio:volume-curve', 'on');
-    render(<MediaPlayer current={track(10)} serverTime={null} />);
-    fireEvent.click(screen.getByText('Start listening'));
-    await waitFor(() => expect(latest().loaded).toHaveLength(1));
-    // Half way on the slider is 20 dB down; the slider itself still says 50.
+    // Half way on the slider is 20 dB down.
     expect(latest().audible).toBe(10);
     expect(slider().value).toBe('50');
     fireEvent.change(slider(), { target: { value: '100' } });
     expect(latest().audible).toBe(100);
+    expect(stored().volume).toBe(100);
   });
 
   it('is silent in an embed told to play at volume 0', async () => {
@@ -219,7 +213,7 @@ describe('listening while muted', () => {
     await act(() => new Promise((resolve) => window.setTimeout(resolve, 10)));
     expect(latest().audible).toBe(0);
     rerender(<MediaPlayer current={track(10)} serverTime={null} embedded volume={45} />);
-    expect(latest().audible).toBe(45);
+    expect(latest().audible).toBe(curvedVolume(45));
   });
 });
 
@@ -456,7 +450,7 @@ describe('starting to listen on SoundCloud', () => {
     // The first YouTube track goes to that same player, at the listener's volume.
     rerender(<MediaPlayer current={track(0, '88888888-8888-4888-8888-888888888888')} serverTime={null} />);
     await waitFor(() => expect(youtube.loaded).toEqual(['next-up', 'dQw4w9WgXcQ']));
-    expect(youtube.audible).toBe(60);
+    expect(youtube.audible).toBe(curvedVolume(60));
     expect(youtube.playing).toBe(true);
     expect(holders[0]!.hidden).toBe(false);
     expect(FakeYouTubePlayer.created).toHaveLength(1);
@@ -570,7 +564,7 @@ describe('controlled from the page that opened it', () => {
 
     act(() => control.current!.setVolume(0.37));
     expect(slider().value).toBe('37');
-    expect(FakeYouTubePlayer.created[0]!.audible).toBe(37);
+    expect(FakeYouTubePlayer.created[0]!.audible).toBe(curvedVolume(37));
     expect(lastReport()).toMatchObject({ muted: false, volume: 37 });
   });
 

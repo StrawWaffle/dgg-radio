@@ -1,22 +1,5 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { curvedVolume, volumeCurveEnabled } from './volumeCurve';
-
-beforeEach(() => window.localStorage.clear());
-
-describe('the volume curve flag', () => {
-  it('is off until a URL turns it on, and stays on for pages without the parameter', () => {
-    expect(volumeCurveEnabled('')).toBe(false);
-    expect(volumeCurveEnabled('?volume-curve=on')).toBe(true);
-    expect(volumeCurveEnabled('')).toBe(true);
-    expect(volumeCurveEnabled('?volume-curve=off')).toBe(false);
-    expect(volumeCurveEnabled('')).toBe(false);
-  });
-
-  it('ignores other values', () => {
-    expect(volumeCurveEnabled('?volume-curve=yes')).toBe(false);
-  });
-});
+import { describe, expect, it } from 'vitest';
+import { curvedVolume } from './volumeCurve';
 
 describe('the curve', () => {
   it('keeps full and silence where they are', () => {
