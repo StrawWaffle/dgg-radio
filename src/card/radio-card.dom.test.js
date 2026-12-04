@@ -182,6 +182,26 @@ test('the Queue: results filtered by provider, previewed without adding, opened 
   assert.deepStrictEqual(previews, [true, false], 'closing the Queue ends the preview');
 });
 
+test('the Queue without previews (preview: false): each result opens at the source and can be added', async () => {
+  const server = api({
+    'GET /api/stations/main': snapshot(ME),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'GET /api/search*': { results: [{ url: 'https://www.youtube.com/watch?v=abcdefghijk', title: 'Clip', artist: 'Band', durationSeconds: 99, provider: 'youtube' }], youtube: 'ok' },
+  });
+  const card = Card.start({ request: server.request, preview: false });
+  await settle();
+  card.card.querySelector('.dgr-queue').click();
+  const panel = card.panel;
+  panel.querySelector('#dgr-add').value = 'band';
+  panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+  assert(panel.querySelector('.dgr-results a[aria-label="Open Clip on YouTube"]'));
+  assert(panel.querySelector('.dgr-results button[aria-label="Add Clip to your queue"]'));
+  assert.strictEqual(panel.querySelector('.dgr-results button[aria-label="Preview Clip"]'), null);
+});
+
 test('another station picked on the card goes to the page (onStation); the tab is handed over', async () => {
   const server = api({ 'GET /api/stations/main': snapshot(null), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
   const picked = [];

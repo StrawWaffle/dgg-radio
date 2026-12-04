@@ -798,6 +798,8 @@ var DggRadioCard = (function () {
    *     strip under a player that shows the track itself: no display, no station
    *     tab controls, no station picker.
    *   stationPicker: false hides the station picker (always hidden when compact).
+   *   preview: false leaves Preview off the Queue's search results, for a page whose
+   *     Content-Security-Policy doesn't let YouTube's or SoundCloud's players in.
    *   fonts: false when the page already has Share Tech Mono and VT323.
    *   popupSite: the site to allow pop-ups for, named when the browser blocks the tab.
    *   onStation(slug, name): another station was picked on the card, or the one shown
@@ -839,6 +841,7 @@ var DggRadioCard = (function () {
       grip: o.grip === true,
       compact: o.compact === true,
       stationPicker: o.stationPicker !== false && o.compact !== true,
+      preview: o.preview !== false,
       popupSite: o.popupSite || location.hostname.replace(/^www\./, ""),
       onStation: o.onStation || noop,
       onSnapshot: o.onSnapshot || noop,
@@ -1722,7 +1725,7 @@ var DggRadioCard = (function () {
         var add = el("button", { type: "button", "class": "dgr-icon", title: "Add to your queue", "aria-label": "Add " + r.title + " to your queue",
           onclick: function () { radioAdd(r.url, r.title); } }, [radioIcon("plus")]);
         add.disabled = radio.busy;
-        var source = radioPreviewSource(r);
+        var source = opts.preview ? radioPreviewSource(r) : null;
         var row = radioTrackRow(r, [
           source ? el("button", { type: "button", "class": "dgr-icon", "aria-pressed": open ? "true" : "false",
             title: open ? "Close the preview" : "Preview here. The station is muted for you while it plays.",
