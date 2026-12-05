@@ -4,9 +4,16 @@
   margin-inline: auto;
 }
 
+/*
+ * At least a screen tall, so the footer starts below the fold whichever view
+ * comes: the page is drawn before the session is known, and the signed-out
+ * view is much shorter than the signed-in one; a footer sliding up into sight
+ * counts as a layout shift.
+ */
 .playlists-main {
   margin-top: 32px;
   margin-bottom: 56px;
+  min-height: 100svh;
 }
 
 .playlists-heading {

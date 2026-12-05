@@ -268,7 +268,8 @@
    * sign-in button takes the row's right-hand end, so the link sits in a strip
    * of its own along the very top of the page, at the right.
    */
-  .topbar:has(.station-header-link) {
+  .topbar:has(.station-header-link),
+  :root.header-link .topbar {
     position: relative;
     padding-top: 30px;
   }

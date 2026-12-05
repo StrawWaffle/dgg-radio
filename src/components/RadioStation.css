@@ -1901,3 +1901,11 @@ p.queue-job {
   font-family: var(--font-mono);
   font-size: 13px;
 }
+
+/* The pages' own top margin on phones (.community-main, .playlists-main), so the swap doesn't move the page. */
+@media (max-width: 700px) {
+  .view-loading {
+    width: calc(100% - 28px);
+    margin-top: 24px;
+  }
+}

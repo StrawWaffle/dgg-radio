@@ -823,6 +823,29 @@ function PeriodPicker({
   );
 }
 
+/**
+ * The period picker's rows, held open while the stats load, so the tabs and
+ * the numbers below don't move down when the picker comes.
+ */
+function PeriodPlaceholder({ state }: { state: StatsState }) {
+  return (
+    <div className="stats-period" aria-hidden="true">
+      <div className="stats-period-row">
+        <button type="button" className="is-active" disabled tabIndex={-1}>
+          {state.year ?? 'All time'}
+        </button>
+      </div>
+      {state.year !== null && (
+        <div className="stats-period-row stats-period-months">
+          <button type="button" className="is-active" disabled tabIndex={-1}>
+            {state.month ? MONTH_NAMES[state.month - 1] : 'All year'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function OverviewSection({ stats }: { stats: CommunityStats }) {
   return (
     <>
@@ -1042,12 +1065,14 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
         <StationPicker apiUrl={apiUrl} value={state.station} onChange={(next) => go({ station: next })} />
       </header>
 
-      {stats && (
+      {stats ? (
         <PeriodPicker
           periods={stats.periods}
           state={state}
           onPeriod={(period) => go(period)}
         />
+      ) : (
+        <PeriodPlaceholder state={state} />
       )}
 
       <div className="history-tabs" role="tablist" aria-label="Which stats">
