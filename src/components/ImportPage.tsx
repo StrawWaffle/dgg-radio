@@ -187,6 +187,14 @@ export default function ImportPage({ apiUrl }: ImportPageProps) {
               Songs you uploaded to YouTube Music yourself have no YouTube video, so they stay behind and are
               listed after the import.
             </p>
+            <p className="import-note">
+              On Spotify, Apple Music, Tidal or Deezer? Copy your playlists into YouTube Music first with{' '}
+              <a href="https://www.tunemymusic.com/?mode=youtubemusic" target="_blank" rel="noreferrer">
+                TuneMyMusic
+              </a>
+              , then run the snippet above. YouTube Music needs only a Google account, no subscription, and
+              TuneMyMusic's transfers into it are free up to a limit per transfer.
+            </p>
           </section>
 
           <section>
