@@ -185,11 +185,17 @@ Public, no rate limit, one query.
       "owner": null,
       "onAir": true,
       "listenerCount": 12,
-      "nowPlaying": { "title": "...", "artist": "..." }
+      "nowPlaying": { "title": "...", "artist": "..." },
+      "streamChannel": { "platform": "kick", "id": "dggjams" }
     }
   ]
 }
 ```
+
+`streamChannel` is the channel the station streams to, as its admin set it on
+`/admin#obs` (the id lowercase, as Destiny chat writes it), or `null` while
+none is set. Glorp reads it to show the station's track on the lock screen
+while that channel plays.
 
 The main station is always first, with slug `main` and `owner: null`; the
 rest follow by age. Load it when the dropdown opens rather than on every poll.

@@ -153,6 +153,30 @@ describe.skipIf(!connectionString)('station roles', () => {
       ]);
     });
 
+    it('lists the channel a station streams to once its admin has named one', async () => {
+      const creator = await createUser('station_maker');
+      await db.update(users).set({ canCreateStations: true }).where(sql`${users.id} = ${creator.id}`);
+      await createOwnedStation({ slug: 'late-night', name: 'Late Night' }, creator, db);
+      const stationId = (await findStationIdBySlug('late-night', db))!;
+      const channels = async () =>
+        (await listStations(db)).map(({ slug, streamChannel }) => [slug, streamChannel]);
+
+      expect(await channels()).toEqual([
+        ['main', null],
+        ['late-night', null],
+      ]);
+
+      await db
+        .update(schema.streamWatch)
+        .set({ platform: 'kick', channel: 'dggjams' })
+        .where(sql`${schema.streamWatch.stationId} = ${stationId}`);
+
+      expect(await channels()).toEqual([
+        ['main', null],
+        ['late-night', { platform: 'kick', id: 'dggjams' }],
+      ]);
+    });
+
     it('deletes a station with its queue, sends its listeners home, and keeps the moderation log', async () => {
       const creator = await createUser('station_maker');
       await db.update(users).set({ canCreateStations: true }).where(sql`${users.id} = ${creator.id}`);

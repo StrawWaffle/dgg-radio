@@ -157,7 +157,7 @@ export function stationOwnerName() {
   )`;
 }
 
-/** Every station, the main one first and the rest by age, with who runs it and what it is playing. */
+/** Every station, the main one first and the rest by age, with who runs it, what it is playing and where it streams. */
 export async function listStations(
   db: Database = getDatabase(),
 ): Promise<(Omit<StationListing, 'listenerCount' | 'site' | 'stream'> & { id: string })[]> {
@@ -170,9 +170,12 @@ export async function listStations(
       onAir: stationState.onAir,
       title: media.title,
       artist: media.artist,
+      streamPlatform: streamWatch.platform,
+      streamChannel: streamWatch.channel,
     })
     .from(stations)
     .leftJoin(stationState, eq(stationState.stationId, stations.id))
+    .leftJoin(streamWatch, eq(streamWatch.stationId, stations.id))
     .leftJoin(queueItems, eq(queueItems.id, stationState.currentQueueItemId))
     .leftJoin(media, eq(media.id, queueItems.mediaId))
     .orderBy(sql`${stations.id} <> ${MAIN_STATION_ID}`, asc(stations.createdAt));
@@ -184,6 +187,8 @@ export async function listStations(
     // A station whose state row is not written yet has never been taken off air.
     onAir: row.onAir ?? true,
     nowPlaying: row.title === null ? null : { title: row.title, artist: row.artist ?? '' },
+    streamChannel:
+      row.streamPlatform && row.streamChannel ? { platform: row.streamPlatform, id: row.streamChannel } : null,
   }));
 }
 

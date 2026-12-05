@@ -404,6 +404,13 @@ export interface StationListing {
   site: number;
   stream: number;
   nowPlaying: { title: string; artist: string } | null;
+  /**
+   * The channel the station streams to, as its admin set it for the overlay
+   * (`/admin#obs`): `{ platform: 'kick', id: 'dggjams' }`, the id lowercase as
+   * Destiny chat writes it. Null while none is set. Lets an app playing that
+   * channel show the station's track.
+   */
+  streamChannel: { platform: WatchPlatform; id: string } | null;
 }
 
 /**
