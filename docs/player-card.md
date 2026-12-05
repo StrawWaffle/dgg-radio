@@ -90,6 +90,45 @@ Listeners see and disconnect their connected sites on their own profile
 site's tokens in every browser. `EMBED_BLOCKED_SITES` in the API's environment
 (origins, comma-separated) stops a site's tokens working for everyone.
 
+## Signing in from an app
+
+The Glorp app (Android and iOS) signs in the same way, with a token of its
+own, but gets it back through an address instead of `postMessage`:
+
+1. The app opens `https://strawwaffle.dev/dgg-radio/embed/connect-app/?app=glorp`
+   in its own web view. `glorp` is the only app (`APPS` in
+   `src/shared/apps.ts`); any other answers "DGG Radio doesn't know that app."
+   Like `embed/connect`, the page refuses to work inside a frame. Signed out,
+   "Sign in with Destiny" runs the usual sign-in, which comes back to the page
+   with its query.
+2. It asks "Let the Glorp app use DGG Radio as *you*?" On Allow it asks for a
+   token, `POST /api/auth/app-token { "app": "glorp" }`, made from the cookie
+   (signed in and a trusted Origin, as for an embed token; 401 signed out, 400
+   for an unknown app, 403 `SITE_BLOCKED` when blocked, 403
+   `EMBED_NOT_ALLOWED` with a bearer token). It answers:
+
+   ```json
+   { "token": "…", "expiresAt": "2027-01-04T12:00:00.000Z", "app": "glorp", "me": { "username": "MoonPie", … } }
+   ```
+
+3. The page then goes (`location.replace`) to
+   `https://strawwaffle.dev/dgg-radio/embed/connect-app/done/#token=<token>&expiresAt=<ISO>&username=<name>`,
+   each value URL-encoded; Cancel goes to `…/done/#cancelled=1`. The done page
+   only says "You can go back to Glorp now."; it has no analytics and never
+   reads or sends its fragment. The app watches its web view for the
+   `/embed/connect-app/done/` address, reads the fragment and closes it.
+4. The app sends `Authorization: Bearer <token>`, without an Origin header
+   (a write without one is accepted, see `isTrustedOrigin`).
+
+An app's token is an embed token whose `sessions.site` is `app:glorp`: the
+same 30 days, the same `EMBED_ROUTES`, never able to make another token. The
+profile's "Connected sites" lists it as "Glorp app" and disconnects it like a
+site (`DELETE /api/auth/connections { "site": "app:glorp" }`), and
+`EMBED_BLOCKED_SITES=app:glorp` stops it for everyone.
+
+The app counts as listening with `POST /api/stations/:slug/presence`, since it
+has no station socket (docs/userscript-api.md, "Who's listening").
+
 ## Tests
 
 `src/card/radio-card.test.js` runs its parts that need no page (requests and

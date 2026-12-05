@@ -260,6 +260,24 @@ API's ping (sent every 30 s), takes its name off the list within a minute.
 The Glorp card asks for the names when the revision's `listeners.tag` moves
 (the tag covers both lists), and marks those nicks in chat.
 
+### `POST /api/stations/:slug/presence`
+
+For an app that plays the station without its socket (the Glorp app). Body
+`{ "listening": true }` or `{ "listening": false }`; answers `{ "ok": true }`.
+Signed in only, with an app or embed token (`Authorization: Bearer`, no
+Origin needed) or the cookie: signed out answers `401 AUTH_REQUIRED`. 6 a
+minute per person (429 beyond); 400 for a body that isn't a boolean, 404 for a
+station that doesn't exist.
+
+`true` counts the person as listening on that station for 90 s; the app says
+it again every 60 s while it plays. `false` takes them off at once. Meanwhile
+they count exactly as a station page that is playing: once in `site` (a tab and
+the app together are one person), in `nicks` (there's no server-side "Show me
+as listening" setting, so an app listener is always named), and with the
+station's signed-in listeners (skip votes, the DJ rotation). A change moves the
+revision's `listeners.tag` and tells the station's sockets. Kept in memory
+with the sockets (`server/connections.ts`), never stored or logged.
+
 ## Voting
 
 ### `POST /api/queue/:queueItemId/vote`
