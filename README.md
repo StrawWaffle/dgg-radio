@@ -383,8 +383,9 @@ explained, with a copy button, on `/playlists/import`:
 Anyone moving their library:
 
 1. Signs in on the source site.
-2. Opens the browser console and pastes the snippet in. Chrome asks them to type
-   "allow pasting" first.
+2. Opens the browser console and pastes the snippet in. Chrome and Firefox
+   refuse the first paste until they type "allow pasting" and press Enter on
+   its own; then they paste again.
 3. Chooses or drops the file on `/playlists/import`, and picks which playlists
    to bring.
 

@@ -7,10 +7,12 @@
  * pasted snippet the whole workflow.
  *
  * 1. Open https://queup.net and sign in.
- * 2. Open the browser console: F12, or Ctrl+Shift+J (Cmd+Option+J on a Mac).
- * 3. Paste this whole file in and press Enter. Chrome may ask you to type
- *    "allow pasting" first; that warning is worth reading, and this file is
- *    worth reading before you trust it.
+ * 2. Open the browser console: F12, or Ctrl+Shift+J in Chrome and Edge,
+ *    Ctrl+Shift+K in Firefox (Cmd+Option+J or Cmd+Option+K on a Mac).
+ * 3. Paste this whole file in and press Enter. If the browser refuses
+ *    the paste, type "allow pasting", press Enter on its own, then paste again.
+ *    That warning is worth reading, and this file is worth reading before you
+ *    trust it.
  * 4. It saves `queup-playlists.json` to your downloads. Import that file on the
  *    DGG Radio playlists page.
  *

@@ -169,9 +169,13 @@ export default function ImportPage({ apiUrl }: ImportPageProps) {
                 Open <a href="https://music.youtube.com" target="_blank" rel="noreferrer">music.youtube.com</a>,
                 signed in.
               </li>
-              <li>Open the console: F12, or Ctrl+Shift+J (Cmd+Option+J on a Mac).</li>
               <li>
-                Paste the snippet and press Enter. Chrome asks you to type <code>allow pasting</code> first.
+                Open the console: F12, or Ctrl+Shift+J in Chrome and Edge, Ctrl+Shift+K in Firefox (on a Mac,
+                Cmd+Option+J or Cmd+Option+K).
+              </li>
+              <li>
+                Paste the snippet and press Enter. If the browser refuses the paste, type <code>allow pasting</code>,
+                press Enter, then paste the snippet again.
               </li>
               <li>
                 It reads every playlist in your library, Liked Music included, and saves{' '}
@@ -191,9 +195,13 @@ export default function ImportPage({ apiUrl }: ImportPageProps) {
               <li>
                 Open <a href="https://queup.net" target="_blank" rel="noreferrer">queup.net</a>, signed in.
               </li>
-              <li>Open the console: F12, or Ctrl+Shift+J (Cmd+Option+J on a Mac).</li>
               <li>
-                Paste the snippet and press Enter. Chrome asks you to type <code>allow pasting</code> first.
+                Open the console: F12, or Ctrl+Shift+J in Chrome and Edge, Ctrl+Shift+K in Firefox (on a Mac,
+                Cmd+Option+J or Cmd+Option+K).
+              </li>
+              <li>
+                Paste the snippet and press Enter. If the browser refuses the paste, type <code>allow pasting</code>,
+                press Enter, then paste the snippet again.
               </li>
               <li>
                 It reads all your playlists and saves <code>queup-playlists.json</code>.
