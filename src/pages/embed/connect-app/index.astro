@@ -1,0 +1,188 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { APPS } from '../../../shared/apps';
+
+const apiUrl = import.meta.env.PUBLIC_API_URL;
+if (!apiUrl) throw new Error('PUBLIC_API_URL is required');
+const base = import.meta.env.BASE_URL.replace(/\/+$/, '');
+---
+
+<!--
+  Lets an app (Glorp) act for the listener (docs/player-card.md, "Signing in
+  from an app"). The app opens this in its own web view as
+  `?app=glorp`; on Allow it gets a token of its own and goes on to
+  `done/#token=…`, which the app watches for, reads and closes.
+-->
+<BaseLayout title="Connect an app — DGG Radio" description="Let an app use DGG Radio for you.">
+  <main class="connect">
+    <h1>Connect to DGG Radio</h1>
+    <p class="connect__status" id="status" role="status">Checking…</p>
+    <section class="connect__ask" id="ask" hidden>
+      <p>
+        Let <strong id="app"></strong> use DGG Radio as <strong id="who"></strong>?
+      </p>
+      <p class="connect__muted">It could then:</p>
+      <ul>
+        <li>show who's listening, and count you as listening while it plays</li>
+        <li>vote on the track that's playing, and save it to your playlists or a new one</li>
+        <li>search, and add tracks to your queue</li>
+        <li>reorder or take back your tracks, and join or leave the rotation</li>
+      </ul>
+      <p class="connect__muted">
+        Nothing else: not your account, your settings or anything a moderator does. Disconnect it any
+        time from your profile on DGG Radio.
+      </p>
+    </section>
+    <div class="connect__buttons" id="buttons" hidden>
+      <button type="button" class="connect__allow" id="allow" hidden>Allow</button>
+      <button type="button" class="connect__allow" id="signin" hidden>Sign in with Destiny</button>
+      <button type="button" id="cancel">Cancel</button>
+    </div>
+  </main>
+</BaseLayout>
+
+<script is:inline define:vars={{ apiUrl, base, apps: APPS }}>
+  const status = document.getElementById('status');
+  const ask = document.getElementById('ask');
+  const buttons = document.getElementById('buttons');
+  const allow = document.getElementById('allow');
+  const signIn = document.getElementById('signin');
+  const RETURN_KEY = 'dgg-radio:return';
+  const done = `${window.location.origin}${base}/embed/connect-app/done/`;
+
+  function stop(message) {
+    status.textContent = message;
+    status.hidden = false;
+    ask.hidden = true;
+    buttons.hidden = true;
+  }
+
+  /** Back to the app: it watches for the done page and reads what follows the #. */
+  function finish(values) {
+    const fragment = Object.entries(values)
+      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+      .join('&');
+    window.location.replace(`${done}#${fragment}`);
+  }
+
+  async function start() {
+    // In a frame, a page around it could trick the listener into clicking Allow.
+    if (window.top !== window) return stop('This page only works in a window of its own.');
+    const app = new URLSearchParams(window.location.search).get('app');
+    if (!app || !Object.prototype.hasOwnProperty.call(apps, app)) {
+      return stop("DGG Radio doesn't know that app.");
+    }
+    document.getElementById('cancel').onclick = () => finish({ cancelled: '1' });
+    let me = null;
+    try {
+      const response = await fetch(`${apiUrl}/api/me`, { credentials: 'include' });
+      me = response.ok ? (await response.json()).me : null;
+    } catch {
+      return stop("DGG Radio isn't answering. Try again in a moment.");
+    }
+    buttons.hidden = false;
+    if (!me) {
+      status.textContent = 'Sign in to DGG Radio first.';
+      signIn.hidden = false;
+      signIn.onclick = () => {
+        // The sign-in comes back here (auth/callback), with ?app= kept.
+        sessionStorage.setItem(RETURN_KEY, window.location.href);
+        window.location.href = `${apiUrl}/api/auth/login`;
+      };
+      return;
+    }
+    document.getElementById('app').textContent = `the ${apps[app]}`;
+    document.getElementById('who').textContent = me.username;
+    status.hidden = true;
+    ask.hidden = false;
+    allow.hidden = false;
+    allow.onclick = async () => {
+      allow.disabled = true;
+      try {
+        const response = await fetch(`${apiUrl}/api/auth/app-token`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ app }),
+        });
+        const body = await response.json().catch(() => null);
+        if (!response.ok || !body?.token) return stop(body?.error?.message ?? "That didn't work. Try again from the app.");
+        finish({ token: body.token, expiresAt: body.expiresAt, username: body.me.username });
+      } catch {
+        stop("DGG Radio isn't answering. Try again in a moment.");
+      }
+    };
+  }
+
+  start();
+</script>
+
+<style>
+  .connect {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    max-width: 28rem;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+  }
+
+  .connect h1 {
+    margin: 0;
+    font-family: var(--font-display, inherit);
+    font-weight: 400;
+  }
+
+  .connect p,
+  .connect ul {
+    margin: 0;
+  }
+
+  .connect ul {
+    padding-left: 1.2rem;
+  }
+
+  .connect__status,
+  .connect__muted {
+    color: var(--muted);
+  }
+
+  .connect__ask {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .connect__ask[hidden],
+  .connect__buttons[hidden],
+  .connect button[hidden],
+  .connect__status[hidden] {
+    display: none;
+  }
+
+  .connect__buttons {
+    display: flex;
+    gap: 0.6rem;
+  }
+
+  .connect button {
+    background: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    padding: 0.5rem 1rem;
+  }
+
+  .connect .connect__allow {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  .connect button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+</style>

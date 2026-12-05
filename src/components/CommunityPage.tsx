@@ -26,6 +26,7 @@ import { usePlaylistLibrary, type PlaylistLibraryController } from './usePlaylis
 import './CommunityPage.css';
 import { sitePath } from '../client/paths';
 import { smallThumbnail } from '../client/thumbnails';
+import { connectionLabel } from '../shared/apps';
 
 interface CommunityPageProps {
   apiUrl: string;
@@ -303,7 +304,8 @@ interface ConnectedSite {
 }
 
 /**
- * Sites you let use DGG Radio's player card for you (embed tokens), each with
+ * Sites you let use DGG Radio's player card for you, and apps such as Glorp
+ * (embed and app tokens), each with
  * a way to disconnect it in every browser. Shown only on your own profile,
  * and only once there is one.
  */
@@ -349,12 +351,12 @@ function ConnectedSites({ apiUrl }: { apiUrl: string }) {
     <section className="community-section">
       <div className="community-section-heading">
         <h2>Connected sites</h2>
-        <span>They can vote, save and manage your queue with DGG Radio's player</span>
+        <span>They can vote, save and manage your queue for you</span>
       </div>
       <ul className="connected-sites">
         {sites.map((entry) => (
           <li key={entry.site}>
-            <span>{entry.site.replace(/^https:\/\//, '')}</span>
+            <span>{connectionLabel(entry.site)}</span>
             <small>Connected {formatDate(entry.connectedAt)}</small>
             <button type="button" disabled={busy !== null} onClick={() => void disconnect(entry.site)}>
               {busy === entry.site ? 'Disconnecting…' : 'Disconnect'}

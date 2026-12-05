@@ -1,0 +1,27 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+---
+
+<!--
+  Where embed/connect-app ends: the app's web view watches for this address and
+  reads the token (or `cancelled=1`) after the #. Nothing here reads, logs or
+  sends that part, and the page has no analytics.
+-->
+<BaseLayout title="Connected — DGG Radio" description="Go back to your app.">
+  <main class="done">
+    <p>You can go back to Glorp now.</p>
+  </main>
+</BaseLayout>
+
+<style>
+  .done {
+    max-width: 28rem;
+    margin: 0 auto;
+    padding: 2rem 1rem;
+  }
+
+  .done p {
+    margin: 0;
+    color: var(--muted);
+  }
+</style>
