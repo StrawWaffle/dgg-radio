@@ -1,5 +1,5 @@
 import { RadioTower, Settings } from 'lucide-react';
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import {
   captureClientEvent,
   captureClientException,
@@ -8,7 +8,7 @@ import {
   resetClientUser,
 } from '../client/analytics';
 import { showTeamFavicon } from '../client/favicon';
-import { sitePath } from '../client/paths';
+import { appPathname, sitePath } from '../client/paths';
 import { lastStationSlug, rememberStation, stationPath } from '../client/station';
 import { MAIN_STATION_SLUG } from '../shared/stationConnection';
 import type { QueueJobProgress } from '../shared/contracts';
@@ -25,17 +25,62 @@ import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useShowListening } from './useShowListening';
 import { useStationConnection, type StationConnection } from './useStationConnection';
 import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationLayout';
-import type { AppRoute } from '../client/routes';
+import { routeFor, type AppRoute } from '../client/routes';
 import './RadioStation.css';
 
 // The station page comes with the app; every other page loads when it is
 // first opened, so the station doesn't wait on code it never shows.
-const CataloguePage = lazy(() => import('./CataloguePage'));
-const CommunityPage = lazy(() => import('./CommunityPage'));
-const GlorpPage = lazy(() => import('./GlorpPage'));
-const PlaylistsPage = lazy(() => import('./PlaylistsPage'));
-const ImportPage = lazy(() => import('./ImportPage'));
-const StationsPage = lazy(() => import('./StationsPage'));
+// Each page takes its own props; the switch in AppView gives the right ones.
+type PageProps = Record<string, unknown>;
+type Page = ComponentType<PageProps> & { load: () => Promise<void> };
+/**
+ * A page loaded on demand (React.lazy), drawn directly once its code is here.
+ * The page a visit opens on is loaded before the app hydrates (below): a lazy
+ * page still loading during hydration made React swap the prerendered page for
+ * "Loading…" and back.
+ */
+function page<P>(load: () => Promise<{ default: ComponentType<P> }>): Page {
+    let ready: ComponentType<P> | null = null;
+  const loaded = () => load().then((module) => {
+    ready = module.default;
+    return module;
+  });
+  const Lazy = lazy(loaded) as unknown as ComponentType<PageProps>;
+    const Page = (props: PageProps) => {
+    const Ready = ready as ComponentType<PageProps> | null;
+    return Ready ? <Ready {...props} /> : <Lazy {...props} />;
+  };
+  return Object.assign(Page, { load: () => loaded().then(() => undefined) });
+}
+const CataloguePage = page(() => import('./CataloguePage'));
+const CommunityPage = page(() => import('./CommunityPage'));
+const GlorpPage = page(() => import('./GlorpPage'));
+const PlaylistsPage = page(() => import('./PlaylistsPage'));
+const ImportPage = page(() => import('./ImportPage'));
+const StationsPage = page(() => import('./StationsPage'));
+
+const PAGES: Partial<Record<AppRoute['view'], Page>> = {
+  stations: StationsPage,
+  playlists: PlaylistsPage,
+  import: ImportPage,
+  stats: CommunityPage,
+  history: CommunityPage,
+  profile: CommunityPage,
+  track: CataloguePage,
+  artist: CataloguePage,
+  glorp: GlorpPage,
+};
+
+// In the browser, the opened page's code first (the station page has none of its own).
+if (typeof window !== 'undefined') {
+  try {
+    const opening = routeFor(appPathname());
+    const first = opening ? PAGES[opening.view] : undefined;
+    if (first) await first.load().catch(() => undefined); // failed: the lazy page tries again
+  } catch {
+    // Not one of the app's pages: nothing to load first.
+  }
+}
 
 interface RadioAppProps {
   apiUrl: string;
