@@ -82,28 +82,28 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
     <div className="account">
       {me ? (
         <>
-          <span className={userClass(me, 'avatar avatar-frame')} aria-hidden="true">
-            {me.avatarUrl ? (
-              <img src={me.avatarUrl} alt="" />
-            ) : (
-              <span className={`emote ${me.topEmote ?? DEFAULT_EMOTE}`} />
-            )}
-          </span>
-          <span className="account-name">
-            <a
-              className={userClass(me, 'profile-link')}
-              href={sitePath(`/profile/${encodeURIComponent(me.username)}`)}
-            >
-              {me.username}
-            </a>
-          </span>
+          {/* The picture and the name are one link to the profile; on phones the picture alone shows. */}
+          <a
+            className={userClass(me, 'profile-link account-profile')}
+            href={sitePath(`/profile/${encodeURIComponent(me.username)}`)}
+            title={me.username}
+          >
+            <span className={userClass(me, 'avatar avatar-frame')} aria-hidden="true">
+              {me.avatarUrl ? (
+                <img src={me.avatarUrl} alt="" />
+              ) : (
+                <span className={`emote ${me.topEmote ?? DEFAULT_EMOTE}`} />
+              )}
+            </span>
+            <span className="account-name">{me.username}</span>
+          </a>
           {me.role === 'admin' && (
             <a className="admin-label" href={sitePath('/admin')} title="Station admin">
-              <Shield size={13} /> admin
+              <Shield size={13} aria-hidden="true" /><span className="header-label"> admin</span>
             </a>
           )}
-          <button className="text-button" type="button" onClick={onLogout} disabled={busy}>
-            <LogOut size={15} /> Sign out
+          <button className="text-button" type="button" onClick={onLogout} disabled={busy} title="Sign out">
+            <LogOut size={15} aria-hidden="true" /><span className="header-label"> Sign out</span>
           </button>
         </>
       ) : (
@@ -112,7 +112,7 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
           type="button"
           onClick={() => { window.location.href = `${apiUrl}/api/auth/login`; }}
         >
-          <LogIn size={16} aria-hidden="true" /><span className="login-label"> Sign in<span className="login-long"> with Destiny</span></span>
+          <LogIn size={16} aria-hidden="true" /><span className="header-label"> Sign in<span className="login-long"> with Destiny</span></span>
         </button>
       )}
     </div>

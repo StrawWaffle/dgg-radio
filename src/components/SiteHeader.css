@@ -166,6 +166,21 @@
   text-decoration: underline;
 }
 
+.account-profile {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.account-profile:hover {
+  text-decoration: none;
+}
+
+.account-profile:hover .account-name {
+  text-decoration: underline;
+}
+
 .avatar {
   --avatar-box: 28;
   width: 28px;
@@ -290,44 +305,41 @@
     margin-left: 3px;
   }
 
-  .account {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .account-name {
-    min-width: 0;
-  }
-
-  .account .text-button,
-  .login-button {
-    margin-left: auto;
-  }
-
-  .login-button {
-    font-size: 15px;
-  }
-
   /*
-   * Signed out, the account is one button. On a row of its own it leaves the
-   * rest of that row and the space beside the brand empty, so it sits beside
-   * the brand instead, with the shorter label.
+   * The account sits beside the brand, signed in or out, in icons: the sign-in
+   * button, or the listener's picture (their profile), the admin shield and
+   * sign out. The words stay for screen readers. So the header is as tall
+   * whether the session is known yet or not, and the brand row keeps room for
+   * the station's link.
    */
-  .topbar:has(.login-button) {
+  .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
 
-  .topbar:has(.login-button) .account {
-    width: auto;
+  .account {
+    gap: 6px;
   }
 
-  /* Signed out, the button is its icon alone, leaving the brand row room for the station's link. */
-  .login-button {
+  .login-button,
+  .account .text-button {
     padding: 0 9px;
   }
 
-  .login-label {
+  .account .avatar {
+    --avatar-box: 34;
+    width: 34px;
+    height: 34px;
+    flex-basis: 34px;
+  }
+
+  .admin-label {
+    min-height: 34px;
+    padding: 0 8px;
+  }
+
+  .account-name,
+  .header-label {
     position: absolute;
     width: 1px;
     height: 1px;
