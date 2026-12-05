@@ -194,7 +194,7 @@ Each field is always present.
 A frame can only draw inside itself, so the embed's Queue opens inside your
 frame unless your page shows it over everything. To do that, put a second,
 see-through frame over your whole page when the embed asks, showing
-`/embed/queue/`: the card's Queue, already signed in as the embed is (they
+`/embed/listen-queue/`: the card's Queue, already signed in as the embed is (they
 share the site's sign-in), on a dimmed backdrop. Closing it (×, Esc, or a click
 on the backdrop) sends your page `dgg-radio:close-queue` from that frame, and
 you take the frame away.
@@ -213,7 +213,7 @@ window.addEventListener('message', (event) => {
   if (type === 'dgg-radio:open-queue' && event.source === radioFrame.contentWindow && !queueFrame) {
     queueFrame = document.createElement('iframe');
     queueFrame.title = 'DGG Radio queue';
-    queueFrame.src = `${RADIO}/dgg-radio/embed/queue/?station=${encodeURIComponent(event.data.station)}`;
+    queueFrame.src = `${RADIO}/dgg-radio/embed/listen-queue/?station=${encodeURIComponent(event.data.station)}`;
     queueFrame.style.cssText =
       'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483000;background:transparent';
     document.body.append(queueFrame);
