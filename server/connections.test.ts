@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listenersTag, MAX_LISTENER_NAMES } from '../src/server/presence';
-import { ConnectionRegistry } from './connections';
+import { APP_PRESENCE_MS, ConnectionRegistry } from './connections';
 
 describe('ConnectionRegistry', () => {
   it('counts duplicate station tabs for one signed-in user as one listener and one eligible voter', () => {
@@ -283,5 +283,61 @@ describe('presence', () => {
     expect(listenersTag(['MoonPie'])).toBe(listenersTag(['MoonPie']));
     expect(listenersTag(['MoonPie'])).not.toBe(listenersTag(['Moonpie']));
     expect(listenersTag(['MoonPie', 'Acorn'])).not.toBe(listenersTag(['MoonPie']));
+  });
+});
+
+describe('presence from an app', () => {
+  const moonPie = { id: 'user-1', username: 'MoonPie' };
+  function clocked() {
+    let now = Date.parse('2026-12-05T12:00:00.000Z');
+    const registry = new ConnectionRegistry<object>(() => new Date(now));
+    return { registry, tick: (ms: number) => (now += ms) };
+  }
+
+  it('counts an app listener like a playing station page, on that station only', () => {
+    const { registry } = clocked();
+    expect(registry.setAppPresence('station-a', moonPie, true)).toBe(true);
+    expect(registry.listenerNames('station-a')).toEqual(['MoonPie']);
+    expect(registry.signedInNames('station-a')).toEqual(['MoonPie']);
+    expect(registry.listenerCount('station-a')).toBe(1);
+    expect(registry.listenerCount()).toBe(1);
+    expect([...registry.signedInUserIds('station-a')]).toEqual(['user-1']);
+    expect(registry.eligibleVoterCount('station-a')).toBe(1);
+    expect(registry.listenerNames('station-b')).toEqual([]);
+    expect(registry.listenerCount('station-b')).toBe(0);
+  });
+
+  it('says whether anything changed: a repeat changes nothing, false takes them off at once', () => {
+    const { registry } = clocked();
+    expect(registry.setAppPresence('station-a', moonPie, true)).toBe(true);
+    expect(registry.setAppPresence('station-a', moonPie, true)).toBe(false);
+    expect(registry.setAppPresence('station-a', moonPie, false)).toBe(true);
+    expect(registry.listenerNames('station-a')).toEqual([]);
+    expect(registry.setAppPresence('station-a', moonPie, false)).toBe(false);
+  });
+
+  it('counts someone in a tab and the app once', () => {
+    const { registry } = clocked();
+    const client = {};
+    registry.add(client, { kind: 'station', stationId: 'station-a', userId: 'user-1', username: 'MoonPie', visitorId: 'visitor-1' });
+    registry.receive(client, JSON.stringify({ type: 'presence', listening: true }));
+    expect(registry.setAppPresence('station-a', moonPie, true)).toBe(false);
+    expect(registry.listenerNames('station-a')).toEqual(['MoonPie']);
+    expect(registry.listenerCount('station-a')).toBe(1);
+  });
+
+  it('lasts 90 s unless said again, and is then forgotten', () => {
+    const { registry, tick } = clocked();
+    registry.setAppPresence('station-a', moonPie, true);
+    tick(60_000);
+    registry.setAppPresence('station-a', moonPie, true);
+    tick(APP_PRESENCE_MS - 1);
+    expect(registry.listenerNames('station-a')).toEqual(['MoonPie']);
+    expect(registry.expireAppPresence()).toEqual(new Set());
+    tick(1);
+    expect(registry.listenerNames('station-a')).toEqual([]);
+    expect(registry.listenerCount('station-a')).toBe(0);
+    expect(registry.expireAppPresence()).toEqual(new Set(['station-a']));
+    expect(registry.expireAppPresence()).toEqual(new Set());
   });
 });

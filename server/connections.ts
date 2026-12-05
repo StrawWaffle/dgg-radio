@@ -20,6 +20,21 @@ const LISTENER_KINDS: readonly ConnectionKind[] = ['station', 'embed-listen'];
 /** The most a socket may send in one message; presence is a few dozen bytes. */
 const MAX_CLIENT_MESSAGE = 256;
 
+/**
+ * How long an app's "listening" lasts unless it says it again. The Glorp app
+ * repeats it every 60 s while it plays.
+ */
+export const APP_PRESENCE_MS = 90_000;
+
+/** Someone listening in an app, which has no socket (POST /api/stations/:slug/presence). */
+interface AppListener {
+  stationId: string;
+  userId: string;
+  username: string;
+  /** Epoch ms after which they no longer count. */
+  until: number;
+}
+
 export class ConnectionRegistry<Client> {
   private readonly connections = new Map<
     Client,
@@ -36,7 +51,61 @@ export class ConnectionRegistry<Client> {
     }
   >();
 
+  /**
+   * People listening in an app, by station and person. In memory only, like
+   * the sockets' presence. They count exactly as a station page that is
+   * playing and shows it: in the station's audience, by name, and in its
+   * signed-in listeners; one person in a tab and the app counts once.
+   */
+  private readonly appListeners = new Map<string, AppListener>();
+
   constructor(private readonly now: () => Date = () => new Date()) {}
+
+  /**
+   * An app says this person is listening to a station (for APP_PRESENCE_MS)
+   * or has stopped. Says whether who is with the station changed.
+   */
+  setAppPresence(stationId: string, user: { id: string; username: string }, listening: boolean): boolean {
+    const before = this.audienceKey(stationId);
+    const key = `${stationId}/${user.id}`;
+    if (listening) {
+      this.appListeners.set(key, {
+        stationId,
+        userId: user.id,
+        username: user.username,
+        until: this.now().getTime() + APP_PRESENCE_MS,
+      });
+    } else {
+      this.appListeners.delete(key);
+    }
+    return this.audienceKey(stationId) !== before;
+  }
+
+  /** Forgets apps that stopped saying so; the stations they were on. */
+  expireAppPresence(): Set<string> {
+    const now = this.now().getTime();
+    const stations = new Set<string>();
+    for (const [key, listener] of this.appListeners) {
+      if (listener.until <= now) {
+        this.appListeners.delete(key);
+        stations.add(listener.stationId);
+      }
+    }
+    return stations;
+  }
+
+  /** The app listeners still counting, on one station or every one. */
+  private *activeAppListeners(stationId?: string): Generator<AppListener> {
+    const now = this.now().getTime();
+    for (const listener of this.appListeners.values()) {
+      if (listener.until > now && (stationId === undefined || listener.stationId === stationId)) yield listener;
+    }
+  }
+
+  /** Who is with a station, as text that changes whenever the count or the names do. */
+  private audienceKey(stationId: string): string {
+    return [this.listenerCount(stationId), ...this.listenerNames(stationId)].join('\n');
+  }
 
   add(client: Client, metadata: ConnectionMetadata): void {
     this.connections.set(client, { ...metadata, connectedAt: this.now(), listening: false, alive: true });
@@ -77,6 +146,7 @@ export class ConnectionRegistry<Client> {
         names.set(connection.userId, connection.username);
       }
     }
+    for (const listener of this.activeAppListeners(stationId)) names.set(listener.userId, listener.username);
     return [...new Set(names.values())]
       .sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }) || a.localeCompare(b))
       .slice(0, MAX_LISTENER_NAMES);
@@ -157,6 +227,7 @@ export class ConnectionRegistry<Client> {
         listeners.add(client);
       }
     }
+    for (const listener of this.activeAppListeners(stationId)) listeners.add(`user:${listener.userId}`);
 
     return listeners.size;
   }
@@ -173,6 +244,7 @@ export class ConnectionRegistry<Client> {
         ids.add(connection.userId);
       }
     }
+    for (const listener of this.activeAppListeners(stationId)) ids.add(listener.userId);
     return ids;
   }
 
@@ -184,6 +256,7 @@ export class ConnectionRegistry<Client> {
         names.set(connection.userId, connection.username);
       }
     }
+    for (const listener of this.activeAppListeners(stationId)) names.set(listener.userId, listener.username);
     return [...names.values()];
   }
 
@@ -198,6 +271,7 @@ export class ConnectionRegistry<Client> {
         users.add(connection.userId);
       }
     }
+    for (const listener of this.activeAppListeners(stationId)) users.add(listener.userId);
 
     return users.size;
   }

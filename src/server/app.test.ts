@@ -236,7 +236,9 @@ const operationsSnapshot = vi.fn(() => ({
 const listenerNames = vi.fn((_stationId: string): string[] => []);
 const streamWatcherNames = vi.fn((_stationId: string): string[] => []);
 const siteNames = vi.fn((_stationId: string): string[] => []);
+const setAppPresence = vi.fn((_stationId: string, _user: { id: string; username: string }, _listening: boolean) => true);
 const app = createApp({
+  setAppPresence,
   listenerCount: () => 1,
   listenerNames,
   streamWatcherNames,
@@ -682,6 +684,103 @@ describe("a site's embed token", () => {
     vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
     expect((await request('/api/auth/connections', 'DELETE', { site: 'https://play.dggtrivia.workers.dev' })).status).toBe(200);
     expect(revokeEmbedSite).toHaveBeenCalledWith(USER_ID, 'https://play.dggtrivia.workers.dev');
+  });
+});
+
+describe("an app's token", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+  });
+
+  it("is made for Glorp from the listener's own sign-in, as the session site app:glorp", async () => {
+    const made = await request('/api/auth/app-token', 'POST', { app: 'glorp' });
+    expect(made.status).toBe(200);
+    expect(await made.json()).toMatchObject({
+      token: 'embed-token-0123456789abcdef',
+      expiresAt: '2027-01-02T00:00:00.000Z',
+      app: 'glorp',
+      me: { username: 'radio_user' },
+    });
+    expect(createEmbedToken).toHaveBeenCalledWith(USER_ID, 'app:glorp');
+  });
+
+  it('is refused for any other app, signed out, from another origin, or with a token', async () => {
+    for (const body of [{ app: 'other' }, {}, { app: 'app:glorp' }]) {
+      expect((await request('/api/auth/app-token', 'POST', body)).status, JSON.stringify(body)).toBe(400);
+    }
+    const foreign = await app.request('/api/auth/app-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ app: 'glorp' }),
+    });
+    expect(foreign.status).toBe(403);
+    const bearer = await app.request('/api/auth/app-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer embed-token-0123456789abcdef' },
+      body: JSON.stringify({ app: 'glorp' }),
+    });
+    expect(bearer.status).toBe(403);
+    expect(await bearer.json()).toMatchObject({ error: { code: 'EMBED_NOT_ALLOWED' } });
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    expect((await request('/api/auth/app-token', 'POST', { app: 'glorp' })).status).toBe(401);
+    expect(createEmbedToken).not.toHaveBeenCalled();
+  });
+
+  it('is disconnected from the profile like a site', async () => {
+    expect((await request('/api/auth/connections', 'DELETE', { site: 'app:glorp' })).status).toBe(200);
+    expect(revokeEmbedSite).toHaveBeenCalledWith(USER_ID, 'app:glorp');
+  });
+});
+
+describe('presence from an app', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+  });
+
+  /** As the app sends it: a bearer token and no Origin. */
+  function say(listening: unknown, slug = 'main') {
+    return app.request(`/api/stations/${slug}/presence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer embed-token-0123456789abcdef' },
+      body: JSON.stringify({ listening }),
+    });
+  }
+
+  it('takes a bearer token with no origin, and tells the station when its audience changed', async () => {
+    const on = await say(true);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ ok: true });
+    expect(setAppPresence).toHaveBeenCalledWith(MAIN_STATION_ID, expect.objectContaining({ id: USER_ID, username: 'radio_user' }), true);
+    expect(onStationChanged).toHaveBeenCalledWith(MAIN_STATION_ID);
+
+    setAppPresence.mockReturnValueOnce(false);
+    expect((await say(false)).status).toBe(200);
+    expect(setAppPresence).toHaveBeenLastCalledWith(MAIN_STATION_ID, expect.anything(), false);
+    expect(onStationChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the site's own cookie too", async () => {
+    expect((await request('/api/stations/main/presence', 'POST', { listening: true })).status).toBe(200);
+  });
+
+  it('answers 401 signed out, 400 for anything but a boolean, 404 for a missing station', async () => {
+    expect((await say('yes')).status).toBe(400);
+    vi.mocked(findStationIdBySlug).mockResolvedValueOnce(null);
+    expect((await say(true, 'nowhere')).status).toBe(404);
+    vi.mocked(getSessionUser).mockResolvedValue(null);
+    const signedOut = await say(true);
+    expect(signedOut.status).toBe(401);
+    expect(await signedOut.json()).toMatchObject({ error: { code: 'AUTH_REQUIRED' } });
+    expect(setAppPresence).not.toHaveBeenCalled();
+  });
+
+  it('allows six a minute per person', async () => {
+    for (let i = 0; i < 6; i += 1) expect((await say(true)).status).toBe(200);
+    expect((await say(true)).status).toBe(429);
   });
 });
 

@@ -73,6 +73,17 @@ describe.skipIf(!connectionString)('embed tokens', () => {
     expect(await getEmbedUserByToken(token, db, env(OTHER))).not.toBeNull();
   });
 
+  it("keeps an app's tokens as app:glorp: listed, blockable and disconnected like a site's", async () => {
+    const id = await createUser('Kettle');
+    const { token } = await createEmbedToken(id, 'app:glorp', db);
+    expect((await getEmbedUserByToken(token, db, env()))?.username).toBe('Kettle');
+    expect(await getSessionUserByToken(token, db)).toBeNull();
+    expect((await listEmbedSites(id, db)).map((s) => s.site)).toEqual(['app:glorp']);
+    expect(await getEmbedUserByToken(token, db, env('app:glorp'))).toBeNull();
+    await revokeEmbedSite(id, 'app:glorp', db);
+    expect(await getEmbedUserByToken(token, db, env())).toBeNull();
+  });
+
   it('lists each connected site once, newest first, and disconnects one in every browser', async () => {
     const id = await createUser('Kettle');
     const someoneElse = await createUser('Acorn');

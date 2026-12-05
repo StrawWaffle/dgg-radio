@@ -35,6 +35,7 @@ const app = createApp({
   streamWatcherNames: () => [],
   siteNames: () => [],
   eligibleVoterCount: () => 0,
+  setAppPresence: () => false,
   operationsSnapshot: () => ({}) as never,
   onStationChanged: () => {},
   onStationDeleted: () => {},

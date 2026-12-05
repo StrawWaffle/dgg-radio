@@ -103,6 +103,7 @@ const app = createApp({
   streamWatcherNames: (stationId) => watchTracker.watchingNicks(stationId),
   siteNames: (stationId) => connections.signedInNames(stationId),
   eligibleVoterCount: (stationId) => connections.eligibleVoterCount(stationId),
+  setAppPresence: (stationId, user, listening) => connections.setAppPresence(stationId, user, listening),
   operationsSnapshot,
   onStationChanged: broadcastStationChanged,
   // 4404 is what a socket to a missing station gets on connecting, so the page
@@ -242,6 +243,8 @@ const watchersClock = setInterval(broadcastWatchers, 1_000);
 const heartbeat = setInterval(() => {
   // Terminating fires the socket's close, which takes it out of the registry.
   for (const client of connections.sweep()) client.terminate();
+  // An app that stopped saying it listens (APP_PRESENCE_MS) is forgotten too.
+  for (const stationId of connections.expireAppPresence()) broadcastStationChanged(stationId);
   for (const client of connections.clients()) {
     if (client.readyState === WebSocket.OPEN) client.ping();
   }

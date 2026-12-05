@@ -162,6 +162,7 @@ import { getModerationLog } from './moderation';
 import { QueupError, refreshArchive } from './queup';
 import { limitPerAddress, limitPerUser } from './rate-limit';
 import { listenersView } from './presence';
+import { APP_NAMES, appSite } from '../shared/apps';
 import { exportCsv, exportFilename, EXPORTS } from './export';
 import { getStorageSnapshot } from './storage';
 import {
@@ -184,6 +185,12 @@ interface AppDependencies {
   /** The signed-in people with the station page or a listen embed open, by name. In memory only. */
   siteNames: (stationId: string) => string[];
   eligibleVoterCount: (stationId: string) => number;
+  /**
+   * An app without the station socket says the person is listening (for the
+   * next 90 s) or has stopped. In memory only. Says whether who is with the
+   * station changed.
+   */
+  setAppPresence: (stationId: string, user: { id: string; username: string }, listening: boolean) => boolean;
   operationsSnapshot: () => ProcessSnapshot;
   /** Tells one station's sockets it changed, or every station's when none is named. */
   onStationChanged: (stationId?: string) => void;
@@ -203,12 +210,15 @@ const callbackSchema = z.object({
 });
 
 const embedSiteSchema = z.object({ site: z.string().min(1).max(300) });
+const appTokenSchema = z.object({ app: z.enum(APP_NAMES) });
+const presenceSchema = z.object({ listening: z.boolean() });
 
 /**
  * What an embed token may do: what DGG Radio's player card does on another
  * site, and nothing else. Reading the station, voting, saving the track on air
  * to a playlist, searching, and the listener's own queue (add, take back,
- * reorder, join or leave the rotation, "Keep my spot?", dismiss its notices).
+ * reorder, join or leave the rotation, "Keep my spot?", dismiss its notices),
+ * and saying it is listening (an app's presence, which has no socket).
  * Every other route answers a bearer token with EMBED_NOT_ALLOWED, so a token
  * a site holds can never reach account settings, moderation, station settings
  * or admin, nor make another token.
@@ -232,6 +242,7 @@ const EMBED_ROUTES: [method: string, path: RegExp][] = [
   ['DELETE', /^\/api\/stations\/[^/]+\/queue\/seat$/],
   ['POST', /^\/api\/stations\/[^/]+\/queue\/still-here$/],
   ['DELETE', /^\/api\/queue\/[^/]+\/notice$/],
+  ['POST', /^\/api\/stations\/[^/]+\/presence$/],
 ];
 
 export function embedRouteAllowed(method: string, path: string): boolean {
@@ -581,6 +592,20 @@ export function createApp(dependencies: AppDependencies) {
       captureServerEvent(user.id, 'embed_site_connected', { site });
       return context.json({ token, expiresAt: expiresAt.toISOString(), site, me: toStationUser(user) });
     })
+    // An app (Glorp) asks the same way, from DGG Radio's own page
+    // embed/connect-app, which hands the token back in its address. Its
+    // sessions are kept as `app:<name>`, and reach what an embed token does.
+    .post('/api/auth/app-token', requireUser, zValidator('json', appTokenSchema), async (context) => {
+      const { app } = context.req.valid('json');
+      const site = appSite(app);
+      if (getEmbedBlockedSites(env).has(site)) {
+        return context.json(errorBody('SITE_BLOCKED', 'DGG Radio has blocked this app from connecting.'), 403);
+      }
+      const user: AuthenticatedUser = context.get('user');
+      const { token, expiresAt } = await createEmbedToken(user.id, site);
+      captureServerEvent(user.id, 'embed_site_connected', { site });
+      return context.json({ token, expiresAt: expiresAt.toISOString(), app, me: toStationUser(user) });
+    })
     .get('/api/auth/connections', requireUser, async (context) => {
       const user: AuthenticatedUser = context.get('user');
       const sites = await listEmbedSites(user.id);
@@ -621,6 +646,23 @@ export function createApp(dependencies: AppDependencies) {
       const stationId = context.get('stationId');
       return context.json(listeners(stationId));
     })
+    // Listening without the station socket (the Glorp app): counted like a
+    // station page that is playing, for 90 s after each `true`; `false` ends it.
+    // Kept in memory only, never stored or logged.
+    .post(
+      '/api/stations/:slug/presence',
+      requireUser,
+      limitPerUser('presence', 6),
+      inStation,
+      zValidator('json', presenceSchema),
+      (context) => {
+        const user: AuthenticatedUser = context.get('user');
+        const stationId = context.get('stationId');
+        const { listening } = context.req.valid('json');
+        if (dependencies.setAppPresence(stationId, user, listening)) dependencies.onStationChanged(stationId);
+        return context.json({ ok: true });
+      },
+    )
     // Public, but a signed-in viewer is looked up anyway so the page can tell
     // whether it is showing someone their own profile.
     .get(
