@@ -43,10 +43,6 @@ const apiOrigin = new URL(import.meta.env.PUBLIC_API_URL).origin;
         history.replaceState(null, '', base + route + location.hash);
       }
     </script>
-    <script is:inline>
-      // The station had a header link last time: keep its strip from the first paint (RadioApp keeps this up to date).
-      try { if (localStorage.getItem('radio:header-link') === '1') document.documentElement.classList.add('header-link'); } catch {}
-    </script>
     <title>{title}</title>
   </head>
   <body>

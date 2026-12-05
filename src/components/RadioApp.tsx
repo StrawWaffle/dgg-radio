@@ -222,16 +222,6 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
 
   // The queue column turns into a bar above the player only when everything in
   // it is folded: "Up next", and the listener's own queue when they have one.
-  // Whether the station has a header link, kept for the next visit: on phones the link takes a strip
-  // above the header, which BaseLayout's inline script reserves before the first paint, so the page
-  // doesn't move down when the snapshot brings the link.
-  const hasHeaderLink = station ? !!station.settings.headerLink : null;
-  useEffect(() => {
-    if (hasHeaderLink === null) return;
-    document.documentElement.classList.toggle('header-link', hasHeaderLink);
-    try { localStorage.setItem('radio:header-link', hasHeaderLink ? '1' : '0'); } catch { /* private mode */ }
-  }, [hasHeaderLink]);
-
   const queueColumnFolded = layout.upNextCollapsed && (!station?.me || layout.myQueueCollapsed);
 
   return (

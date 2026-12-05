@@ -2846,7 +2846,7 @@ function SettingsSection({
             />
           </label>
           <small>
-            One link of the station's own, shown in the page header beside the beta badge. An http
+            One link of the station's own, shown in the page header beside the logo. An http
             or https address, and a label of up to {STATION_LINK_LABEL_MAX} characters. Leave both
             blank for none.
           </small>

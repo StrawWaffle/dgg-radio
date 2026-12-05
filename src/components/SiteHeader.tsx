@@ -112,11 +112,17 @@ export function SiteHeaderAccount({ apiUrl, me, busy = false, onLogout }: SiteHe
           type="button"
           onClick={() => { window.location.href = `${apiUrl}/api/auth/login`; }}
         >
-          <LogIn size={16} /> Sign in<span className="login-long"> with Destiny</span>
+          <LogIn size={16} aria-hidden="true" /><span className="login-label"> Sign in<span className="login-long"> with Destiny</span></span>
         </button>
       )}
     </div>
   );
+}
+
+/** A label split before its last word, which the link's icon stays with when the label wraps. */
+function lastWord(label: string): [string, string] {
+  const cut = label.trimEnd().lastIndexOf(' ');
+  return cut < 0 ? ['', label] : [label.slice(0, cut + 1), label.slice(cut + 1)];
 }
 
 export default function SiteHeader({ children, link = null, remoteFrom = null }: SiteHeaderProps) {
@@ -128,7 +134,6 @@ export default function SiteHeader({ children, link = null, remoteFrom = null }:
             <span className="emote pepeJAM" aria-hidden="true" />
             <span>DGG Radio</span>
             <span className="emote YAM" aria-hidden="true" />
-            <span className="beta-badge">beta</span>
           </a>
           {remoteFrom !== null &&
             (isGlorpOrigin(remoteFrom) ? (
@@ -156,8 +161,13 @@ export default function SiteHeader({ children, link = null, remoteFrom = null }:
               rel="noopener noreferrer"
               title={link.url}
             >
-              <span>{link.label}</span>
-              <ExternalLink size={13} aria-hidden="true" />
+              <span>
+                {lastWord(link.label)[0]}
+                <span className="station-header-last">
+                  {lastWord(link.label)[1]}
+                  <ExternalLink size={13} aria-hidden="true" />
+                </span>
+              </span>
             </a>
           )}
         </div>
