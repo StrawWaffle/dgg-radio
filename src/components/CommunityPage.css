@@ -527,8 +527,10 @@
   min-width: 0;
 }
 
+/* 24 px tall, so a title is a big enough target to tap (WCAG 2.5.8) with the artist line right under it. */
 .history-track-title > a {
   min-width: 0;
+  line-height: 24px;
 }
 
 .history-track a {
