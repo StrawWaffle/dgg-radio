@@ -14,7 +14,7 @@
   --line-strong: #43484e;
   --text: #edeef0;
   --muted: #83878f;
-  --faint: #5b5f67;
+  --faint: #86898f; /* 4.6:1 or more on every background here (WCAG AA); was #5b5f67 */
   --accent: #0090ff;
   --accent-hover: #33a6ff;
   --accent-soft: #70b8ff;

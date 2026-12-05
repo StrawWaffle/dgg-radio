@@ -141,9 +141,13 @@
   padding: 0.25rem 0.5rem;
 }
 
-/* The archive's totals, beside the station's own and visibly not them. */
+/* The archive's totals, beside the station's own and visibly not them: its numbers dimmed, its labels
+   left readable (dimming the whole strip put them under 4.5:1). */
 .stat-strip-legacy {
   margin-top: -8px;
+}
+
+.stat-strip-legacy dd {
   opacity: 0.86;
 }
 

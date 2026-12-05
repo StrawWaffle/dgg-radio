@@ -225,16 +225,17 @@
   color: var(--muted);
 }
 
+/* A deeper blue than the accent: white text on the accent itself is only 3.3:1. */
 .login-button {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: #0076d1;
+  background: #0076d1;
   color: #ffffff;
   font-weight: 650;
 }
 
 .login-button:hover:not(:disabled) {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
+  border-color: #0068b8;
+  background: #0068b8;
 }
 
 @keyframes disclaimer-shake {
