@@ -4,9 +4,9 @@ import {
   captureClientEvent,
   captureClientException,
   identifyClientUser,
-  initClientAnalytics,
   resetClientUser,
 } from '../client/analytics';
+import { AnalyticsPrompt, AnalyticsSetting } from './AnalyticsConsent';
 import { showTeamFavicon } from '../client/favicon';
 import { appPathname, sitePath } from '../client/paths';
 import { lastStationSlug, rememberStation, stationPath } from '../client/station';
@@ -23,6 +23,7 @@ import { PreviewProvider } from './SearchTools';
 import { ToastProvider, useToast } from './Toasts';
 import { NavigateContext, useAppRouter } from './useAppRouter';
 import { useShowListening } from './useShowListening';
+import { useAnalyticsConsent } from './useAnalyticsConsent';
 import { useStationConnection, type StationConnection } from './useStationConnection';
 import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationLayout';
 import { routeFor, type AppRoute } from '../client/routes';
@@ -128,9 +129,7 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
   const [logoutFailed, setLogoutFailed] = useState(false);
   const identifiedUserId = useRef<string | null>(null);
 
-  useEffect(() => {
-    initClientAnalytics(posthogKey, posthogHost);
-  }, [posthogHost, posthogKey]);
+  const analytics = useAnalyticsConsent(posthogKey, posthogHost);
 
   // Only a station that answered is worth sending a later request to.
   const loadedSlug = station?.station.slug;
@@ -370,9 +369,11 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
                 </span>
               </label>
             )}
+            <AnalyticsSetting state={analytics} />
             Vibed by StrawWaffle <img className="footer-charm" src={sitePath('/YeeCharm.gif')} alt="" />
           </footer>
         )}
+        <AnalyticsPrompt state={analytics} />
       </div>
       </PreviewProvider>
       </ToastProvider>

@@ -1,0 +1,43 @@
+/* The usage-stats question floats in a corner over the page, so showing it or
+   answering it moves nothing. Above the player bar when there is one; below
+   the toasts. */
+.analytics-prompt {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  width: min(360px, calc(100% - 32px));
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 12px 14px;
+  background: var(--surface);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.35);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.has-player-bar .analytics-prompt {
+  bottom: 88px;
+}
+
+.analytics-prompt p {
+  margin: 0 0 8px;
+}
+
+.analytics-prompt .analytics-prompt-question {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.analytics-prompt-answers {
+  display: flex;
+  gap: 8px;
+}
+
+.analytics-prompt-answers button {
+  flex: 1;
+  min-height: 32px;
+  padding: 4px 12px;
+}

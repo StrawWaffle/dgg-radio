@@ -27,7 +27,7 @@ Both pipelines trigger independently and finish within about a minute of each ot
 
 Source maps are uploaded to PostHog and then deleted from `dist`, so the site does not serve them. That needs the `POSTHOG_PERSONAL_API_KEY` secret and the `POSTHOG_PROJECT_ID` variable in the repository's Actions settings; without them the build still succeeds and simply publishes the maps, because a missing analytics credential must never be what stops a deploy.
 
-`PUBLIC_API_URL` is read at **build time**, so it must be set as an Actions variable on the repository, not just in a local `.env`. A local `.env` only affects local builds; without the variable the workflow's build fails. The same applies to `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` — absent there, the deployed site silently reports no browser analytics even though local builds do.
+`PUBLIC_API_URL` is read at **build time**, so it must be set as an Actions variable on the repository, not just in a local `.env`. A local `.env` only affects local builds; without the variable the workflow's build fails. The same applies to `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` — absent there, the deployed site silently reports no browser analytics even though local builds do. With a key, each visitor is asked before anything is loaded or stored; without one they are not asked at all.
 
 **API.** A GitHub webhook on the repository calls the deployment platform, which clones the commit, rebuilds the image, and recreates the stack. Docker only replaces containers whose image or configuration actually changed, so a docs-only commit deploys without restarting anything.
 
