@@ -12,6 +12,8 @@ const links = [
   { key: 'stats', href: sitePath('/stats'), label: 'Stats' },
   { key: 'history', href: sitePath('/history'), label: 'History' },
   { key: 'playlists', href: sitePath('/playlists'), label: 'Playlists' },
+  // The shared privacy page at the domain root, not under the radio's base path.
+  { key: 'privacy', href: '/privacy/#dgg-radio', label: 'Privacy' },
 ] as const;
 
 export default function SiteNav({ active, listenHref }: SiteNavProps) {
