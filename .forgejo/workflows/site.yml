@@ -1,0 +1,30 @@
+# Forgejo Actions (HomeServer runner) while the StrawWaffle GitHub account is
+# hidden (deck-assistant #160). Builds the site and uploads it to oracle-vps,
+# which serves strawwaffle.dev. Forgejo ignores .github/workflows when this
+# folder exists; those stay as they are for GitHub.
+name: Site
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: docker
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run build:web
+        env:
+          PUBLIC_API_URL: https://radio-api.strawwaffle.dev
+      - name: Deploy to strawwaffle.dev (oracle-vps)
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          tar -czf - -C dist . | ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes ubuntu@10.99.99.1 deploy dgg-radio
