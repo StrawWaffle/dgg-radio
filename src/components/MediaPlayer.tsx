@@ -303,7 +303,9 @@ async function createSoundCloudPlayer(
   return new Promise((resolve) => {
     const iframe = document.createElement('iframe');
     iframe.title = `SoundCloud player for ${first.media.title}`;
-    iframe.allow = 'autoplay';
+    // Some tracks (major labels) come only as DRM-encrypted HLS: without encrypted-media
+    // the widget says it plays but stays silent.
+    iframe.allow = 'autoplay; encrypted-media';
     // The widget has no empty state, so it is made with the first track.
     const query = new URLSearchParams({ url: first.media.canonicalUrl, auto_play: String(hooks.embedded) });
     for (const [key, value] of Object.entries(SOUNDCLOUD_OPTIONS)) query.set(key, String(value));
