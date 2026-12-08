@@ -7,6 +7,7 @@ import {
   isNotNull,
   lte,
   ne,
+  or,
   sql,
 } from 'drizzle-orm';
 import {
@@ -967,16 +968,27 @@ async function assertAdmissible(
     throw new StationError('MEDIA_BLOCKED', `${scope} under ${describeBlock(blocking)}.`);
   }
 
+  // A copy counts while it plays, or waits with someone in this station's
+  // rotation. Someone who left the queue (or was taken out for being away)
+  // keeps their tracks, but those never play until they join again, and the
+  // repeat cooldown at playback catches a second copy then.
   const [activeDuplicate] = await db
     .select({ id: queueItems.id })
     .from(queueItems)
     .innerJoin(media, eq(queueItems.mediaId, media.id))
+    .leftJoin(
+      stationSeats,
+      and(eq(stationSeats.userId, queueItems.requestedByUserId), eq(stationSeats.stationId, queueItems.stationId)),
+    )
     .where(
       and(
         eq(media.provider, metadata.provider),
         eq(media.providerMediaId, metadata.providerMediaId),
         eq(queueItems.stationId, stationId),
-        inArray(queueItems.status, ['queued', 'playing']),
+        or(
+          eq(queueItems.status, 'playing'),
+          and(eq(queueItems.status, 'queued'), isNotNull(stationSeats.userId)),
+        ),
       ),
     )
     .limit(1);

@@ -624,6 +624,30 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     });
   });
 
+  it("doesn't count a copy waiting with someone who left the queue", async () => {
+    await ensureStationExists(MAIN_STATION_ID, db);
+    const nathan = await createUser('picklesnathan');
+    const swagy = await createUser('swagy_swagerson');
+    const first = track('aaaaaaaaaaa');
+    const waiting = track('bbbbbbbbbbb');
+    resolveTracks(first, waiting);
+
+    await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
+    await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, nathan);
+    // Nathan is in the queue: his waiting copy counts.
+    await expect(enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db)).rejects.toMatchObject({
+      code: 'ALREADY_QUEUED',
+    });
+
+    // Out of the queue he keeps it, but it won't play, so it blocks nobody.
+    await leaveQueue(MAIN_STATION_ID, nathan, db);
+    await enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db);
+    // The one playing still counts.
+    await expect(enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, swagy, db)).rejects.toMatchObject({
+      code: 'ALREADY_QUEUED',
+    });
+  });
+
   it('rejects a track that started inside the repeat cooldown', async () => {
     await ensureStationExists(MAIN_STATION_ID, db);
     const nathan = await createUser('picklesnathan');
