@@ -99,6 +99,12 @@
   list-style: none;
 }
 
+/* A moved row's button keeps focus, and Chrome anchors scrolling to the
+   focused element, so the list would scroll along with every move. */
+.playlist-track-list {
+  overflow-anchor: none;
+}
+
 .playlist-index button {
   width: 100%;
   display: flex;

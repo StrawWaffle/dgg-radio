@@ -643,6 +643,9 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  /* A moved row's button keeps focus, and Chrome anchors scrolling to the
+     focused element, so the list would scroll along with every move. */
+  overflow-anchor: none;
 }
 
 .queue-row {
