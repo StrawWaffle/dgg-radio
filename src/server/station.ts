@@ -5,6 +5,7 @@ import {
   eq,
   inArray,
   isNotNull,
+  lte,
   ne,
   sql,
 } from 'drizzle-orm';
@@ -43,7 +44,7 @@ import { listJammers } from './community';
 import { usersWithSocket } from './presence';
 import { lastChatMessageAt } from './chat-activity';
 import { randomInt } from 'node:crypto';
-import { formatDuration } from '../shared/duration';
+import { durationLimit, formatDuration } from '../shared/duration';
 import { enrichTrack } from './enrichment';
 import { nowPlayingGenres } from './genre';
 import {
@@ -340,6 +341,33 @@ async function passedOverSeatHolders(stationId: string, db: Executor) {
   };
 }
 
+/**
+ * The longest track this station plays now (`durationLimit`), and the people
+ * in its queue it counts: seat holders not passed over (`passed`).
+ */
+async function currentDurationLimit(
+  stationId: string,
+  passed: ReadonlySet<string>,
+  db: Executor,
+): Promise<{ seconds: number; people: number }> {
+  const [[settings], seats] = await Promise.all([
+    db
+      .select({
+        maxDurationSeconds: stationSettings.maxDurationSeconds,
+        shortestDurationSeconds: stationSettings.shortestDurationSeconds,
+      })
+      .from(stationSettings)
+      .where(eq(stationSettings.stationId, stationId)),
+    db.select({ userId: stationSeats.userId }).from(stationSeats).where(eq(stationSeats.stationId, stationId)),
+  ]);
+  const people = seats.filter(({ userId }) => !passed.has(userId)).length;
+  if (!settings) return { seconds: Number.MAX_SAFE_INTEGER, people };
+  return {
+    seconds: durationLimit(settings.maxDurationSeconds, settings.shortestDurationSeconds, people),
+    people,
+  };
+}
+
 /** The AFK check's settings, read on their own for the clock's sake. */
 async function afkSettings(stationId: string, db: Executor) {
   const [settings] = await db
@@ -423,29 +451,41 @@ export async function chatCountedSeatHolders(db: Database = getDatabase()): Prom
  * seat plays anyway (`here` false), as it would with nobody away: the station
  * keeps going for whoever is listening without a seat, and removal clears the
  * seats in time. `also` passes over more people, such as whoever is playing.
+ *
+ * A track longer than the station's limit for now (`currentDurationLimit`)
+ * waits in its queue: their first track that fits plays instead, and someone
+ * with none that fits keeps their place until the queue is smaller. When no
+ * waiting track fits at all, the limit is let go rather than the station
+ * falling silent.
  */
 async function nextQueuedRow(
   stationId: string,
   db: Database,
   also: ReadonlySet<string> = new Set(),
 ): Promise<{ row: QueueRow; here: boolean } | null> {
-  const away = [...new Set([...(await passedOverSeatHolders(stationId, db)).passed, ...also])];
-  const [row] = await selectQueueRows(db)
-    .where(
-      and(
-        eq(queueItems.stationId, stationId),
-        eq(queueItems.status, 'queued'),
-        isNotNull(stationSeats.seq),
-      ),
-    )
-    .orderBy(
-      // Present seats first. With nobody away there is nothing to sort by.
-      ...(away.length > 0 ? [asc(inArray(queueItems.requestedByUserId, away))] : []),
-      asc(stationSeats.seq),
-      asc(queueItems.position),
-      asc(queueItems.requestedAt),
-    )
-    .limit(1);
+  const passed = (await passedOverSeatHolders(stationId, db)).passed;
+  const limit = await currentDurationLimit(stationId, passed, db);
+  const away = [...new Set([...passed, ...also])];
+  const first = (fitting: boolean) =>
+    selectQueueRows(db)
+      .where(
+        and(
+          eq(queueItems.stationId, stationId),
+          eq(queueItems.status, 'queued'),
+          isNotNull(stationSeats.seq),
+          fitting ? lte(media.durationSeconds, limit.seconds) : undefined,
+        ),
+      )
+      .orderBy(
+        // Present seats first. With nobody away there is nothing to sort by.
+        ...(away.length > 0 ? [asc(inArray(queueItems.requestedByUserId, away))] : []),
+        asc(stationSeats.seq),
+        asc(queueItems.position),
+        asc(queueItems.requestedAt),
+      )
+      .limit(1)
+      .then(([row]) => row);
+  const row = (await first(true)) ?? (await first(false));
   return row ? { row: toQueueRow(row), here: !away.includes(row.requesterId) } : null;
 }
 
@@ -525,6 +565,7 @@ async function getSettings(stationId: string, db: Database) {
     .select({
       description: stationSettings.description,
       maxDurationSeconds: stationSettings.maxDurationSeconds,
+      shortestDurationSeconds: stationSettings.shortestDurationSeconds,
       repeatCooldownSeconds: stationSettings.repeatCooldownSeconds,
       targetCountry: stationSettings.targetCountry,
       skipMode: stationSettings.skipMode,
@@ -1564,7 +1605,16 @@ export async function shuffleMyQueue(
   return mine[0]!.stationId;
 }
 
-function orderedStationQueueRows(activeRows: QueueRow[], currentQueueItemId: string | null): QueueRow[] {
+/**
+ * The station queue: each seat holder's next track, in rotation order. That is
+ * the top of their queue, or their first track within `limitSeconds` when the
+ * top is longer, as the rotation will pick it (`nextQueuedRow`).
+ */
+function orderedStationQueueRows(
+  activeRows: QueueRow[],
+  currentQueueItemId: string | null,
+  limitSeconds: number,
+): QueueRow[] {
   const currentRow = activeRows.find(({ id }) => id === currentQueueItemId);
   const currentRequesterId = currentRow?.requestedBy.id;
   const seatOf = (row: QueueRow) =>
@@ -1581,12 +1631,14 @@ function orderedStationQueueRows(activeRows: QueueRow[], currentQueueItemId: str
         left.requestedAt.getTime() - right.requestedAt.getTime(),
     );
 
-  const seen = new Set<string>();
-  return queuedRows.filter(({ requestedBy }) => {
-    if (seen.has(requestedBy.id)) return false;
-    seen.add(requestedBy.id);
-    return true;
-  });
+  const next = new Map<string, QueueRow>();
+  for (const row of queuedRows) {
+    const held = next.get(row.requestedBy.id);
+    if (!held || (held.media.durationSeconds > limitSeconds && row.media.durationSeconds <= limitSeconds)) {
+      next.set(row.requestedBy.id, row);
+    }
+  }
+  return [...next.values()];
 }
 
 /** Reorders the DJ rotation shown in the station queue without changing personal queues. */
@@ -1604,7 +1656,9 @@ export async function reorderStationQueue(
       .from(stationState)
       .where(eq(stationState.stationId, stationId));
     const activeRows = await activeQueueRows(stationId, transaction);
-    const stationRows = orderedStationQueueRows(activeRows, state?.currentQueueItemId ?? null);
+    const { passed } = await passedOverSeatHolders(stationId, transaction);
+    const limit = await currentDurationLimit(stationId, passed, transaction);
+    const stationRows = orderedStationQueueRows(activeRows, state?.currentQueueItemId ?? null, limit.seconds);
     const byId = new Map(stationRows.map((row) => [row.id, row]));
 
     if (orderedIds.length !== stationRows.length || orderedIds.some((id) => !byId.has(id))) {
@@ -2032,6 +2086,7 @@ export async function blockMediaByUrl(
 export type StationSettingsPatch = Partial<{
   description: string;
   maxDurationSeconds: number;
+  shortestDurationSeconds: number;
   repeatCooldownSeconds: number;
   targetCountry: string;
   skipMode: 'absolute' | 'ratio';
@@ -2070,6 +2125,17 @@ export async function updateStationSettings(
       throw new StationError(
         'INVALID_AWAY_REMOVAL',
         `Leaving the queue takes ${grace} to 240 minutes, no less than counting as away, or 0 for never.`,
+      );
+    }
+  }
+  if (patch.maxDurationSeconds !== undefined || patch.shortestDurationSeconds !== undefined) {
+    const stored = await getSettings(stationId, db);
+    const max = patch.maxDurationSeconds ?? stored.maxDurationSeconds;
+    const shortest = patch.shortestDurationSeconds ?? stored.shortestDurationSeconds;
+    if (shortest !== 0 && (shortest < 60 || shortest > max)) {
+      throw new StationError(
+        'INVALID_SHORTEST_DURATION',
+        `The shortest limit is 1 minute to the station's limit of ${formatDuration(max)}, or 0 for off.`,
       );
     }
   }
@@ -2186,7 +2252,8 @@ export async function getStationSnapshot(
 
   // The station queue is one track per person: what each of them plays on their
   // next turn, in the order the station will reach them.
-  const stationQueueRows = orderedStationQueueRows(activeRows, state.currentQueueItemId);
+  const limit = await currentDurationLimit(stationId, passedOver.passed, db);
+  const stationQueueRows = orderedStationQueueRows(activeRows, state.currentQueueItemId, limit.seconds);
 
   const hydrated = await queueWithVotes(
     [...(currentRow ? [currentRow] : []), ...stationQueueRows, ...myQueueRows],
@@ -2219,6 +2286,7 @@ export async function getStationSnapshot(
     listenerCount: listeners.count,
     listeners,
     settings,
+    durationLimit: limit,
     me: toStationUser(me),
     myStationRole,
     tunedStation: me ? await tunedStationOf(me, db) : null,

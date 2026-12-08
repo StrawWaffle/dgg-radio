@@ -10,7 +10,7 @@ import {
   UserMinus,
 } from 'lucide-react';
 import type { QueueItem } from '../shared/contracts';
-import { formatDuration } from '../shared/duration';
+import { formatDuration, waitingNote } from '../shared/duration';
 import { sitePath } from '../client/paths';
 import { userClass } from './flair';
 import type { MoveDestination } from './reorder';
@@ -34,6 +34,8 @@ export interface QueueRowProps {
   canMoveBottom?: boolean;
   /** Set on the track of whoever is playing now, which waits at the back. */
   onAirNote?: string;
+  /** Over the station's limit while the queue is busy, so it waits: that limit, or null. */
+  waiting?: { seconds: number; people: number } | null;
   /** Its requester is away, so the rotation passes over their turn until they are back. */
   away?: boolean;
   /** For the listener's own queue: whether this row is selected, and how a click on its empty area changes that. */
@@ -58,6 +60,7 @@ export default function QueueRow({
   canMoveTop,
   canMoveBottom,
   onAirNote,
+  waiting = null,
   away = false,
   selection,
   drag,
@@ -84,6 +87,12 @@ export default function QueueRow({
         </a>
         <span>
           {item.media.artist} · {formatDuration(item.media.durationSeconds)}
+          {waiting && (
+            <span className="queue-waits" title={waitingNote(waiting)}>
+              {' '}
+              ! waits, over {formatDuration(waiting.seconds)} for now
+            </span>
+          )}
         </span>
         <span className="requester">
           {item.requestedBy ? (

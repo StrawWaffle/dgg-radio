@@ -75,6 +75,12 @@ An unanswered question passes over the seat like away does, keeping its `seq`, s
 
 The two compose: someone away is never asked, being passed over already; with everyone waiting away or asked, the front seat plays anyway, as it does when everyone is away, and someone idle is not asked at their turn when nobody else is here to play instead. All three are station settings in the Station tab, checked on the server and by check constraints, and logged with the other settings changes.
 
+### Length limit shared among the queue
+
+A station's length limit (`max_duration_seconds`) is a hard limit: a longer track is refused on request and dropped at playback. A station may also share it among its queue (`shortest_duration_seconds`, 0 for off, the default; otherwise 1 minute up to the limit; "Shortest limit when the queue is busy" in the Station tab). The limit for now (`durationLimit` in `src/shared/duration.ts`, read by `currentDurationLimit`) is the station limit divided by the seat holders not passed over (away or asked "Keep my spot?"), rounded down to whole minutes, never below the shortest limit nor above the station limit. Someone whose last track is playing still holds a seat, so counts until it ends.
+
+It never refuses or drops anything. A track over the limit for now can be queued; on that person's turn the rotation (`nextQueuedRow`) plays their first track that fits, and someone with nothing that fits is passed over keeping their `seq`, like an away seat, until the queue is smaller. When no waiting track fits at all, the limit is let go so the station doesn't fall silent. The station queue shows each person's track the rotation would pick (`orderedStationQueueRows`). The snapshot carries `durationLimit: { seconds, people }`; the station page marks longer tracks with "! waits" in both queues and in search results, and the request heading shows the limit for now.
+
 ## Identity and permissions
 
 The local user key is Destiny's stable `userId`, not the username. Each login refreshes username, status, roles, and features.

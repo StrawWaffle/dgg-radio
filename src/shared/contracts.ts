@@ -342,6 +342,8 @@ export type StationLink = z.infer<typeof stationLinkSchema>;
 export const stationSettingsSchema = z.object({
   description: z.string().trim().max(4_000).optional(),
   maxDurationSeconds: z.number().int().min(60).max(1_800).optional(),
+  /** Above 0, the limit is shared among the queue down to this; 0 is off. At most the limit, checked with it. */
+  shortestDurationSeconds: z.union([z.literal(0), z.number().int().min(60).max(1_800)]).optional(),
   repeatCooldownSeconds: z.number().int().min(300).max(2_592_000).optional(),
   targetCountry: z.string().regex(/^[A-Z]{2}$/, 'Use a two-letter country code.').optional(),
   skipMode: z.enum(['absolute', 'ratio']).optional(),
@@ -1150,6 +1152,8 @@ export interface StationSnapshot {
   settings: {
     description: string;
     maxDurationSeconds: number;
+    /** Above 0, `maxDurationSeconds` is shared among the people in the queue, never below this. 0 is off. */
+    shortestDurationSeconds: number;
     repeatCooldownSeconds: number;
     targetCountry: string;
     skipMode: 'absolute' | 'ratio';
@@ -1169,6 +1173,12 @@ export interface StationSnapshot {
     /** Whether a public destiny.gg chat message counts as activity here. */
     countChatActivity: boolean;
   };
+  /**
+   * The longest track the station plays now, and how many people in its queue
+   * (not away) that counts. A longer track, up to `settings.maxDurationSeconds`,
+   * can be queued but waits while it is over this.
+   */
+  durationLimit: { seconds: number; people: number };
   me: StationUser | null;
   /** The signed-in user's role in this station, or null for none. Site admins act as owners. */
   myStationRole: StationRole | null;

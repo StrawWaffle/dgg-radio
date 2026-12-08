@@ -33,7 +33,7 @@ import type {
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
 import QueueRow from './QueueRow';
-import { formatDuration } from '../shared/duration';
+import { formatDuration, waitingNote } from '../shared/duration';
 import MyQueue from './MyQueue';
 import { stationPath } from '../client/station';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
@@ -288,6 +288,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   /** The station's length limit, shown by the request box and checked against search results. */
   const maxDuration = station?.settings.maxDurationSeconds ?? null;
   const limit = maxDuration === null ? null : formatDuration(maxDuration);
+  /** The lower limit while the queue is busy, when the station shares its limit among the queue. */
+  const busyLimit =
+    station && station.durationLimit.seconds < station.settings.maxDurationSeconds ? station.durationLimit : null;
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<SearchResult[]>([]);
   const [youtubeStatus, setYoutubeStatus] = useState<YouTubeSearchStatus>('ok');
@@ -599,7 +602,16 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
         <section className="request-section">
           <div className="section-heading">
             <h2>Request a track</h2>
-            {limit && <span>Up to {limit} per track</span>}
+            {limit && (
+              <span>
+                Up to {limit} per track
+                {busyLimit && (
+                  <>
+                    , {formatDuration(busyLimit.seconds)} with {busyLimit.people} in the queue
+                  </>
+                )}
+              </span>
+            )}
           </div>
           {station?.tunedStation && station.tunedStation.slug !== station.station.slug && (
             <p className="tuned-elsewhere">
@@ -728,7 +740,10 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   {results.map((result) => {
                     // The station would refuse it, so it is shown but cannot be added.
                     const tooLong = maxDuration !== null && result.durationSeconds > maxDuration;
+                    // It can be added, but waits in the queue while the queue is busy.
+                    const waits = !tooLong && busyLimit !== null && result.durationSeconds > busyLimit.seconds;
                     const refusal = tooLong ? `Longer than this station's ${limit} limit` : undefined;
+                    const note = refusal ?? (waits ? waitingNote(busyLimit) : undefined);
                     return (
                     <li key={result.url} className={tooLong ? 'search-too-long' : undefined}>
                       {result.thumbnailUrl ? (
@@ -748,13 +763,19 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                           {result.artist} · {formatDuration(result.durationSeconds)}{' '}
                           <QualityMark result={result} />
                           {tooLong && <span className="search-over-limit"> over the {limit} limit</span>}
+                          {waits && (
+                            <span className="search-waits" title={note}>
+                              {' '}
+                              ! over {formatDuration(busyLimit.seconds)} for now, waits
+                            </span>
+                          )}
                         </span>
                       </div>
                       <PreviewButton result={result} />
                       <button
                         type="button"
                         disabled={busy || tooLong}
-                        title={refusal}
+                        title={note}
                         onClick={() => void addSearchResult(result)}
                       >
                         Add
@@ -762,7 +783,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                       <button
                         type="button"
                         className="add-next-button"
-                        title={refusal ?? 'Add next: to the top of your queue, to play on your next turn'}
+                        title={note ?? 'Add next: to the top of your queue, to play on your next turn'}
                         aria-label={`Add ${result.title} next`}
                         disabled={busy || tooLong}
                         onClick={() => void addSearchResult(result, true)}
@@ -868,7 +889,17 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                 .map((paragraph, index) => (
                   <p key={index}>{paragraph}</p>
                 ))}
-              <p>Tracks can be up to {formatDuration(station.settings.maxDurationSeconds)} long.</p>
+              <p>
+                Tracks can be up to {formatDuration(station.settings.maxDurationSeconds)} long.
+                {station.settings.shortestDurationSeconds > 0 && (
+                  <>
+                    {' '}
+                    When more people are in the queue, that time is shared among them, down to{' '}
+                    {formatDuration(station.settings.shortestDurationSeconds)}. A longer track waits in its queue
+                    until the queue is smaller.
+                  </>
+                )}
+              </p>
             </div>
           </details>
         )}
@@ -978,6 +1009,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         canMoveBottom={moderator && canMoveStationItem(station, item, index, 'bottom')}
                         onAirNote={onAir ? `${item.requestedBy?.username ?? 'This listener'} is playing now, so their next track waits for everyone else's turn` : undefined}
                         away={item.away}
+                        waiting={busyLimit && item.media.durationSeconds > busyLimit.seconds ? busyLimit : null}
                       />
                     </Fragment>
                   );
@@ -1060,7 +1092,13 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             </div>
             <div id="my-queue-body" className="queue-panel-body" hidden={layout.myQueueCollapsed}>
               {station.myQueue.length > 0 && (
-                <MyQueue items={station.myQueue} busy={busy} onMove={moveMyTracks} onWithdraw={withdrawMyTracks} />
+                <MyQueue
+                  items={station.myQueue}
+                  busy={busy}
+                  busyLimit={busyLimit}
+                  onMove={moveMyTracks}
+                  onWithdraw={withdrawMyTracks}
+                />
               )}
               <div className="identity-note">
                 <UserRound size={17} />

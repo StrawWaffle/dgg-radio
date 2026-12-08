@@ -2083,6 +2083,131 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     });
   });
 
+  describe('the length limit shared among the queue', () => {
+    const titles = (items: { media: { title: string } }[]) => items.map((item) => item.media.title);
+    async function shareLimit(maxDurationSeconds: number, shortestDurationSeconds: number) {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      await updateStationSettings(
+        MAIN_STATION_ID,
+        { maxDurationSeconds, shortestDurationSeconds },
+        await createUser('owner', 'admin'),
+        db,
+      );
+    }
+    const snapshot = () => getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db);
+
+    /** Nathan playing with a second track waiting; swagy's queue is [swagyTracks], then carol's one short track. */
+    async function inLine(...swagyTracks: MediaMetadata[]) {
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy');
+      const carol = await createUser('carol');
+      const own = [track('aaaaaaaaaaa'), track('bbbbbbbbbbb'), track('ddddddddddd')];
+      resolveTracks(...own, ...swagyTracks);
+      const playing = await requestInQueue(MAIN_STATION_ID, own[0]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, own[1]!.canonicalUrl, nathan);
+      for (const entry of swagyTracks) await requestInQueue(MAIN_STATION_ID, entry.canonicalUrl, swagy);
+      await requestInQueue(MAIN_STATION_ID, own[2]!.canonicalUrl, carol);
+      return { nathan, swagy, carol, playing };
+    }
+
+    it('is off by default: the station limit for everyone', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      await inLine(track('ccccccccccc'));
+      const seen = await snapshot();
+      expect(seen.settings.shortestDurationSeconds).toBe(0);
+      expect(seen.durationLimit).toEqual({ seconds: seen.settings.maxDurationSeconds, people: 3 });
+    });
+
+    it('shares the limit among the people in the queue, not counting anyone away', async () => {
+      await shareLimit(1_200, 300);
+      const { swagy } = await inLine(track('ccccccccccc'));
+      expect((await snapshot()).durationLimit).toEqual({ seconds: 360, people: 3 });
+
+      await db
+        .update(users)
+        .set({ lastSeenAt: sql`now() - make_interval(mins => 6)` })
+        .where(eq(users.id, swagy.id));
+      expect((await snapshot()).durationLimit).toEqual({ seconds: 600, people: 2 });
+    });
+
+    it('queues a track over the limit for now, and plays the next one that fits on that turn', async () => {
+      await shareLimit(1_200, 300);
+      const long = track('lllllllllll', 900);
+      const short = track('sssssssssss', 120);
+      const { swagy, playing } = await inLine(long, short);
+
+      // The station queue shows what swagy's turn will play.
+      expect(titles((await snapshot()).queue)).toEqual(['Track sssssssssss', 'Track ddddddddddd', 'Track bbbbbbbbbbb']);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      const seen = await getStationSnapshot(MAIN_STATION_ID, swagy, onSite(1), db);
+      expect(seen.current?.media.title).toBe('Track sssssssssss');
+      // The long one waits at the top of swagy's queue, still there.
+      expect(titles(seen.myQueue)).toEqual(['Track lllllllllll']);
+    });
+
+    it('passes over someone with nothing that fits, keeping their place until the queue is smaller', async () => {
+      await shareLimit(1_200, 300);
+      const long = track('lllllllllll', 900);
+      const { nathan, swagy, carol, playing } = await inLine(long);
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      let seen = await snapshot();
+      expect(seen.current?.requestedBy?.id).toBe(carol.id);
+      // Swagy keeps the front, with the track that waits.
+      expect(titles(seen.queue)).toEqual(['Track lllllllllll', 'Track bbbbbbbbbbb']);
+
+      // Carol's queue ran out, so two are left (nathan holds his seat while his
+      // last track plays): 10 minutes, still short of 15.
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, seen.current!.id, db);
+      seen = await snapshot();
+      expect(seen.current?.requestedBy?.id).toBe(nathan.id);
+      expect(seen.durationLimit).toEqual({ seconds: 600, people: 2 });
+
+      // Nathan's queue ran out too: swagy alone gets the whole 20 minutes.
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, seen.current!.id, db);
+      seen = await snapshot();
+      expect(seen.current?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('lets the limit go rather than fall silent when nothing waiting fits', async () => {
+      await shareLimit(1_200, 300);
+      const nathan = await createUser('picklesnathan');
+      const swagy = await createUser('swagy');
+      const tracks = [track('aaaaaaaaaaa'), track('lllllllllll', 900), track('mmmmmmmmmmm', 900)];
+      resolveTracks(...tracks);
+      const playing = await requestInQueue(MAIN_STATION_ID, tracks[0]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[1]!.canonicalUrl, nathan);
+      await requestInQueue(MAIN_STATION_ID, tracks[2]!.canonicalUrl, swagy);
+      expect((await snapshot()).durationLimit).toEqual({ seconds: 600, people: 2 });
+
+      await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, playing.id, db);
+      expect((await snapshot()).current?.requestedBy?.id).toBe(swagy.id);
+    });
+
+    it('refuses a shortest limit outside 1 minute to the station limit, from the form or the database', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const owner = await createUser('owner', 'admin');
+      await expect(
+        updateStationSettings(MAIN_STATION_ID, { shortestDurationSeconds: 30 }, owner, db),
+      ).rejects.toMatchObject({ code: 'INVALID_SHORTEST_DURATION' });
+      await expect(
+        updateStationSettings(MAIN_STATION_ID, { maxDurationSeconds: 600, shortestDurationSeconds: 660 }, owner, db),
+      ).rejects.toMatchObject({ code: 'INVALID_SHORTEST_DURATION' });
+      await updateStationSettings(MAIN_STATION_ID, { maxDurationSeconds: 600, shortestDurationSeconds: 300 }, owner, db);
+      // Lowering the limit under the stored shortest is refused too.
+      await expect(
+        updateStationSettings(MAIN_STATION_ID, { maxDurationSeconds: 240 }, owner, db),
+      ).rejects.toMatchObject({ code: 'INVALID_SHORTEST_DURATION' });
+      await expect(
+        db
+          .update(stationSettings)
+          .set({ maxDurationSeconds: 240 })
+          .where(eq(stationSettings.stationId, MAIN_STATION_ID)),
+      ).rejects.toThrow();
+    });
+  });
+
   describe('Keep my spot?', () => {
     afterEach(() => setChatActivityNicks([]));
 

@@ -2867,6 +2867,24 @@ function SettingsSection({
         </label>
 
         <label>
+          Shortest limit when the queue is busy (minutes)
+          <input
+            type="number"
+            min={0}
+            max={Math.round(draft.maxDurationSeconds / 60)}
+            value={Math.round(draft.shortestDurationSeconds / 60)}
+            onChange={(event) =>
+              setDraft({ ...draft, shortestDurationSeconds: Number(event.currentTarget.value) * 60 })
+            }
+          />
+          <small>
+            Shares the length limit among the people in the queue (not counting anyone away): alone they get
+            all of it, with 4 people a quarter, never below this. A longer track stays in its queue and plays
+            once the queue is smaller. 1 up to the length limit, or 0 to keep the full limit for everyone.
+          </small>
+        </label>
+
+        <label>
           Track repeat cooldown
           <span className="admin-unit-field">
             <input

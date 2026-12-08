@@ -144,6 +144,13 @@ What the bar uses from it:
   spot?" run out unanswered (see `stillHere`) is marked away too. The marks
   follow the revision: a sweep every 30 s moves it when someone becomes away
   or comes back.
+- `durationLimit`: `{ "seconds", "people" }`, the longest track the station
+  plays now and the people in its queue (not away) that counts. It is
+  `settings.maxDurationSeconds` unless the station shares that among its queue
+  (`settings.shortestDurationSeconds` above 0). A track longer than this, up
+  to `settings.maxDurationSeconds`, can still be queued, but waits: on that
+  person's turn their first track that fits plays, and with none that fits
+  their turn is passed over, keeping their place. Mark such tracks as waiting.
 - `stillHere`: `{ "expiresAt": "<ISO time>" }` when the station has asked
   this listener "Keep my spot?", otherwise `null`. Only their own snapshot
   carries it. The station asks a seat holder who has changed nothing (voted,

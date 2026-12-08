@@ -16,6 +16,8 @@ import {
 interface MyQueueProps {
   items: QueueItem[];
   busy: boolean;
+  /** The station's lower limit while its queue is busy, or null: a longer track is marked as waiting. */
+  busyLimit?: { seconds: number; people: number } | null;
   /** Puts tracks, as one block in queue order, at a place counted from the top of the rest. */
   onMove: (ids: string[], to: number) => Promise<unknown>;
   /** Takes the tracks back out, all or none; answers whether it worked. */
@@ -28,7 +30,7 @@ interface MyQueueProps {
  * top or bottom, or take them out at once. The selection lives in this page
  * only and forgets tracks that leave the queue.
  */
-export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProps) {
+export default function MyQueue({ items, busy, busyLimit = null, onMove, onWithdraw }: MyQueueProps) {
   const byId = useMemo(() => new Map(items.map((item) => [item.id, item])), [items]);
   const ids = useMemo(() => items.map(({ id }) => id), [items]);
   const { order, onDrop } = useDropOrder(ids, onMove);
@@ -69,6 +71,7 @@ export default function MyQueue({ items, busy, onMove, onWithdraw }: MyQueueProp
               index={index}
               length={order.length}
               busy={busy}
+              waiting={busyLimit !== null && byId.get(id)!.media.durationSeconds > busyLimit.seconds ? busyLimit : null}
               selection={selection.rowSelect(id)}
               onMove={(item, destination) => void onMove([item.id], placeFor(destination, index, order.length))}
               onWithdraw={(item) => void onWithdraw([item.id])}
@@ -86,6 +89,7 @@ function SortableRow({
   index,
   length,
   busy,
+  waiting,
   selection,
   onMove,
   onWithdraw,
@@ -94,6 +98,7 @@ function SortableRow({
   index: number;
   length: number;
   busy: boolean;
+  waiting: { seconds: number; people: number } | null;
   selection: RowSelect;
   onMove: (item: QueueItem, destination: MoveDestination) => void;
   onWithdraw: (item: QueueItem) => void;
@@ -112,6 +117,7 @@ function SortableRow({
       canMoveDown={index < length - 1}
       canMoveTop={index > 0}
       canMoveBottom={index < length - 1}
+      waiting={waiting}
       selection={selection}
       drag={drag}
     />

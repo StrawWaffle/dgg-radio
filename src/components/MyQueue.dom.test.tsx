@@ -207,3 +207,22 @@ describe('moving a track in your own queue', () => {
     });
   });
 });
+
+describe('tracks over the limit while the queue is busy', () => {
+  it('marks only the tracks longer than the limit for now as waiting', () => {
+    const long = { ...item(6), media: { ...item(6).media, title: 'Long Song', durationSeconds: 600 } } as QueueItem;
+    render(
+      <MyQueue
+        items={[items[0]!, long]}
+        busy={false}
+        busyLimit={{ seconds: 300, people: 4 }}
+        onMove={vi.fn(async () => null)}
+        onWithdraw={vi.fn(async () => true)}
+      />,
+    );
+    expect(within(row('Long Song')).getByText(/waits, over 5:00 for now/).getAttribute('title')).toBe(
+      'Longer than the 5:00 limit while 4 people are in the queue, so it waits until the queue is smaller. Shorter tracks in the same queue play first.',
+    );
+    expect(within(row('Song 1')).queryByText(/waits/)).toBeNull();
+  });
+});

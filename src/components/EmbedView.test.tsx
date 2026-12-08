@@ -31,6 +31,7 @@ function stationSnapshot(): StationSnapshot {
     settings: {
       description: '',
       maxDurationSeconds: 1_800,
+      shortestDurationSeconds: 0,
       repeatCooldownSeconds: 5_400,
       targetCountry: 'US',
       skipMode: 'absolute',
@@ -44,6 +45,7 @@ function stationSnapshot(): StationSnapshot {
       stillHereAnswerMinutes: 2,
       countChatActivity: false,
     },
+    durationLimit: { seconds: 1_800, people: 0 },
     me: null,
     myStationRole: null,
     tunedStation: null,

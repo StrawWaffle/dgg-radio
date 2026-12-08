@@ -59,6 +59,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
     settings: {
       description: '',
       maxDurationSeconds: 600,
+      shortestDurationSeconds: 0,
       repeatCooldownSeconds: 300,
       targetCountry: 'US',
       skipMode: 'absolute',
@@ -72,6 +73,7 @@ function snapshot(slug: string, name: string): StationSnapshot {
       stillHereAnswerMinutes: 2,
       countChatActivity: false,
     },
+    durationLimit: { seconds: 600, people: 0 },
     me: session.me,
     myStationRole: null,
     tunedStation: session.tuned ? { slug: session.tuned, name: 'DGG Radio' } : null,

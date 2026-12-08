@@ -612,6 +612,12 @@ export const stationSettings = pgTable(
     /** Free text shown on the player: what this station is and how to behave. */
     description: text('description').notNull().default(''),
     maxDurationSeconds: integer('max_duration_seconds').notNull().default(420),
+    /**
+     * Above 0, the limit is shared among the people in the queue, down to this
+     * (`durationLimit`); a longer track waits in its queue meanwhile. 0 keeps
+     * the station limit for everyone.
+     */
+    shortestDurationSeconds: integer('shortest_duration_seconds').notNull().default(0),
     repeatCooldownSeconds: integer('repeat_cooldown_seconds').notNull().default(5_400),
     targetCountry: text('target_country').notNull().default('AE'),
     skipMode: skipMode('skip_mode').notNull().default('absolute'),
@@ -651,6 +657,10 @@ export const stationSettings = pgTable(
     check(
       'station_settings_duration_range',
       sql`${table.maxDurationSeconds} between 60 and 1800`,
+    ),
+    check(
+      'station_settings_shortest_duration',
+      sql`${table.shortestDurationSeconds} = 0 or ${table.shortestDurationSeconds} between 60 and ${table.maxDurationSeconds}`,
     ),
     check(
       'station_settings_repeat_cooldown_range',

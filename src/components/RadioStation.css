@@ -1895,6 +1895,13 @@ p.queue-job {
   color: var(--danger);
 }
 
+/* Longer than the limit while the queue is busy: it can be queued, but waits. */
+.search-copy .search-waits,
+.queue-copy .queue-waits {
+  color: var(--danger);
+  cursor: help;
+}
+
 /* A page's code on its way: holds the page's height so the footer doesn't jump. */
 .view-loading {
   min-height: 60vh;

@@ -1,0 +1,2 @@
+ALTER TABLE "station_settings" ADD COLUMN "shortest_duration_seconds" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_shortest_duration" CHECK ("station_settings"."shortest_duration_seconds" = 0 or "station_settings"."shortest_duration_seconds" between 60 and "station_settings"."max_duration_seconds");
