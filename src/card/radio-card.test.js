@@ -3,7 +3,9 @@
 // itself is public/card/radio-card.js, a plain script; these run the code inside its
 // wrapper on its own, so they can reach what it doesn't export.
 import assert from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 
 const src = readFileSync(new URL('../../public/card/radio-card.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -644,4 +646,25 @@ test("Keep my spot: answered with a POST through the card's writes", async () =>
   assert(/radioKeepSpot\(radioWrite, radio\.slug\)/.test(render), 'answered through radioWrite, which asks the station again');
   assert(/text: "KEEP MY SPOT"/.test(render) && /"dgr-still", role: "status"/.test(render), 'the prompt and its button');
   assert(!/still[\s\S]{0,200}(new Audio|\.play\(\)|AudioContext)/.test(render), 'no sound');
+});
+
+// ---- Pinned versions
+// Glorp's userscript pins a card by its address and SHA-256, so a file under
+// public/card/v/ is the card at the commit it's named after, byte for byte, for good.
+test('every pinned card version is the card at the commit it is named after', () => {
+  const dir = new URL('../../public/card/v/', import.meta.url);
+  const files = readdirSync(dir);
+  assert(files.length > 0, 'at least the version Glorp pins');
+  for (const file of files) {
+    const m = /^([0-9a-f]{40})\.js$/.exec(file);
+    assert(m, `${file}: named <full commit>.js`);
+    let card;
+    try {
+      card = execFileSync('git', ['show', `${m[1]}:public/card/radio-card.js`], { cwd: fileURLToPath(new URL('../..', import.meta.url)) });
+    } catch {
+      console.log(`    (no commit ${m[1]} in this checkout: ${file} isn't compared)`);
+      continue;
+    }
+    assert(readFileSync(new URL(file, dir)).equals(card), `${file} is that commit's public/card/radio-card.js`);
+  }
 });

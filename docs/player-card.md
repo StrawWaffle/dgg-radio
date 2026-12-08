@@ -9,8 +9,9 @@ snooze, Skip my song, by window-mode messages; see
 
 It is one card for every place that shows the station outside its own pages:
 
-- **The Glorp userscript** on destiny.gg loads it with `@require`, pinned to a
-  commit of this repo and the file's SHA-256 (below).
+- **The Glorp userscript** on destiny.gg loads it with `@require` from
+  `https://strawwaffle.dev/dgg-radio/card/v/<commit>.js`, a copy of the card at
+  one commit of this repo, pinned by its SHA-256 (below).
 - **The embeds** load it from the site, at
   `https://strawwaffle.dev/dgg-radio/card/radio-card.js`, so they always run the
   latest: the listen embed as a compact strip under its player (`compact: true`),
@@ -138,18 +139,32 @@ API. `npm test` runs both with everything else.
 
 ## Changing it: Glorp's pin
 
-Glorp's userscript only ever runs the exact file it pins. After a change here:
+Glorp's userscript only ever runs the exact file it pins. It loads it from this
+site, not a CDN, so we decide what's served (jsDelivr stopped serving new
+commits when GitHub hid the account on 6 Dec 2026). The plain
+`card/radio-card.js` changes with every deploy, so Glorp pins a copy that never
+does: `public/card/v/<full commit>.js`, the card at that commit byte for byte
+(`.gitattributes` keeps line endings out of it; `src/card/radio-card.test.js`
+checks each copy against its commit). After a change here:
 
 1. Commit and push to `main`.
-2. In Glorp's `pages/userscript/glorp.user.js`, point the `@require` line at the
-   new commit and its hash:
+2. Copy the card at that commit and push it too:
 
    ```
-   // @require https://cdn.jsdelivr.net/gh/StrawWaffle/dgg-radio@<commit>/public/card/radio-card.js#sha256=<hex>
+   git show <commit>:public/card/radio-card.js > public/card/v/<commit>.js
    ```
 
-   `git show <commit>:public/card/radio-card.js | sha256sum` gives the hash.
-   Glorp's `scripts/userscript-test/radio.test.cjs` checks it against this
-   checkout when it sits beside Glorp's.
-3. Release the userscript as usual. Until then, Glorp keeps running the card it
+   Never edit or delete a copy a released userscript still pins.
+3. In Glorp's `pages/userscript/glorp.user.js`, point the `@require` line at it
+   and its hash, once `https://strawwaffle.dev/dgg-radio/card/v/<commit>.js`
+   serves it:
+
+   ```
+   // @require https://strawwaffle.dev/dgg-radio/card/v/<commit>.js#sha256=<hex>
+   ```
+
+   `sha256sum public/card/v/<commit>.js` gives the hash. Glorp's
+   `scripts/userscript-test/radio.test.cjs` checks it against this checkout
+   when it sits beside Glorp's.
+4. Release the userscript as usual. Until then, Glorp keeps running the card it
    pinned before, so a change here never breaks it.
