@@ -17,7 +17,7 @@ return { RADIO_API, RADIO_EVERY, RADIO_JITTER, RADIO_MAX_WAIT, RADIO_WAKE_GAP, R
   radioAnswer, radioErrorText, radioSend, radioSearchWait, radioLink, radioPoller, radioProgress, radioStillHere, radioKeepSpot,
   RADIO_ORIGIN, RADIO_WINDOW, RADIO_REMOTE_LIVE, RADIO_REMOTE_PING, RADIO_VOLUME_EVERY, radioRemoteRead, radioRemote,
   radioRemoteOpen, radioRemoteGone, radioRemoteLive, radioRemoteTake, radioRemoteSend, radioThrottle, radioRemoteOurs, radioRemoteWhy,
-  RADIO_PIXELS, RADIO_FONT, RADIO_GLYPH_MISSING, RADIO_DOT, RADIO_STEP, radioPixelPath, radioPixelSvg,
+  RADIO_PIXELS, RADIO_FONT, RADIO_GLYPH_MISSING, RADIO_DOT, RADIO_STEP, radioPacer, radioPixelPath, radioPixelSvg,
   radioDisplayText, radioDisplayLine, radioGlyph, radioStrip, radioWindow, radioTruncate, radioLamp, radioListeners, radioListenersSummary,
   RADIO_CSS };`)();
 
@@ -516,18 +516,34 @@ test('display: scrolls only while the card and the page show, again after being 
   assert(/prefers-reduced-motion: reduce/.test(ui), 'asks for reduced motion');
   assert(/radioTruncate\(d\.text, d\.cols\)/.test(ui), 'cut short instead of scrolling');
   const timers = new Map();
-  let next = 1, shown = true;
-  const make = new Function('setInterval', 'clearInterval', 'visible', `${body}
+  let next = 1, shown = true, now = 0;
+  const make = new Function('visible', `${body}
 opts = { guard: function (w, f) { return f; }, visible: visible };
-return function (c, b, r) { radio = r; return radioDisplay(c, b, r); };`)(
-    (f) => { const id = next++; timers.set(id, f); return id; }, (id) => timers.delete(id), () => shown);
+return function (c, b, r) { radio = r; return radioDisplay(c, b, r); };`)(() => shown);
   const canvas = { width: 0, height: 0, style: {}, getContext: () => null, parentNode: { parentNode: {} } };
-  const r = { card: { hidden: false }, win: { matchMedia: () => ({ matches: false }), devicePixelRatio: 2 } };
+  const r = {
+    card: { hidden: false },
+    win: {
+      matchMedia: () => ({ matches: false }),
+      devicePixelRatio: 2,
+      requestAnimationFrame: (f) => { const id = next++; timers.set(id, f); return id; },
+      cancelAnimationFrame: (id) => timers.delete(id),
+    },
+  };
   const d = make(canvas, { clientWidth: 300 }, r);
-  const tick = () => [...timers.values()].forEach((f) => f());
+  // One screen frame: the waiting callback runs and asks for the next.
+  const tick = () => {
+    now += 1000 / 60;
+    const waiting = [...timers.entries()];
+    timers.clear();
+    waiting.forEach(([, f]) => f(now));
+  };
   d.resize();
   d.set("A title much too long to fit on the card's display at once");
   assert.strictEqual(timers.size, 1, 'scrolls');
+  for (let i = 0; i < 60; i++) tick();
+  assert.strictEqual(timers.size, 1, 'one frame waiting at a time');
+  assert(d.off >= 10 && d.off <= 12, `about one column per ${R.RADIO_STEP} ms: ${d.off} in a second`);
   // Hidden by the page: the next step finds the card hidden and stops.
   r.card.hidden = true;
   tick();
@@ -547,6 +563,30 @@ return function (c, b, r) { radio = r; return radioDisplay(c, b, r); };`)(
   // A line that fits stands still.
   d.set('Short');
   assert.strictEqual(timers.size, 0, "a line that fits doesn't scroll");
+});
+
+test('display pace: each column shows for the same whole number of frames, at any refresh rate', () => {
+  /** Frame numbers on which [pacer] steps, over [count] frames [ms] apart, after [warm] frames to learn the rate. */
+  const steps = (ms, count, warm = 200, jitter = () => 0) => {
+    const pacer = R.radioPacer();
+    let now = 1000;
+    for (let i = 0; i < warm; i++) pacer.frame((now += ms));
+    const at = [];
+    for (let i = 0; i < count; i++) if (pacer.frame((now += ms + jitter(i)))) at.push(i);
+    return at.slice(1).map((frame, i) => frame - at[i]);
+  };
+  const gaps = (list) => [...new Set(list)];
+  assert.deepStrictEqual(gaps(steps(1000 / 60, 120)), [5], '60 Hz: every 5 frames, never 5 then 6');
+  assert.deepStrictEqual(gaps(steps(1000 / 144, 300)), [13], '144 Hz: every 13 frames');
+  assert.deepStrictEqual(gaps(steps(1000 / 120, 240)), [11], '120 Hz: every 11 frames');
+  // Frame times wobble a little; the steps don't.
+  assert.deepStrictEqual(gaps(steps(1000 / 60, 120, 200, (i) => (i % 2 ? 1.5 : -1.5))), [5], 'steady with jittery frames');
+  // A stall (a busy page) steps once after it, then keeps the rhythm, rather than racing.
+  const pacer = R.radioPacer();
+  let now = 1000;
+  for (let i = 0; i < 200; i++) pacer.frame((now += 1000 / 60));
+  assert.strictEqual(pacer.frame((now += 500)), true, 'steps after a stall');
+  assert.strictEqual(pacer.frame((now += 1000 / 60)), false, 'and not again straight away');
 });
 
 // ---- Who's listening

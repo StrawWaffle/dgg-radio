@@ -446,7 +446,7 @@ var DggRadioCard = (function () {
   var RADIO_FONT_ALIAS = { "–": "-", "—": "-", "−": "-", "‘": "'", "’": "'", "‚": ",", "“": '"', "”": '"',
     "…": "...", "×": "X", "•": "·", "ß": "SS", "Æ": "AE", "Œ": "OE", "Ø": "O", "Ł": "L" };
   var RADIO_DOT = 3; // CSS px from one dot to the next
-  var RADIO_STEP = 90; // ms between scroll steps, one column each
+  var RADIO_STEP = 90; // ms between scroll steps, one column each, as near as whole screen frames allow
   var RADIO_GAP = "      "; // after the text before it comes round again
 
   /** Text as the display can show it: capitals, accents dropped, look-alike punctuation swapped. */
@@ -475,6 +475,31 @@ var DggRadioCard = (function () {
     var out = [];
     for (var x = 0; x < cols; x++) out.push(strip.length > cols ? strip[(x + offset) % strip.length] : strip[x] || 0);
     return out;
+  }
+  /**
+   * Paces the scroll on screen frames: each column shows for the same whole number of
+   * frames, the number nearest RADIO_STEP at the screen's own frame time (learnt from the
+   * frames, so 60, 120 or 144 Hz alike). Stepping on a timer instead lands each step on
+   * the next frame after it, 5 then 6 frames apart at 60 Hz, and late whenever the page
+   * is busy, which reads as an unsteady speed. [frame](now) answers whether to step.
+   * After a stall (a busy page, a hidden tab) it carries on rather than racing to catch up.
+   */
+  function radioPacer() {
+    var p = { last: 0, due: 0, frameMs: 1000 / 60 };
+    p.frame = function (now) {
+      var dt = p.last ? now - p.last : 0;
+      p.last = now;
+      // A frame time learnt from ordinary frames only; a stall isn't the screen's rate.
+      if (dt > 0 && dt < 50) p.frameMs += (dt - p.frameMs) * 0.1;
+      p.due += dt;
+      var frames = Math.max(1, Math.round(RADIO_STEP / p.frameMs)), every = frames * p.frameMs;
+      // Half a frame early is the same frame: frame times wobble a little either side.
+      if (p.due < every - p.frameMs / 2) return false;
+      p.due = p.due > 2 * every ? 0 : p.due - every;
+      return true;
+    };
+    p.reset = function () { p.last = 0; p.due = 0; };
+    return p;
   }
   /** Cut to the letters [cols] columns hold, ".." at the end when something was cut. For a display that doesn't scroll. */
   function radioTruncate(text, cols) {
@@ -1220,11 +1245,12 @@ var DggRadioCard = (function () {
   }
   /**
    * The dot-matrix line on [canvas]: still when the text fits, else scrolling one column
-   * every RADIO_STEP ms, only while the card shows and the tab is on screen; with reduced
-   * motion asked for, still and cut short. Drawn at the screen's own pixel density.
+   * about every RADIO_STEP ms on screen frames (radioPacer), only while the card shows and
+   * the tab is on screen; with reduced motion asked for, still and cut short. Drawn at the
+   * screen's own pixel density.
    */
   function radioDisplay(canvas, box, r) {
-    var d = { text: "", strip: [], cols: 0, off: 0, timer: null, width: 0 };
+    var d = { text: "", strip: [], cols: 0, off: 0, timer: null, width: 0 }, pace = radioPacer();
     function reduced() { try { return r.win.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } }
     function scrolls() { return d.strip.length > d.cols && !reduced(); }
     function build() {
@@ -1247,10 +1273,14 @@ var DggRadioCard = (function () {
       g.fillStyle = "#141c26"; g.fill(dim);
       g.fillStyle = "#5fb6ff"; g.fill(lit);
     }
-    function step() {
+    function step(now) {
+      d.timer = null;
       if (!d.visible()) { d.wake(); return; }
-      d.off = (d.off + 1) % d.strip.length;
-      draw();
+      if (pace.frame(now)) {
+        d.off = (d.off + 1) % d.strip.length;
+        draw();
+      }
+      d.timer = r.win.requestAnimationFrame(guard("radio display", step));
     }
     d.visible = function () { return radio === r && !r.card.hidden && radioVisible(); };
     d.set = function (text) {
@@ -1273,10 +1303,10 @@ var DggRadioCard = (function () {
     };
     d.wake = function () {
       var run = scrolls() && d.visible();
-      if (run && d.timer === null) d.timer = setInterval(guard("radio display", step), RADIO_STEP);
-      else if (!run && d.timer !== null) { clearInterval(d.timer); d.timer = null; }
+      if (run && d.timer === null) { pace.reset(); d.timer = r.win.requestAnimationFrame(guard("radio display", step)); }
+      else if (!run && d.timer !== null) { r.win.cancelAnimationFrame(d.timer); d.timer = null; }
     };
-    d.stop = function () { if (d.timer !== null) clearInterval(d.timer); d.timer = null; };
+    d.stop = function () { if (d.timer !== null) r.win.cancelAnimationFrame(d.timer); d.timer = null; };
     return d;
   }
 
