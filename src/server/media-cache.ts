@@ -11,8 +11,8 @@ import {
   type MediaInspection,
   type MediaMetadata,
   type ParsedMediaUrl,
-  type RegionRestriction,
 } from './media';
+import type { RegionRestriction } from '../shared/regions';
 
 /**
  * How long a stored answer stands. Nothing here depends on the playback region:

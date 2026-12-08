@@ -1,6 +1,7 @@
 import { Play, X } from 'lucide-react';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SearchProvider, SearchResult } from '../shared/contracts';
+import { availableInCountry, restrictedAnywhere } from '../shared/regions';
 import './SearchTools.css';
 
 /**
@@ -28,6 +29,52 @@ export function QualityMark({ result }: { result: SearchResult }) {
     <abbr className={`search-quality${low ? ' search-quality-low' : ''}`} title={result.quality.detail}>
       {result.quality.label}
     </abbr>
+  );
+}
+
+const countryNames = new Intl.DisplayNames(['en'], { type: 'region' });
+
+/** "Australia" for AU; the code itself for one the browser doesn't name. */
+export function countryName(code: string): string {
+  try {
+    return countryNames.of(code.toUpperCase()) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * Where a YouTube result plays, when YouTube restricts it anywhere: a mark that
+ * opens the list of countries (QueUp's "view restrictions"). With the station's
+ * country given, a video that can't play there says so in red.
+ */
+export function RegionMark({ result, country }: { result: SearchResult; country?: string }) {
+  const [open, setOpen] = useState(false);
+  const regions = result.regions;
+  if (!regions || !restrictedAnywhere(regions)) return null;
+  const blockedIn = country !== undefined && !availableInCountry(regions, country) ? country.toUpperCase() : null;
+  const only = regions.allowed !== undefined;
+  const codes = (only ? regions.allowed : regions.blocked) ?? [];
+  const names = codes.map(countryName).sort((left, right) => left.localeCompare(right));
+  const label = only ? `plays in ${codes.length} ${codes.length === 1 ? 'country' : 'countries'}` : `blocked in ${codes.length}`;
+  return (
+    <span className="search-regions">
+      {' '}
+      <button
+        type="button"
+        className={`search-regions-button${blockedIn ? ' search-regions-blocked' : ''}`}
+        aria-expanded={open}
+        title={blockedIn ? `Not available in ${countryName(blockedIn)}, where the station plays from` : 'Show where it plays'}
+        onClick={() => setOpen(!open)}
+      >
+        {blockedIn ? `! not in ${blockedIn}` : label}
+      </button>
+      {open && (
+        <span className="search-regions-list">
+          {codes.length === 0 ? 'Plays in no country.' : `${only ? 'Plays only in' : 'Blocked in'} ${names.join(', ')}.`}
+        </span>
+      )}
+    </span>
   );
 }
 

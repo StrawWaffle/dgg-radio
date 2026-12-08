@@ -10,6 +10,7 @@ import type {
   SearchResult,
   YouTubeSearchStatus,
 } from '../shared/contracts';
+import { availableInCountry, type RegionRestriction } from '../shared/regions';
 
 const youtubeIdPattern = /^[A-Za-z0-9_-]{11}$/;
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com']);
@@ -203,23 +204,6 @@ const youtubeResponseSchema = z.object({
 
 type YouTubeVideo = z.infer<typeof youtubeResponseSchema>['items'][number];
 
-/** Null when YouTube named no countries, and for SoundCloud, which has none. */
-export type RegionRestriction =
-  NonNullable<YouTubeVideo['contentDetails']['regionRestriction']> | null;
-
-export function isYouTubeAvailableInTargetCountry(
-  restriction: RegionRestriction,
-  targetCountry: string,
-): boolean {
-  const country = targetCountry.toUpperCase();
-  if (restriction?.blocked?.some((code) => code.toUpperCase() === country)) {
-    return false;
-  }
-  if (restriction?.allowed && !restriction.allowed.some((code) => code.toUpperCase() === country)) {
-    return false;
-  }
-  return true;
-}
 
 function isoDurationToSeconds(value: string): number {
   const duration = parseDuration(value);
@@ -383,7 +367,7 @@ export function regionPlaybackIssue(
   restriction: RegionRestriction,
   targetCountry: string,
 ): MediaLookupError | null {
-  if (isYouTubeAvailableInTargetCountry(restriction, targetCountry)) return null;
+  if (availableInCountry(restriction, targetCountry)) return null;
   return new MediaLookupError(
     'YOUTUBE_REGION_BLOCKED',
     `That video is not available to the playback host in ${targetCountry.toUpperCase()}.`,
@@ -614,37 +598,47 @@ export function soundCloudQuality(transcodings: { preset: string; quality?: stri
   return { label: `${best}k`, detail: `Streams at up to ${best} kbps` };
 }
 
-const youtubeDefinitionSchema = z.object({
-  items: z.array(z.object({ id: z.string(), contentDetails: z.object({ definition: z.enum(['hd', 'sd']) }) })),
+const youtubeDetailsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      contentDetails: z.object({
+        definition: z.enum(['hd', 'sd']).optional(),
+        regionRestriction: z
+          .object({ allowed: z.array(z.string()).optional(), blocked: z.array(z.string()).optional() })
+          .optional(),
+      }),
+    }),
+  ),
 });
 
 /**
- * Fills in HD or SD for the YouTube results the search page did not already
- * mark, with one `videos.list` call for all of them: one quota unit, whatever
- * the number. Answers the results and the units spent. A failed call leaves the
- * results as they were, since the quality is a hint and the search is not.
+ * Fills in HD or SD and the countries each YouTube result plays in, with one
+ * `videos.list` call for all of them: one quota unit, whatever the number.
+ * Answers the results and the units spent. A failed call leaves the results as
+ * they were, since both are hints and the search is not.
  */
-export async function withYouTubeDefinitions(
+export async function withYouTubeDetails(
   results: SearchResult[],
   apiKey: string,
   fetcher: typeof fetch = fetch,
 ): Promise<{ results: SearchResult[]; youtubeUnits: number }> {
-  const ids = results.flatMap((result) =>
-    result.provider === 'youtube' && result.quality === null ? [new URL(result.url).searchParams.get('v')!] : [],
-  );
+  const unread = (result: SearchResult) =>
+    result.provider === 'youtube' && (result.quality === null || result.regions === null);
+  const ids = results.flatMap((result) => (unread(result) ? [new URL(result.url).searchParams.get('v')!] : []));
   if (ids.length === 0) return { results, youtubeUnits: 0 };
 
   const endpoint = new URL('https://www.googleapis.com/youtube/v3/videos');
   endpoint.searchParams.set('part', 'contentDetails');
   endpoint.searchParams.set('id', ids.slice(0, YOUTUBE_BATCH_LIMIT).join(','));
   endpoint.searchParams.set('key', apiKey);
-  let definitions: Map<string, 'hd' | 'sd'>;
+  let details: Map<string, z.infer<typeof youtubeDetailsSchema>['items'][number]['contentDetails']>;
   try {
     const response = await fetcher(endpoint, { signal: AbortSignal.timeout(5_000) });
     if (!response.ok) return { results, youtubeUnits: 1 };
-    const parsed = youtubeDefinitionSchema.safeParse(await response.json());
+    const parsed = youtubeDetailsSchema.safeParse(await response.json());
     if (!parsed.success) return { results, youtubeUnits: 1 };
-    definitions = new Map(parsed.data.items.map((item) => [item.id, item.contentDetails.definition]));
+    details = new Map(parsed.data.items.map((item) => [item.id, item.contentDetails]));
   } catch {
     // Unreachable or too slow: nothing was billed that we can know of, and nothing changes.
     return { results, youtubeUnits: 0 };
@@ -652,9 +646,14 @@ export async function withYouTubeDefinitions(
 
   return {
     results: results.map((result) => {
-      if (result.provider !== 'youtube' || result.quality !== null) return result;
-      const definition = definitions.get(new URL(result.url).searchParams.get('v')!);
-      return definition ? { ...result, quality: YOUTUBE_QUALITY[definition] } : result;
+      if (!unread(result)) return result;
+      const found = details.get(new URL(result.url).searchParams.get('v')!);
+      if (!found) return result;
+      return {
+        ...result,
+        quality: result.quality ?? (found.definition ? YOUTUBE_QUALITY[found.definition] : null),
+        regions: found.regionRestriction ?? {},
+      };
     }),
     youtubeUnits: 1,
   };
@@ -689,6 +688,7 @@ export async function searchSoundCloud(query: string, limit: number): Promise<Se
       durationSeconds: Math.ceil(track.duration / 1_000),
       thumbnailUrl: track.artwork_url ?? null,
       quality: soundCloudQuality(track.media?.transcodings ?? []),
+      regions: null,
     }));
 }
 
@@ -763,6 +763,8 @@ async function searchYouTubeInnertube(query: string, limit: number): Promise<Sea
         thumbnailUrl: video.best_thumbnail?.url ?? null,
         // The search page marks 4K and 8K uploads itself; anything less waits for videos.list.
         quality: labels.includes('8K') ? YOUTUBE_QUALITY.uhd8 : labels.includes('4K') ? YOUTUBE_QUALITY.uhd4 : null,
+        // The search page doesn't say; videos.list does.
+        regions: null,
       }];
     })
     .slice(0, limit);
@@ -774,7 +776,7 @@ const youtubeSearchListSchema = z.object({
 
 /**
  * The Data API's search.list, then one videos.list for the durations, live
- * state and HD or SD: 100 + 1 quota units a search against a 10,000-unit day.
+ * state, HD or SD and countries: 100 + 1 quota units a search against a 10,000-unit day.
  * A switch for when InnerTube stops answering, not something tried after it.
  */
 async function searchYouTubeDataApi(
@@ -822,6 +824,7 @@ async function searchYouTubeDataApi(
       durationSeconds: metadata.durationSeconds,
       thumbnailUrl: metadata.thumbnailUrl,
       quality: definition ? YOUTUBE_QUALITY[definition] : null,
+      regions: video?.contentDetails.regionRestriction ?? {},
     }];
   });
   return { results, youtubeUnits: 101 };

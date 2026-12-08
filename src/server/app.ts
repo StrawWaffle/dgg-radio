@@ -93,7 +93,7 @@ import {
 } from './community';
 import { getEmbedBlockedSites, getEnv } from './env';
 import { enqueueLegacyPlay, listLegacyHistory } from './legacy';
-import { MediaLookupError, searchMedia, withYouTubeDefinitions } from './media';
+import { MediaLookupError, searchMedia, withYouTubeDetails } from './media';
 import {
   blockMediaByUrl,
   blockQueueItemMedia,
@@ -1077,8 +1077,8 @@ export function createApp(dependencies: AppDependencies) {
           mode: env.YOUTUBE_SEARCH,
           apiKey: env.YOUTUBE_API_KEY,
         });
-        // HD or SD for every YouTube result still unmarked: one quota unit a search.
-        const { results, youtubeUnits } = await withYouTubeDefinitions(found.results, env.YOUTUBE_API_KEY);
+        // HD or SD and the countries it plays in, for every YouTube result: one quota unit a search.
+        const { results, youtubeUnits } = await withYouTubeDetails(found.results, env.YOUTUBE_API_KEY);
         await recordLookupUsage(context.get('user').id, { checks: 0, youtubeUnits: searchUnits + youtubeUnits });
         return context.json({ ...found, results });
       },

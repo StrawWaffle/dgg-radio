@@ -18,17 +18,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   inspectMedia,
   inspectYouTubeVideos,
-  isYouTubeAvailableInTargetCountry,
   lookupMedia,
   parseMediaUrl,
   parsePlaylistUrl,
   searchMedia,
   searchYouTube,
   soundCloudQuality,
-  withYouTubeDefinitions,
+  withYouTubeDetails,
   YOUTUBE_QUALITY,
 } from './media';
 import type { SearchResult } from '../shared/contracts';
+import { availableInCountry, restrictedAnywhere } from '../shared/regions';
 
 describe('parseMediaUrl', () => {
   it.each([
@@ -79,21 +79,29 @@ describe('parsePlaylistUrl', () => {
   });
 });
 
-describe('isYouTubeAvailableInTargetCountry', () => {
+describe('availableInCountry', () => {
   it('allows a video without regional restrictions', () => {
-    expect(isYouTubeAvailableInTargetCountry(null, 'AE')).toBe(true);
+    expect(availableInCountry(null, 'AE')).toBe(true);
   });
 
   it('rejects a video blocked in the UAE', () => {
-    expect(isYouTubeAvailableInTargetCountry({ blocked: ['AE', 'DE'] }, 'AE')).toBe(false);
+    expect(availableInCountry({ blocked: ['AE', 'DE'] }, 'AE')).toBe(false);
   });
 
   it('rejects a video whose allow-list omits the UAE', () => {
-    expect(isYouTubeAvailableInTargetCountry({ allowed: ['US', 'CA'] }, 'AE')).toBe(false);
+    expect(availableInCountry({ allowed: ['US', 'CA'] }, 'AE')).toBe(false);
   });
 
   it('allows a video whose allow-list contains the UAE', () => {
-    expect(isYouTubeAvailableInTargetCountry({ allowed: ['US', 'ae'] }, 'AE')).toBe(true);
+    expect(availableInCountry({ allowed: ['US', 'ae'] }, 'AE')).toBe(true);
+  });
+
+  it('tells a restricted video from one that plays everywhere', () => {
+    expect(restrictedAnywhere(null)).toBe(false);
+    expect(restrictedAnywhere({})).toBe(false);
+    expect(restrictedAnywhere({ blocked: [] })).toBe(false);
+    expect(restrictedAnywhere({ blocked: ['DE'] })).toBe(true);
+    expect(restrictedAnywhere({ allowed: [] })).toBe(true);
   });
 });
 
@@ -170,6 +178,7 @@ describe('YouTube search', () => {
       durationSeconds: 4122,
       thumbnailUrl: expect.stringMatching(/^https:\/\/i\.ytimg\.com\/vi\/zkT8FjfBjYI\//),
       quality: YOUTUBE_QUALITY.uhd4,
+      regions: null,
     });
     expect(results[1]).toMatchObject({
       url: 'https://www.youtube.com/watch?v=fzQ6gRAEoy0',
@@ -236,6 +245,7 @@ describe('YouTube search', () => {
           durationSeconds: 90,
           thumbnailUrl: null,
           quality: null,
+          regions: null,
         },
       ],
       youtube: 'failed',
@@ -320,7 +330,7 @@ describe('YouTube search through the Data API', () => {
       [
         video('aaaaaaaaaaa'),
         video('liveliveliv', { snippet: { ...video('x').snippet, liveBroadcastContent: 'live' } }),
-        video('bbbbbbbbbbb', { contentDetails: { duration: 'PT59S', definition: 'sd' } }),
+        video('bbbbbbbbbbb', { contentDetails: { duration: 'PT59S', definition: 'sd', regionRestriction: { blocked: ['DE'] } } }),
       ],
     );
 
@@ -336,8 +346,14 @@ describe('YouTube search through the Data API', () => {
         durationSeconds: 241,
         thumbnailUrl: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg',
         quality: YOUTUBE_QUALITY.hd,
+        regions: {},
       },
-      expect.objectContaining({ url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', durationSeconds: 59, quality: YOUTUBE_QUALITY.sd }),
+      expect.objectContaining({
+        url: 'https://www.youtube.com/watch?v=bbbbbbbbbbb',
+        durationSeconds: 59,
+        quality: YOUTUBE_QUALITY.sd,
+        regions: { blocked: ['DE'] },
+      }),
     ]);
     expect(calls).toHaveLength(2);
     expect(Object.fromEntries(calls[0]!.searchParams)).toEqual({
@@ -371,7 +387,7 @@ describe('YouTube search through the Data API', () => {
     const { fetcher } = fetcherFor(['aaaaaaaaaaa'], [video('aaaaaaaaaaa')]);
     const { results } = await searchYouTube('q', 15, dataApi, fetcher);
     const definitions = vi.fn();
-    await expect(withYouTubeDefinitions(results, 'key', definitions as unknown as typeof fetch)).resolves.toEqual({
+    await expect(withYouTubeDetails(results, 'key', definitions as unknown as typeof fetch)).resolves.toEqual({
       results,
       youtubeUnits: 0,
     });
@@ -563,8 +579,8 @@ describe('inspectYouTubeVideos', () => {
   });
 });
 
-describe('search result quality', () => {
-  const result = (id: string, quality: SearchResult['quality'] = null): SearchResult => ({
+describe('search result quality and countries', () => {
+  const result = (id: string, quality: SearchResult['quality'] = null, regions: SearchResult['regions'] = null): SearchResult => ({
     provider: 'youtube',
     url: `https://www.youtube.com/watch?v=${id}`,
     title: `Video ${id}`,
@@ -572,20 +588,33 @@ describe('search result quality', () => {
     durationSeconds: 200,
     thumbnailUrl: null,
     quality,
+    regions,
   });
   const soundCloud: SearchResult = { ...result('x'), provider: 'soundcloud', url: 'https://soundcloud.com/a/b' };
-  const answer = (items: { id: string; definition: 'hd' | 'sd' }[]) =>
+  type Item = { id: string; definition: 'hd' | 'sd'; regionRestriction?: { allowed?: string[]; blocked?: string[] } };
+  const answer = (items: Item[]) =>
     vi.fn(async (_url: URL | RequestInfo) =>
-      Response.json({ items: items.map(({ id, definition }) => ({ id, contentDetails: { definition } })) }),
+      Response.json({
+        items: items.map(({ id, definition, regionRestriction }) => ({ id, contentDetails: { definition, regionRestriction } })),
+      }),
     );
 
-  it('asks videos.list once for every unmarked YouTube result, for one unit', async () => {
+  it('asks videos.list once for every YouTube result not yet read, for one unit', async () => {
     const fetcher = answer([
       { id: 'aaaaaaaaaaa', definition: 'sd' },
-      { id: 'bbbbbbbbbbb', definition: 'hd' },
+      { id: 'bbbbbbbbbbb', definition: 'hd', regionRestriction: { blocked: ['AU', 'NZ'] } },
+      { id: 'ccccccccccc', definition: 'hd', regionRestriction: { allowed: ['US'] } },
     ]);
-    const { results, youtubeUnits } = await withYouTubeDefinitions(
-      [result('aaaaaaaaaaa'), soundCloud, result('bbbbbbbbbbb'), result('ccccccccccc', YOUTUBE_QUALITY.uhd4), result('ddddddddddd')],
+    const { results, youtubeUnits } = await withYouTubeDetails(
+      [
+        result('aaaaaaaaaaa'),
+        soundCloud,
+        result('bbbbbbbbbbb'),
+        // 4K from the search page, so only its countries are missing.
+        result('ccccccccccc', YOUTUBE_QUALITY.uhd4),
+        result('ddddddddddd'),
+        result('eeeeeeeeeee', YOUTUBE_QUALITY.hd, {}),
+      ],
       'key',
       fetcher as unknown as typeof fetch,
     );
@@ -593,26 +622,36 @@ describe('search result quality', () => {
     expect(fetcher).toHaveBeenCalledOnce();
     const asked = new URL(String(fetcher.mock.calls[0]![0]));
     expect(asked.searchParams.get('part')).toBe('contentDetails');
-    expect(asked.searchParams.get('id')).toBe('aaaaaaaaaaa,bbbbbbbbbbb,ddddddddddd');
+    expect(asked.searchParams.get('id')).toBe('aaaaaaaaaaa,bbbbbbbbbbb,ccccccccccc,ddddddddddd');
     expect(youtubeUnits).toBe(1);
-    expect(results.map((entry) => entry.quality?.label ?? null)).toEqual(['SD', null, 'HD', '4K', null]);
+    expect(results.map((entry) => entry.quality?.label ?? null)).toEqual(['SD', null, 'HD', '4K', null, 'HD']);
+    expect(results.map((entry) => entry.regions)).toEqual([
+      {},
+      null,
+      { blocked: ['AU', 'NZ'] },
+      { allowed: ['US'] },
+      // Not in the answer (deleted since the search), so still unknown.
+      null,
+      {},
+    ]);
   });
 
   it('spends nothing when there is nothing to ask, and leaves results alone when YouTube fails', async () => {
     const fetcher = vi.fn();
-    expect(await withYouTubeDefinitions([soundCloud, result('a', YOUTUBE_QUALITY.uhd8)], 'key', fetcher)).toEqual({
-      results: [soundCloud, result('a', YOUTUBE_QUALITY.uhd8)],
+    const read = result('a', YOUTUBE_QUALITY.uhd8, {});
+    expect(await withYouTubeDetails([soundCloud, read], 'key', fetcher)).toEqual({
+      results: [soundCloud, read],
       youtubeUnits: 0,
     });
     expect(fetcher).not.toHaveBeenCalled();
 
     const refused = vi.fn(async () => new Response('quota', { status: 403 }));
-    const after = await withYouTubeDefinitions([result('aaaaaaaaaaa')], 'key', refused as unknown as typeof fetch);
-    expect(after.results[0]!.quality).toBeNull();
+    const after = await withYouTubeDetails([result('aaaaaaaaaaa')], 'key', refused as unknown as typeof fetch);
+    expect(after.results[0]).toMatchObject({ quality: null, regions: null });
     const down = vi.fn(async () => {
       throw new Error('offline');
     });
-    expect((await withYouTubeDefinitions([result('aaaaaaaaaaa')], 'key', down as unknown as typeof fetch)).youtubeUnits).toBe(0);
+    expect((await withYouTubeDetails([result('aaaaaaaaaaa')], 'key', down as unknown as typeof fetch)).youtubeUnits).toBe(0);
   });
 
   it("reads SoundCloud's best stream from its presets", () => {

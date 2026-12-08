@@ -34,6 +34,7 @@ import type {
 import { moveItem, type MoveDestination } from './reorder';
 import QueueRow from './QueueRow';
 import { formatDuration, waitingNote } from '../shared/duration';
+import { availableInCountry } from '../shared/regions';
 import MyQueue from './MyQueue';
 import { stationPath } from '../client/station';
 import SaveToPlaylistButton from './SaveToPlaylistButton';
@@ -41,7 +42,7 @@ import { usePlaylistLibrary } from './usePlaylistLibrary';
 import { ApiRequestError, type StationConnection } from './useStationConnection';
 import type { StationLayout } from './useStationLayout';
 import { sitePath } from '../client/paths';
-import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './SearchTools';
+import { countryName, PreviewButton, PreviewPlayer, ProviderFilter, QualityMark, RegionMark } from './SearchTools';
 import { useRequestPreferences } from './useRequestPreferences';
 import { useRoomBelow } from './useRoomBelow';
 import { useToast } from './Toasts';
@@ -740,12 +741,20 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   {results.map((result) => {
                     // The station would refuse it, so it is shown but cannot be added.
                     const tooLong = maxDuration !== null && result.durationSeconds > maxDuration;
+                    const country = station?.settings.targetCountry;
+                    const blockedIn =
+                      country !== undefined && result.regions !== null && !availableInCountry(result.regions, country) ? country : null;
+                    const blocked = blockedIn !== null;
                     // It can be added, but waits in the queue while the queue is busy.
                     const waits = !tooLong && busyLimit !== null && result.durationSeconds > busyLimit.seconds;
-                    const refusal = tooLong ? `Longer than this station's ${limit} limit` : undefined;
+                    const refusal = tooLong
+                      ? `Longer than this station's ${limit} limit`
+                      : blockedIn
+                        ? `Not available in ${countryName(blockedIn)}, where the station plays from`
+                        : undefined;
                     const note = refusal ?? (waits ? waitingNote(busyLimit) : undefined);
                     return (
-                    <li key={result.url} className={tooLong ? 'search-too-long' : undefined}>
+                    <li key={result.url} className={tooLong || blocked ? 'search-too-long' : undefined}>
                       {result.thumbnailUrl ? (
                         <img src={smallThumbnail(result.thumbnailUrl)} alt="" loading="lazy" />
                       ) : (
@@ -762,6 +771,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                           ·{' '}
                           {result.artist} · {formatDuration(result.durationSeconds)}{' '}
                           <QualityMark result={result} />
+                          <RegionMark result={result} country={country} />
                           {tooLong && <span className="search-over-limit"> over the {limit} limit</span>}
                           {waits && (
                             <span className="search-waits" title={note}>
@@ -774,7 +784,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                       <PreviewButton result={result} />
                       <button
                         type="button"
-                        disabled={busy || tooLong}
+                        disabled={busy || tooLong || blocked}
                         title={note}
                         onClick={() => void addSearchResult(result)}
                       >
@@ -785,7 +795,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         className="add-next-button"
                         title={note ?? 'Add next: to the top of your queue, to play on your next turn'}
                         aria-label={`Add ${result.title} next`}
-                        disabled={busy || tooLong}
+                        disabled={busy || tooLong || blocked}
                         onClick={() => void addSearchResult(result, true)}
                       >
                         <ArrowUpToLine size={16} />

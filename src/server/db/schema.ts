@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import type { MediaMetadata, RegionRestriction } from '../media';
+import type { MediaMetadata } from '../media';
+import type { RegionRestriction } from '../../shared/regions';
 import {
   bigint,
   boolean,

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { searchPath } from '../client/search';
 import type { SearchResult } from '../shared/contracts';
-import { PreviewButton, PreviewPlayer, PreviewProvider, previewSource, QualityMark } from './SearchTools';
+import { PreviewButton, PreviewPlayer, PreviewProvider, previewSource, QualityMark, RegionMark } from './SearchTools';
 
 const result = (id: string, provider: SearchResult['provider'] = 'youtube'): SearchResult => ({
   provider,
@@ -13,6 +13,7 @@ const result = (id: string, provider: SearchResult['provider'] = 'youtube'): Sea
   durationSeconds: 100,
   thumbnailUrl: null,
   quality: null,
+  regions: null,
 });
 
 function Results({ results, onChange }: { results: SearchResult[]; onChange: (previewing: boolean) => void }) {
@@ -86,5 +87,39 @@ describe('the quality mark on a result', () => {
 
     const { container } = render(<QualityMark result={result('c')} />);
     expect(container.textContent).toBe('');
+  });
+});
+
+describe('the countries mark on a result', () => {
+  it('shows nothing for a video that plays everywhere or whose countries are unknown', () => {
+    const { container } = render(
+      <>
+        <RegionMark result={result('a')} country="US" />
+        <RegionMark result={{ ...result('b'), regions: {} }} country="US" />
+        <RegionMark result={{ ...result('c'), regions: { blocked: [] } }} country="US" />
+      </>,
+    );
+    expect(container.textContent).toBe('');
+  });
+
+  it('counts the countries and opens their names', () => {
+    render(<RegionMark result={{ ...result('a'), regions: { blocked: ['NZ', 'AU'] } }} country="US" />);
+    const mark = screen.getByRole('button', { name: 'blocked in 2' });
+    expect(mark.classList.contains('search-regions-blocked')).toBe(false);
+    expect(mark.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(mark);
+    expect(screen.getByText('Blocked in Australia, New Zealand.')).toBeTruthy();
+    cleanup();
+
+    render(<RegionMark result={{ ...result('b'), regions: { allowed: ['US'] } }} />);
+    fireEvent.click(screen.getByRole('button', { name: 'plays in 1 country' }));
+    expect(screen.getByText('Plays only in United States.')).toBeTruthy();
+  });
+
+  it("says in red when the station's country can't play it", () => {
+    render(<RegionMark result={{ ...result('a'), regions: { allowed: ['US', 'CA'] } }} country="au" />);
+    const mark = screen.getByRole('button', { name: '! not in AU' });
+    expect(mark.classList.contains('search-regions-blocked')).toBe(true);
+    expect(mark.getAttribute('title')).toBe('Not available in Australia, where the station plays from');
   });
 });

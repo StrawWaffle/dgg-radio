@@ -386,7 +386,8 @@ submit, not on every keystroke.
       "artist": "...",
       "durationSeconds": 241,
       "thumbnailUrl": "...",
-      "quality": { "label": "HD", "detail": "..." }
+      "quality": { "label": "HD", "detail": "..." },
+      "regions": { "blocked": ["AU", "NZ"] }
     }
   ],
   "youtube": "ok"
@@ -395,6 +396,14 @@ submit, not on every keystroke.
 
 `youtube` is `ok`, `empty` (signed-out YouTube gives nothing for words it
 counts as explicit) or `failed`. `502 SEARCH_FAILED` when both sources fail, or the one asked for.
+
+`regions` is where a YouTube video plays, as YouTube's `regionRestriction`
+gives it: `{}` plays everywhere, `{ "blocked": [...] }` everywhere but those,
+`{ "allowed": [...] }` only there (ISO 3166-1 alpha-2 codes). `null` when not
+known: SoundCloud, or YouTube's API didn't answer (its daily quota spent). A
+video not available in the station's `settings.targetCountry` is refused when
+added (`YOUTUBE_REGION_BLOCKED`); `availableInCountry` in
+`src/shared/regions.ts` gives the same answer.
 
 ### Joining and leaving the rotation
 

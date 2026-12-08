@@ -83,3 +83,31 @@
   border-color: var(--danger-line);
   color: var(--danger);
 }
+
+/* RegionMark: a link-like toggle in the result's line, the countries under it. */
+.search-regions-button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.search-regions-button:hover {
+  color: var(--text);
+}
+
+.search-regions-blocked,
+.search-regions-blocked:hover {
+  color: var(--danger);
+}
+
+.search-regions-list {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}

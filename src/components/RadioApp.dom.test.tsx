@@ -627,7 +627,7 @@ describe("the station's length limit", () => {
   it('marks search results over the limit and will not add them', async () => {
     session = { me: listener, tuned: 'main', inQueue: false };
     const base = vi.mocked(fetch).getMockImplementation()!;
-    const result = (title: string, durationSeconds: number) => ({
+    const result = (title: string, durationSeconds: number, regions: object | null = {}) => ({
       provider: 'youtube',
       url: `https://www.youtube.com/watch?v=${title.replaceAll(' ', '')}`,
       title,
@@ -635,6 +635,7 @@ describe("the station's length limit", () => {
       durationSeconds,
       thumbnailUrl: null,
       quality: null,
+      regions,
     });
     vi.mocked(fetch).mockImplementation((input, init) =>
       String(input).includes('/api/search?')
@@ -642,7 +643,15 @@ describe("the station's length limit", () => {
             ok: true,
             status: 200,
             json: () =>
-              Promise.resolve({ results: [result('Short Song', 600), result('Whole Album', 4_932)], youtube: 'ok' }),
+              Promise.resolve({
+                results: [
+                  result('Short Song', 600),
+                  result('Whole Album', 4_932),
+                  result('Region Song', 200, { blocked: ['US'] }),
+                  result('Unknown Song', 200, null),
+                ],
+                youtube: 'ok',
+              }),
           } as Response)
         : base(input, init),
     );
@@ -661,6 +670,14 @@ describe("the station's length limit", () => {
     expect(within(long).getByRole('button', { name: 'Add Whole Album next' }).hasAttribute('disabled')).toBe(true);
     expect(short.textContent).not.toContain('limit');
     expect(within(short).getByRole('button', { name: 'Add' }).hasAttribute('disabled')).toBe(false);
+
+    // Blocked where the station plays from (US here): shown, marked, and can't be added.
+    const region = screen.getByText('Region Song').closest('li')!;
+    expect(within(region).getByRole('button', { name: '! not in US' })).toBeTruthy();
+    expect(within(region).getByRole('button', { name: 'Add' }).hasAttribute('disabled')).toBe(true);
+    // Countries unknown (YouTube didn't answer): the server still checks when it's added.
+    const unknown = screen.getByText('Unknown Song').closest('li')!;
+    expect(within(unknown).getByRole('button', { name: 'Add' }).hasAttribute('disabled')).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { stationPath } from '../client/station';
-import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark } from './SearchTools';
+import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark, RegionMark } from './SearchTools';
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
@@ -430,6 +430,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                                 <span>
                                   {result.provider === 'youtube' ? 'YouTube' : 'SoundCloud'} · {result.artist} · {formatDuration(result.durationSeconds)}{' '}
                                   <QualityMark result={result} />
+                                  <RegionMark result={result} />
                                 </span>
                               </div>
                               <div className="playlist-track-actions">

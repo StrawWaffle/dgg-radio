@@ -1,3 +1,4 @@
+import type { RegionLists } from './regions';
 import { z } from 'zod';
 import type { ConnectionKind } from './stationConnection';
 
@@ -242,6 +243,11 @@ export interface SearchResult {
   thumbnailUrl: string | null;
   /** SD, HD, 4K or 8K on YouTube; the best stream's bitrate on SoundCloud. Null when unknown. */
   quality: SearchQuality | null;
+  /**
+   * Where a YouTube video plays: `{}` when YouTube names no countries, the lists
+   * when it does. Null when not known: SoundCloud, or YouTube didn't answer.
+   */
+  regions: RegionLists | null;
 }
 
 /**
