@@ -230,6 +230,49 @@ var DggRadioCard = (function () {
   function radioKeepSpot(send, slug) {
     return send("POST", "/api/stations/" + encodeURIComponent(slug) + "/queue/still-here");
   }
+  /**
+   * Where the signed-in listener stands in the room's queue (snap.queue: one track per
+   * person, in the order the station reaches them), and roughly how long until their
+   * turn: what's left of the track on air and every track ahead of theirs, leaving out
+   * those whose turn is being passed over (away). An estimate, since the rotation changes
+   * as people join, leave and skip. Null when they aren't in the rotation. Else
+   * { playing } while their own track is on air, or { place (1 for next, null when
+   * nothing of theirs is waiting), seconds (null when a length isn't known) }.
+   */
+  function radioMyTurn(snap, offset, now) {
+    var me = snap && snap.me;
+    if (!me || !snap.inQueue || !snap.onAir) return null;
+    var cur = snap.current;
+    if (cur && cur.requestedBy && cur.requestedBy.id === me.id) return { playing: true, place: null, seconds: null };
+    var queue = snap.queue || [], at = -1, i;
+    for (i = 0; i < queue.length && at < 0; i++) if (queue[i].requestedBy && queue[i].requestedBy.id === me.id) at = i;
+    if (at < 0) return { playing: false, place: null, seconds: null };
+    var left = 0, p = cur ? radioProgress(cur, offset, now) : null;
+    if (cur && !p) left = null; else if (p) left = p.total - p.elapsed;
+    var ahead = 0;
+    for (i = 0; i < at; i++) {
+      if (queue[i].away) continue;
+      ahead++;
+      var d = queue[i].media && queue[i].media.durationSeconds;
+      if (left !== null) left = d > 0 ? left + d : null;
+    }
+    return { playing: false, place: ahead + 1, seconds: left === null ? null : Math.round(left) };
+  }
+  /** 1st, 2nd, 3rd, 4th, 11th, 21st… */
+  function radioOrdinal(n) {
+    var t = n % 100, u = n % 10;
+    return n + (t >= 11 && t <= 13 ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th");
+  }
+  /** radioMyTurn in words: "You're 3rd, in about 12 min". */
+  function radioTurnText(t) {
+    if (!t) return null;
+    if (t.playing) return "Your track is playing";
+    if (!t.place) return "You're in the rotation";
+    var text = t.place === 1 ? "You're next" : "You're " + radioOrdinal(t.place);
+    if (t.seconds === null) return text;
+    var m = Math.ceil(t.seconds / 60);
+    return text + (t.seconds < 60 ? ", any moment" : ", in about " + (m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "")));
+  }
   // ---- end of requests
 
   // ---- remote
@@ -646,6 +689,11 @@ var DggRadioCard = (function () {
     ".dgr a{color:var(--r-accent-soft)}" +
     ".dgr-notice{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:13px;color:var(--r-danger);cursor:default}" +
     ".dgr-notice>span{flex:1;min-width:0}.dgr-notice.is-info{color:var(--r-text)}" +
+    // The room's next track, under the display: one line, cut to fit.
+    ".dgr .dgr-nextline{display:flex;width:100%;height:auto;min-height:24px;margin-top:6px;padding:2px 8px;gap:8px;justify-content:flex-start;border-color:var(--r-line);font-size:12px;color:var(--r-muted);text-align:left}" +
+    ".dgr-nextline b{flex:none;font-weight:400;color:var(--r-faint);letter-spacing:.05em}" +
+    ".dgr-nextline-track{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--r-text)}" +
+    ".dgr-nextline-me{flex:none;color:var(--r-accent-soft)}" +
     ".dgr-still{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 8px;border:1px solid var(--r-accent);border-radius:6px;background:var(--r-accent-bg);color:var(--r-text);font-size:13px}" +
     ".dgr-still>span:first-child{flex:1;min-width:0}" +
     ".dgr-still-sec{white-space:nowrap;color:var(--r-accent-soft);font-variant-numeric:tabular-nums}.dgr-still-sec:empty{display:none}" +
@@ -713,6 +761,17 @@ var DggRadioCard = (function () {
     ".dgr-track strong,.dgr-track span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".dgr-track strong{font-weight:400;font-size:13px;color:var(--r-text)}.dgr-track span{font-size:12px;color:var(--r-muted)}" +
     ".dgr-track .dgr-mine{color:var(--r-accent-soft)}" +
+    // Your own row in Up next, and one whose turn is passed over.
+    ".dgr-next .dgr-track.is-mine{margin:0 -6px;padding:0 6px;border-radius:4px;background:var(--r-accent-bg)}.dgr-next .dgr-track.is-away{opacity:.55}" +
+    ".dgr-part p.dgr-turn{color:var(--r-accent-soft)}" +
+    // Headings that fold their part: the whole heading is the button.
+    ".dgr .dgr-part h3 .dgr-fold{height:auto;padding:0;gap:6px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit}" +
+    ".dgr .dgr-part h3 .dgr-fold:hover:not(:disabled){background:none;color:var(--r-accent-soft)}" +
+    ".dgr-fold .dgr-svg{color:var(--r-muted)}.dgr-fold.is-folded .dgr-svg{transform:rotate(-90deg)}" +
+    // Up next beside Your queue once the panel is wide enough for both.
+    ".dgr-dialog{container-type:inline-size}" +
+    "@container (min-width:44rem){.dgr-lists{display:flex;align-items:flex-start;border-bottom:1px solid var(--r-line)}" +
+    ".dgr-lists>.dgr-part{flex:1 1 0;min-width:0;border-bottom:0}.dgr-lists>.dgr-part+.dgr-part{border-left:1px solid var(--r-line)}}" +
     ".dgr-track time{flex:none;font-size:12px;color:var(--r-faint)}" +
     ".dgr-track button{height:26px}.dgr-track .dgr-icon{width:26px}" +
     ".dgr-filter{display:inline-flex;margin-top:8px}.dgr .dgr-filter button{height:26px;padding:0 9px;border-radius:0;font-size:12px}" +
@@ -811,7 +870,9 @@ var DggRadioCard = (function () {
    *     in a new tab by default; null for none (a page where signing in can't work).
    *   signOut: { text, onClick() }, a button at the foot of the Queue panel while
    *     signed in; none by default.
-   *   prefs: { get(key), set(key, value) }, kept between visits: countSplit.
+   *   prefs: { get(key), set(key, value) }, kept between visits: countSplit (the count
+   *     shown apart), nextLine (false hides the room's next track under the display),
+   *     foldNext and foldYours (the Queue's Up next and Your queue folded).
    *   log(text), logLines(), logTitle: the connection log, its last lines for the
    *     lamp's popover, and the first line of the copied log.
    *   guard(where, fn): wraps every handler (the page's error log); none by default.
@@ -951,6 +1012,8 @@ var DggRadioCard = (function () {
       refresh: function () { if (r === radio) r.poller.refresh(); },
       /** Opens the Queue panel (a page that shows only the Queue opens it at once). */
       openQueue: function () { if (r === radio) { var own = opts.openQueue; opts.openQueue = null; openRadioQueue(); opts.openQueue = own; } },
+      /** Draws the card and the Queue again, after the page changed one of its prefs. */
+      redraw: function () { if (r === radio) { renderRadio(); renderRadioPanel(); } },
       /** A short line on the card for the listener (null clears it), as the card's own notices. */
       say: function (text) { if (r === radio) radioSay(text, true); },
     };
@@ -1092,6 +1155,11 @@ var DggRadioCard = (function () {
     var ask = radio.still ? radioStillHere(snap, radio.offset, Date.now()) : null;
     if (radio.still && (!ask || ask.open !== radio.still.open)) { renderRadio(); return; }
     if (ask) radio.still.sec.textContent = ask.open ? ask.seconds + " s left" : "";
+    // The wait in the Queue counts down with the track on air.
+    if (radio.panel && !radio.panel.hidden) {
+      var turn = radioTurnText(radioMyTurn(snap, radio.offset, Date.now()));
+      radio.panel.querySelectorAll(".dgr-turn-text").forEach(function (x) { if (turn) x.textContent = turn + "."; });
+    }
     if (!radio.card.hidden && radioVisible() && ((g && g.elapsed < g.total) || (ask && ask.open))) radio.tick = setTimeout(radioTick, 1000);
   }
   function radioTrouble(a) {
@@ -1336,6 +1404,8 @@ var DggRadioCard = (function () {
 
     var dyn = radio.dyn;
     dyn.textContent = "";
+    var upNext = radioNextLine(snap);
+    if (upNext) dyn.appendChild(upNext);
     var actions = el("div", { "class": "dgr-row dgr-actions" });
     if (cur && me) {
       var own = !!(cur.requestedBy && cur.requestedBy.id === me.id);
@@ -1403,6 +1473,26 @@ var DggRadioCard = (function () {
     // The time and segments first: the card's height places it.
     radioTick();
     opts.onLayout();
+  }
+  /**
+   * The room's next track under the display, with who asked for it and the listener's own
+   * place when it's further back; a click opens the Queue. Off with prefs nextLine false,
+   * and never on the compact strip.
+   */
+  function radioNextLine(snap) {
+    if (opts.compact || opts.prefs.get("nextLine") === false || !snap || !snap.onAir || !snap.queue || !snap.queue.length) return null;
+    var item = snap.queue[0], m = item.media || item, me = snap.me;
+    var mine = !!(me && item.requestedBy && item.requestedBy.id === me.id);
+    var who = mine ? "you" : item.requestedBy ? item.requestedBy.username : null;
+    var turn = radioMyTurn(snap, radio.offset, Date.now());
+    var mark = turn && turn.place > 1 ? "you're " + radioOrdinal(turn.place) : null;
+    var label = "Up next: " + m.title + (m.artist ? " by " + m.artist : "") + (who ? ", requested by " + who : "") + (mark ? ". " + radioTurnText(turn) : "");
+    return el("button", { type: "button", "class": "dgr-nextline", title: label + "\nClick for the whole queue", "aria-label": label + ". Open the queue",
+      onclick: function (e) { e.stopPropagation(); openRadioQueue(); } }, [
+      el("b", { text: "NEXT" }),
+      el("span", { "class": "dgr-nextline-track", text: m.title + (who ? " · " + who : "") }),
+      mark ? el("span", { "class": "dgr-nextline-me", text: mark }) : null,
+    ]);
   }
   // ---- the station's tab
   /**
@@ -1666,9 +1756,11 @@ var DggRadioCard = (function () {
           ]),
           el("div", { "class": "dgr-part dgr-signin" }),
           // The room's queue first, as on the station's page: a long queue of one's own
-          // would push it out of sight.
-          el("div", { "class": "dgr-part dgr-next" }),
-          el("div", { "class": "dgr-part dgr-yours" }),
+          // would push it out of sight. Side by side when the panel is wide enough.
+          el("div", { "class": "dgr-lists" }, [
+            el("div", { "class": "dgr-part dgr-next" }),
+            el("div", { "class": "dgr-part dgr-yours" }),
+          ]),
         ]),
         el("div", { "class": "dgr-foot" }, [el("a", { "class": "dgr-site", target: "_blank", rel: "noopener" }),
           opts.signOut ? el("button", { type: "button", "class": "dgr-signout", text: opts.signOut.text, onclick: function () { opts.signOut.onClick(); } }) : null]),
@@ -1788,11 +1880,14 @@ var DggRadioCard = (function () {
         " to add tracks and see your queue."]));
     }
 
+    var turn = radioTurnText(radioMyTurn(snap, radio.offset, Date.now()));
     var yours = p.querySelector(".dgr-yours");
     yours.textContent = "";
     if (me) {
       var mine = snap.myQueue || [];
-      yours.appendChild(el("h3", {}, ["Your queue", el("small", { text: mine.length ? String(mine.length) : "" })]));
+      yours.appendChild(radioFoldHeading("foldYours", "Your queue", mine.length));
+    }
+    if (me && opts.prefs.get("foldYours") !== true) {
       var elsewhere = snap.tunedStation && snap.tunedStation.slug !== snap.station.slug;
       if (elsewhere && mine.length) {
         yours.appendChild(el("p", {}, ["Your tracks wait at " + snap.tunedStation.name + ". ",
@@ -1800,7 +1895,7 @@ var DggRadioCard = (function () {
       } else if (snap.inQueue) {
         var leave = el("button", { type: "button", text: "Leave queue", title: "Give up your seat in the rotation", onclick: function () { radioSeat(false); } });
         leave.disabled = radio.busy;
-        yours.appendChild(el("p", {}, ["You're in the rotation. ", leave]));
+        yours.appendChild(el("p", {}, [el("span", { "class": "dgr-turn-text", text: turn + "." }), " ", leave]));
       } else if (mine.length) {
         var join = el("button", { type: "button", "class": "dgr-primary", onclick: function () { radioSeat(true); } }, [el("span", { "class": "dgr-word", text: "Join queue" })]);
         join.disabled = radio.busy || !snap.onAir;
@@ -1818,11 +1913,29 @@ var DggRadioCard = (function () {
     var next = p.querySelector(".dgr-next");
     next.textContent = "";
     if (snap) {
-      next.appendChild(el("h3", {}, ["Up next", el("small", { text: snap.queue.length ? String(snap.queue.length) : "" })]));
-      if (!snap.onAir) next.appendChild(el("p", { text: "The station is off air." }));
-      else if (!snap.queue.length) next.appendChild(el("p", { text: "Nobody's waiting." }));
-      snap.queue.forEach(function (item) { next.appendChild(radioTrackRow(item)); });
+      next.appendChild(radioFoldHeading("foldNext", "Up next", snap.queue.length));
+      if (opts.prefs.get("foldNext") !== true) {
+        if (turn) next.appendChild(el("p", { "class": "dgr-turn dgr-turn-text", text: turn + "." }));
+        if (!snap.onAir) next.appendChild(el("p", { text: "The station is off air." }));
+        else if (!snap.queue.length) next.appendChild(el("p", { text: "Nobody's waiting." }));
+        snap.queue.forEach(function (item) {
+          var row = radioTrackRow(item);
+          if (me && item.requestedBy && item.requestedBy.id === me.id) row.classList.add("is-mine");
+          if (item.away) { row.classList.add("is-away"); row.title = "Their turn is being passed over: they seem away"; }
+          next.appendChild(row);
+        });
+      }
     } else next.appendChild(el("p", { text: radio.trouble || "Loading…" }));
+  }
+  /** A part's heading, with a button that folds it down to the heading (kept in prefs as [key]). */
+  function radioFoldHeading(key, text, count) {
+    var folded = opts.prefs.get(key) === true;
+    return el("h3", {}, [
+      el("button", { type: "button", "class": "dgr-fold" + (folded ? " is-folded" : ""), "aria-expanded": String(!folded),
+        title: (folded ? "Show " : "Fold ") + text.toLowerCase(),
+        onclick: function () { opts.prefs.set(key, !folded); renderRadioPanel(); } }, [radioIcon("chevron"), el("span", { text: text })]),
+      el("small", { text: count ? String(count) : "" }),
+    ]);
   }
   function radioPanelSay(text, ok) {
     radio.panelMsg = text ? [].concat(text) : null;

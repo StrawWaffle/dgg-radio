@@ -16,7 +16,7 @@ const body = src.slice(bodyStart, bodyEnd);
 
 const R = new Function(`${body}
 return { RADIO_API, RADIO_EVERY, RADIO_JITTER, RADIO_MAX_WAIT, RADIO_WAKE_GAP, RADIO_SEARCHES, radioStationUrl, radioRetryAfter,
-  radioAnswer, radioErrorText, radioSend, radioSearchWait, radioLink, radioPoller, radioProgress, radioStillHere, radioKeepSpot,
+  radioAnswer, radioErrorText, radioSend, radioSearchWait, radioLink, radioPoller, radioProgress, radioStillHere, radioKeepSpot, radioMyTurn, radioOrdinal, radioTurnText,
   RADIO_ORIGIN, RADIO_WINDOW, RADIO_REMOTE_LIVE, RADIO_REMOTE_PING, RADIO_VOLUME_EVERY, radioRemoteRead, radioRemote,
   radioRemoteOpen, radioRemoteGone, radioRemoteLive, radioRemoteTake, radioRemoteSend, radioThrottle, radioRemoteOurs, radioRemoteWhy,
   RADIO_PIXELS, RADIO_FONT, RADIO_GLYPH_MISSING, RADIO_DOT, RADIO_STEP, radioPacer, radioPixelPath, radioPixelSvg,
@@ -667,4 +667,32 @@ test('every pinned card version is the card at the commit it is named after', ()
     }
     assert(readFileSync(new URL(file, dir)).equals(card), `${file} is that commit's public/card/radio-card.js`);
   }
+});
+
+test("your turn: your place in the room's queue and about how long, leaving out those passed over", () => {
+  const T = Date.parse('2026-12-09T12:00:00Z');
+  const me = { id: 'u-me', username: 'Kettle' };
+  const row = (id, sec, away) => ({ id: `q-${id}`, away: !!away, requestedBy: { id, username: id }, media: { title: id, durationSeconds: sec } });
+  const snap = (extra) => Object.assign({
+    me, inQueue: true, onAir: true,
+    current: { startedAt: new Date(T - 60000).toISOString(), requestedBy: { id: 'u-dj' }, media: { durationSeconds: 180 } },
+    queue: [row('a', 240), row('b', 300, true), row('u-me', 200), row('u-dj', 100)],
+  }, extra);
+  // 120 s left of the track on air, then a's 240; b is passed over.
+  assert.deepStrictEqual(R.radioMyTurn(snap(), 0, T), { playing: false, place: 2, seconds: 360 });
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap(), 0, T)), "You're 2nd, in about 6 min");
+  // The server's clock 30 s ahead: 30 s less to wait.
+  assert.strictEqual(R.radioMyTurn(snap(), 30000, T).seconds, 330);
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap({ queue: [row('u-me', 200)] }), 0, T)), "You're next, in about 2 min");
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap({ queue: [row('u-me', 200)] }), 0, T + 70000)), "You're next, any moment");
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap({ queue: [row('a', 4000), row('u-me', 1)] }), 0, T)), "You're 2nd, in about 1 h 9 min");
+  // A length not known: the place, without a time.
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap({ queue: [row('a', 0), row('u-me', 1)] }), 0, T)), "You're 2nd");
+  assert.deepStrictEqual(R.radioMyTurn(snap({ current: { requestedBy: { id: 'u-me' }, media: {} } }), 0, T), { playing: true, place: null, seconds: null });
+  assert.strictEqual(R.radioTurnText(R.radioMyTurn(snap({ queue: [row('a', 10)] }), 0, T)), "You're in the rotation");
+  assert.strictEqual(R.radioMyTurn(snap({ inQueue: false }), 0, T), null);
+  assert.strictEqual(R.radioMyTurn(snap({ me: null }), 0, T), null);
+  assert.strictEqual(R.radioMyTurn(snap({ onAir: false }), 0, T), null);
+  assert.deepStrictEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111].map(R.radioOrdinal),
+    ['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '101st', '111th']);
 });

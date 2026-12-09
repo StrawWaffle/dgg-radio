@@ -315,3 +315,62 @@ test("QUEUE can be shown by the page: openQueue true keeps it closed here; the Q
   assert.strictEqual(alone.panel.hidden, true);
   assert.deepStrictEqual(closed, [1]);
 });
+
+test("the room's queue: the next track under the display, your place, folding kept, Up next beside Your queue", async () => {
+  const kept = {};
+  const prefs = { get: (k) => kept[k], set: (k, v) => { kept[k] = v; } };
+  const row = (id, user, title, sec) => ({ id, away: false, requestedBy: user, media: { id: `m-${id}`, title, artist: '', durationSeconds: sec, provider: 'youtube' } });
+  const server = api({
+    'GET /api/stations/main': snapshot(ME, {
+      inQueue: true,
+      queue: [row('q2', { id: 'u-ash', username: 'Ashfall' }, 'Glass Harbor', 240), row('q3', ME, 'Mine', 100), row('q4', { id: 'u-pine', username: 'Pinecone42' }, 'Again', 90)],
+      myQueue: [row('q3', ME, 'Mine', 100)],
+    }),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+  });
+  const card = Card.start({ request: server.request, prefs });
+  await settle();
+  const line = card.card.querySelector('.dgr-nextline');
+  assert(line, 'the next track under the display');
+  assert.match(line.textContent, /NEXT/);
+  assert.match(line.textContent, /Glass Harbor · Ashfall/);
+  assert.match(line.textContent, /you're 2nd/);
+  line.click();
+  const panel = card.panel;
+  assert.strictEqual(panel.hidden, false, 'a click opens the Queue');
+  // Up next and Your queue share a row, for the panel to put side by side.
+  assert.strictEqual(panel.querySelector('.dgr-lists').children.length, 2);
+  const turn = panel.querySelector('.dgr-next .dgr-turn');
+  assert.match(turn.textContent, /^You're 2nd, in about \d+ min\.$/);
+  assert.match(panel.querySelector('.dgr-yours').textContent, /You're 2nd, in about/);
+  assert.match(panel.querySelector('.dgr-next .dgr-track.is-mine').textContent, /Mine/);
+  // Folding Your queue keeps its heading, and is kept.
+  const fold = panel.querySelector('.dgr-yours .dgr-fold');
+  assert.strictEqual(fold.getAttribute('aria-expanded'), 'true');
+  fold.click();
+  assert.strictEqual(kept.foldYours, true);
+  assert.strictEqual(panel.querySelector('.dgr-yours .dgr-fold').getAttribute('aria-expanded'), 'false');
+  assert.doesNotMatch(panel.querySelector('.dgr-yours').textContent, /Mine|Leave queue/);
+  panel.querySelector('.dgr-next .dgr-fold').click();
+  assert.strictEqual(kept.foldNext, true);
+  assert.strictEqual(panel.querySelectorAll('.dgr-next .dgr-track').length, 0);
+  assert.match(panel.querySelector('.dgr-next h3').textContent, /Up next\s*3/);
+  // The page turns the line off and has the card drawn again.
+  kept.nextLine = false;
+  card.redraw();
+  assert.strictEqual(card.card.querySelector('.dgr-nextline'), null);
+});
+
+test('the next line: never on the compact strip, nor with nobody waiting', async () => {
+  const server = api({ 'GET /api/stations/main': snapshot(null, { queue: [] }), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const card = Card.start({ request: server.request });
+  await settle();
+  assert.strictEqual(card.card.querySelector('.dgr-nextline'), null);
+  Card.stop();
+  const s2 = api({ 'GET /api/stations/main': snapshot(null, { queue: [{ id: 'q2', requestedBy: null, media: { title: 'X', durationSeconds: 9 } }] }), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+  const strip = Card.start({ request: s2.request, compact: true });
+  await settle();
+  assert.strictEqual(strip.card.querySelector('.dgr-nextline'), null);
+});

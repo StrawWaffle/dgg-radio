@@ -1,11 +1,20 @@
 # The player card
 
 `public/card/radio-card.js` is DGG Radio's player card: the dot-matrix display
-of what the station plays, its votes, saving to playlists, the Queue panel
-(search, add, up next in the room, your queue, join or leave the rotation), the station
+of what the station plays, the room's next track under it (prefs `nextLine`
+false hides it), its votes, saving to playlists, the Queue panel (search, add,
+up next in the room, your queue, join or leave the rotation), the station
 picker, and the controls of a station tab opened from it (play, pause, volume,
 snooze, Skip my song, by window-mode messages; see
 [listen-embed.md](listen-embed.md#window-mode-controlling-the-station-page-from-the-tab-that-opened-it)).
+
+The Queue panel puts Up next before Your queue, as the station page does, and
+side by side once the panel is 44rem wide. Each folds to its heading (prefs
+`foldNext`, `foldYours`). A listener in the rotation sees their place and
+roughly how long until their turn (`radioMyTurn`): what's left of the track on
+air and the tracks ahead, leaving out those whose turn is being passed over;
+it counts down with the card's clock and comes from the snapshot alone, so it
+asks the API nothing more.
 
 It is one card for every place that shows the station outside its own pages:
 
