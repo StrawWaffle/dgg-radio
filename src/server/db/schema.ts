@@ -859,8 +859,8 @@ export const trackGenres = pgTable(
  * username with no Destiny account behind it, the track is whatever QueUp held
  * rather than a row in `media`, and the votes were cast somewhere else. So
  * profiles, a station's top jammers, the DJ rotation and the repeat cooldown
- * ignore it; the history, the stats (for the main station and all stations) and
- * track and artist pages show it beside the plays here, never mixed into them.
+ * ignore it, and so do the stations' stats and history: it has a page of its own,
+ * `/queup`. Track and artist pages show it beside the plays here.
  *
  * Rows are keyed by QueUp's own id for the play.
  */

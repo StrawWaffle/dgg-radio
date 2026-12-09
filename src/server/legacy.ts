@@ -1,5 +1,6 @@
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import type {
+  ArchiveStats,
   HistoryQuery,
   LegacyHistoryPage,
   LegacyPlay,
@@ -11,17 +12,17 @@ import type {
 import type { AuthenticatedUser } from './auth';
 import { getDatabase, type Database } from './db/client';
 import { legacyPlays, media } from './db/schema';
-import { listGenres, matchesGenre, trackKey } from './genre';
+import { getGenreStats, listGenres, matchesGenre, TOP_GENRES, trackKey } from './genre';
 import { MediaLookupError, soundCloudPermalink } from './media';
 import { enqueueMedia, resolveMediaForLibrary } from './station';
-import { ALL_TIME, withinPeriod } from './period';
+import { ALL_TIME, periodsIn, withinPeriod } from './period';
 import { likePattern } from './search';
 
 /**
  * Reading dggJams' QueUp history, an archive rather than part of any station. It
  * ships as a data file that `seed.ts` applies at startup, and nothing else writes
- * it: dggJams left QueUp. It belongs to the main station (`archiveCountsFor`), so
- * the history and stats show it beside that station's own plays, and track and
+ * it: dggJams left QueUp. It has a page of its own (`/queup`: `getArchiveStats` and
+ * `listLegacyHistory`), apart from the stations' stats and history, and track and
  * artist pages count it; profiles, a station's top jammers, the rotation and the
  * repeat cooldown stay about what has happened here.
  */
@@ -291,4 +292,32 @@ export async function listLegacyHistory(
   resolveSoundCloudLinks(entries, db);
 
   return { entries, total: counted?.total ?? 0 };
+}
+
+/**
+ * The archive's own stats page: what it played, who asked, what genres, when. The
+ * archive never changes, but its tracks' genres are still being labelled, so each
+ * period's answer is kept five minutes.
+ */
+const keptArchiveStats = new Map<string, { at: number; stats: ArchiveStats }>();
+export async function getArchiveStats(
+  period: StatsPeriod = ALL_TIME,
+  db: Database = getDatabase(),
+): Promise<ArchiveStats> {
+  const key = `${period.year}/${period.month}`;
+  const held = keptArchiveStats.get(key);
+  // Only the site's own database is kept: a test hands in its own and rewrites the archive between cases.
+  if (held && Date.now() - held.at < 5 * 60_000 && db === getDatabase()) return held.stats;
+  const stats = await countArchiveStats(period, db);
+  keptArchiveStats.set(key, { at: Date.now(), stats });
+  return stats;
+}
+
+async function countArchiveStats(period: StatsPeriod, db: Database): Promise<ArchiveStats> {
+  const [legacy, genres, periods] = await Promise.all([
+    getLegacyStats(100, period, db),
+    getGenreStats(db, TOP_GENRES, period, null, 'archive'),
+    periodsIn(db, sql`select played_at as played from legacy_plays`),
+  ]);
+  return { ...legacy, genres, period, periods };
 }

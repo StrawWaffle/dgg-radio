@@ -1,5 +1,6 @@
-import { and, gte, lt, type Column, type SQL } from 'drizzle-orm';
-import type { StatsPeriod } from '../shared/contracts';
+import { and, gte, lt, sql, type Column, type SQL } from 'drizzle-orm';
+import type { AvailablePeriod, StatsPeriod } from '../shared/contracts';
+import type { Database } from './db/client';
 
 /**
  * Narrowing the stats to a year or a month.
@@ -37,3 +38,23 @@ export function withinPeriod(column: Column, period: StatsPeriod): SQL | undefin
 
 /** Every stat is about all of time until somebody says otherwise. */
 export const ALL_TIME: StatsPeriod = { year: null, month: null };
+
+/**
+ * Every year and month that [plays] (a query with one column, `played`) has a
+ * play in, newest first. It is what a period filter offers, so it ignores
+ * whatever the filter is currently set to.
+ */
+export async function periodsIn(db: Database, plays: SQL): Promise<AvailablePeriod[]> {
+  const rows = await db.execute<{ year: number; month: number }>(sql`
+    select distinct
+      extract(year from played)::int as year,
+      extract(month from played)::int as month
+    from (${plays}) as plays
+    order by year desc, month desc
+  `);
+  const byYear = new Map<number, number[]>();
+  for (const row of rows.rows) {
+    byYear.set(row.year, [...(byYear.get(row.year) ?? []), row.month]);
+  }
+  return [...byYear].map(([year, months]) => ({ year, months }));
+}

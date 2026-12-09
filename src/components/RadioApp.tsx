@@ -252,7 +252,9 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
               ? route.view
               : route.view === 'import'
                 ? 'playlists'
-                : undefined
+                : route.view === 'queup'
+                  ? 'stats'
+                  : undefined
           }
           listenHref={stationPath(listenSlug ?? MAIN_STATION_SLUG)}
         />
@@ -515,6 +517,7 @@ function View({
       return <ImportPage apiUrl={apiUrl} />;
     case 'stats':
     case 'history':
+    case 'queup':
     case 'profile':
       return <CommunityPage apiUrl={apiUrl} view={route.view} />;
     case 'track':

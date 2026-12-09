@@ -92,7 +92,7 @@ import {
   listHistory,
 } from './community';
 import { getEmbedBlockedSites, getEnv } from './env';
-import { enqueueLegacyPlay, listLegacyHistory } from './legacy';
+import { enqueueLegacyPlay, getArchiveStats, listLegacyHistory } from './legacy';
 import { MediaLookupError, searchMedia, withYouTubeDetails } from './media';
 import {
   blockMediaByUrl,
@@ -138,7 +138,6 @@ import {
   stationRoleOf,
   setStationModerator,
   tunedStationOf,
-  archiveCountsFor,
 } from './stations';
 import { dismissQueueJob, providerPlaylistSource, startQueueJob } from './queue-jobs';
 import { lookupQuotaReport, recordLookupUsage } from './lookup-usage';
@@ -278,11 +277,11 @@ const artistParamSchema = z.object({
 /** One station's numbers, by its slug; absent means every station together. */
 const stationFilter = z.string().trim().min(1).max(32).optional();
 
-const statsQuerySchema = z.object({
+const archiveStatsQuerySchema = z.object({
   year: z.coerce.number().int().min(2000).max(2100).optional(),
   month: z.coerce.number().int().min(1).max(12).optional(),
-  station: stationFilter,
 });
+const statsQuerySchema = archiveStatsQuerySchema.extend({ station: stationFilter });
 
 const exportParamSchema = z.object({
   dataset: z.enum([
@@ -741,11 +740,18 @@ export function createApp(dependencies: AppDependencies) {
       limitPerAddress('history', 60),
       zValidator('query', historyQuerySchema),
       async (context) => {
-        const { limit, page, q, genre, station } = context.req.valid('query');
-        // The archive is the main station's past: another station has none.
-        const scope = await stationScope(station);
-        if (!archiveCountsFor(scope?.id ?? null)) return context.json({ entries: [], total: 0 });
+        const { limit, page, q, genre } = context.req.valid('query');
         return context.json(await listLegacyHistory({ limit, page, search: q, genre }));
+      },
+    )
+    // The archive's own stats, apart from the stations': its names and votes are QueUp's.
+    .get(
+      '/api/archive/stats',
+      limitPerAddress('stats', 60),
+      zValidator('query', archiveStatsQuerySchema),
+      async (context) => {
+        const { year, month } = context.req.valid('query');
+        return context.json(await getArchiveStats({ year: year ?? null, month: month ?? null }));
       },
     )
     // One track, and whoever published it. Public, like the history they are

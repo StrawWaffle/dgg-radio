@@ -141,17 +141,7 @@
   padding: 0.25rem 0.5rem;
 }
 
-/* The archive's totals, beside the station's own and visibly not them: its numbers dimmed, its labels
-   left readable (dimming the whole strip put them under 4.5:1). */
-.stat-strip-legacy {
-  margin-top: -8px;
-}
-
-.stat-strip-legacy dd {
-  opacity: 0.86;
-}
-
-/* One search across both histories. Each tab counts its own matches. */
+/* The search over a history, the stations' or the QueUp archive's. */
 .history-search {
   display: flex;
   gap: 0.5rem;
@@ -246,28 +236,7 @@
   color: var(--muted);
 }
 
-/*
- * Genre by plays. Two histories of very different sizes, so `Both` stacks them
- * rather than adding them into one number that would be the archive's alone.
- */
-.stats-scope {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 12px;
-}
-
-.stats-scope button {
-  padding: 0.3rem 0.6rem;
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-.stats-scope button.is-active {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
+/* Genre by plays, one history at a time: the stations' on the stats page, the archive's on its own. */
 .genre-chart {
   list-style: none;
   margin: 0;
@@ -333,14 +302,6 @@
 .genre-bar-fill {
   display: block;
   height: 100%;
-  background: var(--accent-soft);
-}
-
-/* This station's share of the same bar, so the split is readable at a glance. */
-.genre-bar-station {
-  display: block;
-  height: 100%;
-  min-width: 2px;
   background: var(--accent);
 }
 

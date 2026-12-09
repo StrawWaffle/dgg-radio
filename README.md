@@ -328,13 +328,15 @@ the API starts by `src/server/seed.ts`. Nothing adds to it any more: dggJams
 left QueUp for good, and the scripts that read the room and the admin button
 that topped it up went with it. Rows are keyed by QueUp's own id for the play.
 
-The archive is the main station's past, so it belongs to dggJams: `/history`
-shows it as a second tab, On QueUp, for dggJams and for all stations, and
-`/stats` counts it apart from the plays here for the same two
-(`archiveCountsFor`). Track and artist pages count it beside the plays here. It
-is another service's records: the requesters are QueUp names with no Destiny
-account behind them, and the votes were cast somewhere else, so profiles, top
-jammers on a station's page, the DJ rotation and the repeat cooldown ignore it.
+The archive is the main station's past, and it has a page of its own, `/queup`:
+its stats (totals, top tracks, top requesters, genres, by year and month, from
+`GET /api/archive/stats`) and its history, searchable and paged like the
+stations' own. `/stats` and `/history` are about the stations here only, and
+link to it. It is another service's records: the requesters are QueUp names with
+no Destiny account behind them, and the votes were cast somewhere else, so its
+leaderboards answer a different question, and profiles, top jammers on a
+station's page, the DJ rotation and the repeat cooldown ignore it. Track and
+artist pages count it beside the plays here.
 
 What it is not is a dead end. An archived track can be saved to a playlist or
 requested like any other, and because the archive holds a provider id rather

@@ -915,16 +915,26 @@ export interface CommunityStats {
   teams: TeamStats[];
   tracks: TrackStats[];
   genres: GenreStats;
-  /** The same two tables for the QueUp years, empty when nothing is imported. */
-  legacy: LegacyStats;
   /** What was asked for, echoed back so a page can trust what it is showing. */
   period: StatsPeriod;
   /** The station these numbers are for, or null for every station together. */
   station: { slug: string; name: string } | null;
   /**
-   * Every year and month either history has a play in, newest first. It ignores
+   * Every year and month the plays here have a play in, newest first. It ignores
    * the current filter: it is what the filter offers to choose from.
    */
+  periods: AvailablePeriod[];
+}
+
+/**
+ * dggJams' years on QueUp, on a page of their own: its names are QueUp names and
+ * its votes were cast there, so none of it joins the stats of the stations here.
+ * Genre counts are `archivePlays`.
+ */
+export interface ArchiveStats extends LegacyStats {
+  genres: GenreStats;
+  period: StatsPeriod;
+  /** Every year and month the archive has a play in, newest first. */
   periods: AvailablePeriod[];
 }
 

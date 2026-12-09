@@ -13,7 +13,6 @@ import type {
   HistoryEntry,
   HistoryPage,
   HistoryQuery,
-  LegacyStats,
   StationUser,
   StatsPeriod,
   SelectorStats,
@@ -26,9 +25,7 @@ import type {
 import { getDatabase, type Database } from './db/client';
 import { media, queueItems, stations, users, votes } from './db/schema';
 import { getGenreStats, listGenres, matchesGenre, TOP_GENRES, trackKey } from './genre';
-import { getLegacyStats } from './legacy';
-import { archiveCountsFor } from './stations';
-import { ALL_TIME, withinPeriod } from './period';
+import { ALL_TIME, periodsIn, withinPeriod } from './period';
 
 /**
  * A play: a queue item the station reached and that ended, played out or skipped
@@ -296,31 +293,50 @@ export async function listJammers(
 }
 
 /**
- * A station's top jammers for its snapshot, which every open station page asks for
- * every few seconds. Kept per station while its plays are the same: votes land only
- * on the track on air and a play counts once it ends, so only a play ending (or one
- * taken away) moves the list, and the count, latest end and highest id of its plays
- * say so in one small read. Names, flairs and teams can change too, so it's read
- * again after five minutes regardless. In memory, like the station's sockets.
+ * What a station's plays (or every station's, for null) are right now, in one small
+ * read: votes land only on the track on air and a play counts once it ends, so the
+ * count, latest end and highest id of its plays move only when a play ends or one is
+ * taken away, which is when anything counted from them can change.
  */
-const keptJammers = new Map<string, { mark: string; at: number; rows: SelectorStats[] }>();
-const JAMMERS_KEPT_MS = 5 * 60_000;
-export async function stationTopJammers(
-  stationId: string,
-  db: Database = getDatabase(),
-): Promise<SelectorStats[]> {
+async function playsMark(db: Database, stationId: string | null): Promise<string> {
   const [row] = await db
     .select({
       mark: sql<string>`count(*) || '/' || coalesce(max(${queueItems.finishedAt})::text, '') || '/' || coalesce(max(${queueItems.id}::text), '')`,
     })
     .from(queueItems)
-    .where(and(eq(queueItems.stationId, stationId), isPlay()));
-  const mark = row?.mark ?? '';
-  const kept = keptJammers.get(stationId);
-  if (kept && kept.mark === mark && Date.now() - kept.at < JAMMERS_KEPT_MS) return kept.rows;
-  const rows = await listJammers(10, undefined, db, stationId);
-  keptJammers.set(stationId, { mark, at: Date.now(), rows });
-  return rows;
+    .where(and(isPlay(), stationId === null ? undefined : eq(queueItems.stationId, stationId)));
+  return row?.mark ?? '';
+}
+
+/**
+ * Something counted from the plays, kept in memory under [key] while its plays are
+ * the same (`playsMark`). Names, flairs, teams and genre labels can change too, so
+ * it's counted again after five minutes regardless.
+ */
+const kept = new Map<string, { mark: string; at: number; value: unknown }>();
+const KEPT_MS = 5 * 60_000;
+async function keptWhilePlaysAreSame<T>(
+  db: Database,
+  key: string,
+  stationId: string | null,
+  count: () => Promise<T>,
+): Promise<T> {
+  // Only the site's own database is kept: a test hands in its own and empties it between cases.
+  if (db !== getDatabase()) return count();
+  const mark = await playsMark(db, stationId);
+  const held = kept.get(key);
+  if (held && held.mark === mark && Date.now() - held.at < KEPT_MS) return held.value as T;
+  const value = await count();
+  kept.set(key, { mark, at: Date.now(), value });
+  return value;
+}
+
+/** A station's top jammers for its snapshot, which every open station page asks for every few seconds. */
+export async function stationTopJammers(
+  stationId: string,
+  db: Database = getDatabase(),
+): Promise<SelectorStats[]> {
+  return keptWhilePlaysAreSame(db, `jammers/${stationId}`, stationId, () => listJammers(10, undefined, db, stationId));
 }
 
 /**
@@ -420,58 +436,34 @@ async function teamStats(
 }
 
 /**
- * Every year and month either history has a play in. It is what the filter
- * offers, so it deliberately ignores whatever the filter is currently set to.
+ * The stats page for one station, or for every station on the site when
+ * `station` is null. The QueUp archive is not in it: it has a page of its own
+ * (`getArchiveStats`), since its names and votes are another site's.
  */
-async function availablePeriods(
-  db: Database,
-  stationId: string | null,
-): Promise<AvailablePeriod[]> {
-  const station = stationId === null ? sql`` : sql`and station_id = ${stationId}`;
-  const archive = archiveCountsFor(stationId) ? sql`` : sql`where false`;
-  const rows = await db.execute<{ year: number; month: number }>(sql`
-    select distinct
-      extract(year from played)::int as year,
-      extract(month from played)::int as month
-    from (
-      select started_at as played from queue_items where status in ('played', 'skipped') ${station}
-      union all
-      select played_at from legacy_plays ${archive}
-    ) as plays
-    order by year desc, month desc
-  `);
-
-  const byYear = new Map<number, number[]>();
-  for (const row of rows.rows) {
-    byYear.set(row.year, [...(byYear.get(row.year) ?? []), row.month]);
-  }
-  return [...byYear].map(([year, months]) => ({ year, months }));
-}
-
-/**
- * The stats page for one station, or for the whole site when `station` is
- * null. The QueUp archive is the main station's past, so it appears for that
- * station and for the site, and is empty for every other station.
- */
-const NO_ARCHIVE: LegacyStats = {
-  tracks: [],
-  jammers: [],
-  totals: { plays: 0, tracks: 0, people: 0, since: null },
-};
-
 export async function getCommunityStats(
   db: Database = getDatabase(),
   period: StatsPeriod = ALL_TIME,
   station: { id: string; slug: string; name: string } | null = null,
 ): Promise<CommunityStats> {
+  // About 0.7 s of counting, so kept per station and period while its plays are the same.
+  return keptWhilePlaysAreSame(db, `stats/${station?.slug ?? '*'}/${period.year}/${period.month}`, station?.id ?? null, () =>
+    countCommunityStats(db, period, station),
+  );
+}
+
+async function countCommunityStats(
+  db: Database,
+  period: StatsPeriod,
+  station: { id: string; slug: string; name: string } | null,
+): Promise<CommunityStats> {
   const stationId = station?.id ?? null;
-  const [jammers, teams, tracks, genres, legacy, periods] = await Promise.all([
+  const inThisStation = stationId === null ? sql`` : sql`and station_id = ${stationId}`;
+  const [jammers, teams, tracks, genres, periods] = await Promise.all([
     listJammers(100, period, db, stationId),
     teamStats(db, period, stationId),
     listTopTracks(100, period, db, stationId),
-    getGenreStats(db, TOP_GENRES, period, stationId),
-    archiveCountsFor(stationId) ? getLegacyStats(100, period, db) : NO_ARCHIVE,
-    availablePeriods(db, stationId),
+    getGenreStats(db, TOP_GENRES, period, stationId, 'here'),
+    periodsIn(db, sql`select started_at as played from queue_items where status in ('played', 'skipped') ${inThisStation}`),
   ]);
   return {
     totals: {
@@ -483,7 +475,6 @@ export async function getCommunityStats(
     teams,
     tracks,
     genres,
-    legacy,
     period,
     station: station ? { slug: station.slug, name: station.name } : null,
     periods,

@@ -12,7 +12,6 @@ import { getDatabase, type Database } from './db/client';
 import { trackGenres } from './db/schema';
 import { searchGenre } from './discogs';
 import { songTitle } from './musicbrainz';
-import { archiveCountsFor } from './stations';
 import { ALL_TIME, periodRange } from './period';
 
 /**
@@ -268,11 +267,18 @@ export const TOP_GENRES = 20;
  * only in case are one name for counting, and the spelling shown is whichever
  * is most common.
  */
+/**
+ * Which plays a genre count is over: the stations here, the QueUp archive (its own
+ * page), or both side by side (the export).
+ */
+export type GenrePlays = 'here' | 'archive' | 'both';
+
 export async function getGenreStats(
   db: Database = getDatabase(),
   limit: number | null = TOP_GENRES,
   period: StatsPeriod = ALL_TIME,
   stationId: string | null = null,
+  plays: GenrePlays = 'both',
 ): Promise<GenreStats> {
   const [counted, [coverage]] = await Promise.all([
     db.execute<{
@@ -280,7 +286,7 @@ export async function getGenreStats(
       station_plays: number;
       archive_plays: number;
       sources: GenreSource[];
-    }>(genreStatsQuery(limit, period, stationId)),
+    }>(genreStatsQuery(limit, period, stationId, plays)),
     // Coverage is about the catalogue rather than about a month: how much of
     // what the station knows carries a genre at all. Narrowing it by period would
     // answer a different and much less useful question.
@@ -288,9 +294,9 @@ export async function getGenreStats(
       with known as (
         -- A union already removes duplicates; asking each side to be distinct
         -- first only sorts the same rows twice.
-        select provider, provider_media_id from media
+        select provider, provider_media_id from media ${plays === 'archive' ? sql`where false` : sql``}
         union
-        select provider, provider_media_id from legacy_plays
+        select provider, provider_media_id from legacy_plays ${plays === 'here' ? sql`where false` : sql``}
       ),
       -- Joined rather than asked once per track: a correlated exists here is
       -- one index probe for every track the station knows.
@@ -324,19 +330,16 @@ export async function getGenreStats(
 }
 
 /**
- * The genre counts, as SQL, so the stats page and the export of the same table
+ * The genre counts, as SQL, so the stats pages and the export of the same table
  * cannot drift apart. `null` means every genre rather than the handful a page
- * can show.
- */
-/**
- * @param stationId one station's plays, or null for every station's. The QueUp
- * archive is the main station's, so it counts for that station and for the
- * whole site, and for no other station.
+ * can show; [stationId] one station's plays or every station's; [plays] which
+ * history is counted (the archive has no stations).
  */
 export function genreStatsQuery(
   limit: number | null,
   period: StatsPeriod = ALL_TIME,
   stationId: string | null = null,
+  plays: GenrePlays = 'both',
 ): SQL {
   const range = periodRange(period);
   // Both histories are narrowed by the same window, on whichever column dates
@@ -347,10 +350,11 @@ export function genreStatsQuery(
         ? sql`and queue_items.started_at >= ${range.from} and queue_items.started_at < ${range.to}`
         : sql``,
       stationId === null ? sql`` : sql`and queue_items.station_id = ${stationId}`,
+      plays === 'archive' ? sql`and false` : sql``,
     ],
     sql` `,
   );
-  const archive = !archiveCountsFor(stationId)
+  const archive = plays === 'here'
     ? sql`where false`
     : range
       ? sql`where played_at >= ${range.from} and played_at < ${range.to}`

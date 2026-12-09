@@ -20,15 +20,6 @@ import {
  */
 export const MAIN_STATION_ID = '00000000-0000-4000-8000-000000000001';
 
-/**
- * Whether the QueUp archive counts toward a station's numbers. It is the main
- * station's own past, so it counts there and for the whole site (null), and
- * nowhere else.
- */
-export function archiveCountsFor(stationId: string | null): boolean {
-  return stationId === null || stationId === MAIN_STATION_ID;
-}
-
 /** Either the pool or an open transaction on it. */
 type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
 

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   HistoryEntry,
+  ArchiveStats,
   LegacyHistoryPage,
   PlaylistLibrary,
   StationMedia,
@@ -87,6 +88,15 @@ let playlistStatus = 200;
 const resolvedMediaId = '66666666-6666-4666-8666-666666666666';
 /** What `/api/history/legacy` answers. Empty by default, as an un-imported station is. */
 let legacyPage: LegacyHistoryPage = { entries: [], total: 0 };
+/** What `/api/archive/stats` answers. */
+const archiveStats: ArchiveStats = {
+  totals: { plays: 62_729, tracks: 42_344, people: 1_090, since: '2024-10-20T08:03:40.000Z' },
+  tracks: [],
+  jammers: [{ requesterName: 'queup-top', plays: 5, upvotes: 9, downvotes: 1, score: 8 }],
+  genres: { genres: [], coverage: { labelledTracks: 0, tracks: 0 } },
+  period: { year: null, month: null },
+  periods: [{ year: 2025, months: [1] }],
+};
 const stationHistory: HistoryEntry[] = [
   { ...profile.history[0]!, id: '55555555-5555-4555-8555-555555555555' },
 ];
@@ -104,6 +114,8 @@ beforeEach(() => {
         ? { me: listener, listenerCount: 1, tunedStation: { slug: 'main', name: 'DGG Radio' }, inQueue: false }
         : url.endsWith('/api/stations')
           ? { stations: [] }
+        : url.includes('/api/archive/stats')
+          ? archiveStats
         : url.includes('/api/history/legacy')
           ? legacyPage
           : url.includes('/api/history')
@@ -191,7 +203,7 @@ describe('which station the history and stats are about', () => {
   });
 });
 
-describe('the QueUp archive on the history page', () => {
+describe('the QueUp page', () => {
   const play = (id: string, title: string) => ({
     id,
     provider: 'youtube' as const,
@@ -208,149 +220,90 @@ describe('the QueUp archive on the history page', () => {
     downvotes: 1,
     skipped: false,
   });
+  const asked = (path: string) =>
+    vi.mocked(fetch).mock.calls.map(([input]) => String(input)).filter((url) => url.includes(path));
 
   beforeEach(() => {
+    window.history.replaceState({}, '', '/queup?section=history');
+  });
+
+  it('is not on the history page: that one is the stations here, with a link to it', async () => {
     window.history.replaceState({}, '', '/history');
-  });
-
-  /** Opens the archive tab, which is not the one the page starts on. */
-  async function openArchive() {
-    fireEvent.click(await screen.findByRole('tab', { name: /QueUp/ }));
-  }
-
-  it('starts on the station own history and keeps the archive in a second tab', async () => {
-    legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 47_982 };
-
     render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
 
-    const archiveTab = await screen.findByRole('tab', { name: /QueUp/ });
-    expect(screen.getByRole('tab', { name: /DGG Radio/ }).getAttribute('aria-selected')).toBe('true');
-    expect(archiveTab.getAttribute('aria-selected')).toBe('false');
-    await waitFor(() => expect(archiveTab.textContent).toContain('47,982'));
-    expect(screen.getByText(track.title)).toBeDefined();
-    expect(screen.queryByText('An Archived Track')).toBeNull();
-
-    fireEvent.click(archiveTab);
-
-    expect(screen.getByText('An Archived Track')).toBeDefined();
-    expect(screen.getByText('queup-name')).toBeDefined();
-    expect(screen.queryByText(track.title)).toBeNull();
-  });
-
-  it('offers no archive tab at all when nothing has been imported', async () => {
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-
-    expect(await screen.findByRole('heading', { name: 'History' })).toBeDefined();
-    await waitFor(() => expect(screen.getByText(track.title)).toBeDefined());
+    await screen.findByText(track.title);
     expect(screen.queryByRole('tab')).toBeNull();
+    expect(asked('/api/history/legacy')).toEqual([]);
+    expect(screen.getByRole('link', { name: 'Before, on QueUp' }).getAttribute('href')).toBe('/queup?section=history');
   });
 
-  it('numbers the pages, and asks for the one that was clicked', async () => {
+  it('opens on its overview, with the archive\'s own totals, and asks for no history until that tab', async () => {
+    window.history.replaceState({}, '', '/queup');
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
+
+    expect(await screen.findByRole('heading', { name: 'DGG Radio on QueUp' })).toBeDefined();
+    expect(await screen.findByText('62,729')).toBeDefined();
+    expect(asked('/api/archive/stats').length).toBeGreaterThan(0);
+    expect(asked('/api/history/legacy')).toEqual([]);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Requesters' }));
+    expect(screen.getByText('queup-top')).toBeDefined();
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+    await waitFor(() => expect(asked('/api/history/legacy').length).toBeGreaterThan(0));
+    expect(window.location.search).toBe('?section=history');
+  });
+
+  it('numbers the pages of its history, and asks for the one that was clicked', async () => {
     legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 120 };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-    await openArchive();
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
     // 120 archived plays at 50 a page.
-    expect(screen.getByRole('button', { name: 'Page 3' })).toBeDefined();
+    expect(await screen.findByRole('button', { name: 'Page 3' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Page 4' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
 
-    await waitFor(() =>
-      expect(
-        vi.mocked(fetch).mock.calls.some(([input]) =>
-          String(input).includes('/api/history/legacy?limit=50&page=2'),
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(asked('/api/history/legacy?limit=50&page=2').length).toBeGreaterThan(0));
+    await waitFor(() => expect(window.location.search).toBe('?section=history&page=2'));
   });
 
-  it('keeps the tab, the search and the page in a link somebody can send', async () => {
+  it('opens on the search and page a shared link names', async () => {
+    window.history.replaceState({}, '', '/queup?section=history&q=archived&page=2');
     legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 120 };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-    await openArchive();
-    fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
-    await waitFor(() => expect(window.location.search).toBe('?tab=queup&page=2'));
-  });
-
-  it('opens on the tab, search and page a shared link names', async () => {
-    window.history.replaceState({}, '', '/history?tab=queup&q=archived&page=2');
-    legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 120 };
-
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-
-    await waitFor(() =>
-      expect(
-        vi.mocked(fetch).mock.calls.some(([input]) =>
-          String(input).includes('/api/history/legacy?limit=50&page=2&q=archived'),
-        ),
-      ).toBe(true),
-    );
-    expect(screen.getByRole('tab', { name: /QueUp/ }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(asked('/api/history/legacy?limit=50&page=2&q=archived').length).toBeGreaterThan(0));
     expect(screen.getByLabelText<HTMLInputElement>('Search the history').value).toBe('archived');
   });
 
   it('falls back to the last page a search actually reaches', async () => {
-    window.history.replaceState({}, '', '/history?tab=queup&page=40');
+    window.history.replaceState({}, '', '/queup?section=history&page=40');
     legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 120 };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
     // 120 plays is three pages, so page 40 is nobody's page.
-    await waitFor(() => expect(window.location.search).toBe('?tab=queup&page=3'));
+    await waitFor(() => expect(window.location.search).toBe('?section=history&page=3'));
   });
 
-  it('searches both histories at once, and each tab counts its own matches', async () => {
-    legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 3 };
-
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-    await screen.findByRole('tab', { name: /QueUp/ });
-
-    fireEvent.change(screen.getByLabelText('Search the history'), {
-      target: { value: 'radiohead' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /Search/ }));
-
-    await waitFor(() => {
-      const searched = vi
-        .mocked(fetch)
-        .mock.calls.map(([input]) => String(input))
-        .filter((url) => url.includes('q=radiohead'));
-      expect(searched.some((url) => url.includes('/api/history?'))).toBe(true);
-      expect(searched.some((url) => url.includes('/api/history/legacy?'))).toBe(true);
-    });
-    expect(screen.getByRole('tab', { name: /QueUp/ }).textContent).toContain('3');
-  });
-
-  it('requests a track from either history through the station own queue', async () => {
+  it('requests an archived track through the station you are tuned to', async () => {
     legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 1 };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: `Add ${track.title} to your queue` }),
-    );
-    // Out of the station's queue, so they are told how to make it play.
-    await screen.findByText(`Added "${track.title}" to your queue. It plays once you Join queue on DGG Radio.`);
-
-    fireEvent.click(screen.getByRole('tab', { name: /QueUp/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Add An Archived Track to your queue' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add An Archived Track to your queue' }));
     await screen.findByText('Added "An Archived Track" to your queue. It plays once you Join queue on DGG Radio.');
 
     const queued = vi
       .mocked(fetch)
       .mock.calls.filter(([, init]) => init?.method === 'POST')
-      .map(([input, init]) => [String(input), init?.body]);
-    expect(queued).toEqual([
-      [`${API}/api/stations/main/queue`, JSON.stringify({ url: track.canonicalUrl })],
-      [`${API}/api/stations/main/queue/legacy/archived001`, undefined],
-    ]);
+      .map(([input]) => String(input));
+    expect(queued).toEqual([`${API}/api/stations/main/queue/legacy/archived001`]);
   });
 
-  it('narrows a history to a genre somebody clicked, and keeps it in the link', async () => {
+  it('narrows its history to a genre somebody clicked, and keeps it in the link', async () => {
     legacyPage = {
       entries: [
         {
@@ -374,25 +327,19 @@ describe('the QueUp archive on the history page', () => {
       total: 1,
     };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-    await openArchive();
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
     // A style is offered the same way a genre is: the distinction is Discogs'.
-    fireEvent.click(screen.getByRole('button', { name: 'Indie Rock' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Indie Rock' }));
 
-    await waitFor(() => expect(window.location.search).toBe('?tab=queup&genre=Indie+Rock'));
-    expect(
-      vi.mocked(fetch).mock.calls.some(([input]) =>
-        String(input).includes('genre=Indie+Rock'),
-      ),
-    ).toBe(true);
+    await waitFor(() => expect(window.location.search).toBe('?section=history&genre=Indie+Rock'));
+    expect(asked('genre=Indie+Rock').length).toBeGreaterThan(0);
   });
 
   it('saves an archived track by its archive id, because it has no media row yet', async () => {
     legacyPage = { entries: [play('archived001', 'An Archived Track')], total: 1 };
 
-    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
-    await openArchive();
+    render(<CommunityPage apiUrl={API} view="queup" />, { wrapper: ToastProvider });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save An Archived Track to a playlist' }));
     fireEvent.click(await screen.findByRole('checkbox'));

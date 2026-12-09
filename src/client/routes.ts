@@ -9,7 +9,7 @@ import { stationSlugFromPath } from './station';
  */
 export type AppRoute =
   | { view: 'station'; slug: string }
-  | { view: 'stations' | 'stats' | 'history' | 'playlists' | 'import' | 'profile' | 'track' | 'artist' | 'glorp' };
+  | { view: 'stations' | 'stats' | 'history' | 'queup' | 'playlists' | 'import' | 'profile' | 'track' | 'artist' | 'glorp' };
 
 export type AppView = AppRoute['view'];
 
@@ -20,6 +20,7 @@ const EXACT: Record<string, AppView> = {
   '/stations': 'stations',
   '/stats': 'stats',
   '/history': 'history',
+  '/queup': 'queup',
   '/playlists': 'playlists',
   '/playlists/import': 'import',
   '/glorp': 'glorp',
@@ -59,6 +60,8 @@ const TITLES: Record<AppView, string> = {
   stations: 'Stations · DGG Radio',
   stats: 'Stats · DGG Radio',
   history: 'History · DGG Radio',
+  // Names the station once it has loaded, as the three below do.
+  queup: 'On QueUp · DGG Radio',
   playlists: 'Playlists · DGG Radio',
   import: 'Import playlists · DGG Radio',
   glorp: 'In destiny.gg chat · DGG Radio',

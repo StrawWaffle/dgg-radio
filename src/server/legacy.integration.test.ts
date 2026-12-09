@@ -12,7 +12,7 @@ process.env.DGG_CLIENT_SECRET ??= 'test-secret';
 process.env.DGG_REDIRECT_URI ??= 'http://localhost:8787/api/auth/callback';
 process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 
-const { getLegacyStats, listLegacyHistory } = await import('./legacy');
+const { getArchiveStats, getLegacyStats, listLegacyHistory } = await import('./legacy');
 const schema = await import('./db/schema');
 const { legacyPlays, media } = schema;
 const connectionString = testConnectionString();
@@ -86,6 +86,21 @@ describe.skipIf(!connectionString)('the QueUp archive', () => {
     const [entry] = (await listLegacyHistory({ limit: 10 }, db)).entries;
 
     expect(entry).toMatchObject({ provider: 'soundcloud', canonicalUrl: null });
+  });
+
+  it('gives the QueUp page its own stats: totals, leaderboards and the months it has plays in', async () => {
+    await archive(5);
+
+    const stats = await getArchiveStats(undefined, db);
+
+    expect(stats.totals).toMatchObject({ plays: 5, tracks: 5, people: 3 });
+    expect(stats.periods).toEqual([{ year: 2025, months: [1] }]);
+    expect(stats.jammers).toHaveLength(3);
+    expect(stats.period).toEqual({ year: null, month: null });
+    // A month it has nothing in.
+    const empty = await getArchiveStats({ year: 2024, month: 5 }, db);
+    expect(empty.totals.plays).toBe(0);
+    expect(empty.periods).toEqual([{ year: 2025, months: [1] }]);
   });
 
   it('counts the archive by track and by the QueUp name that requested it', async () => {

@@ -15,6 +15,7 @@ import type {
   LegacyJammerStats,
   LegacyPlay,
   LegacyTrackStats,
+  ArchiveStats,
   StationUser,
   UserProfile,
   StationListing,
@@ -31,7 +32,7 @@ import { stationPath } from '../client/station';
 
 interface CommunityPageProps {
   apiUrl: string;
-  view: 'profile' | 'stats' | 'history';
+  view: 'profile' | 'stats' | 'history' | 'queup';
 }
 
 
@@ -426,43 +427,21 @@ function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string
   );
 }
 
-/** Which history a table on the stats page is about. */
-type StatsScope = 'station' | 'queup';
-
-/** Genre adds a third: the two counted together, stacked rather than summed. */
-type GenreScope = 'both' | StatsScope;
-
-/** The site's own history on the stats page: the station shown, or all of them. */
-function hereLabel(stats: CommunityStats): string {
-  return stats.station?.name ?? 'All stations';
-}
-
 /**
- * What the community plays, by genre.
- *
- * The two histories are counted separately and shown that way: they are
- * different sizes (the archive holds dggJams' years on QueUp), and one merged
- * bar would hide which of them a genre comes from. Reading them together is
- * still useful, which is what `Both` is for -- it stacks the two rather than
- * adding them into one anonymous number.
+ * What was played, by genre: the stations' plays on the stats page, the QueUp
+ * archive's on its own page. [plays] reads the count that page is about, and
+ * [historyHref] is where a genre leads (the history it was counted from).
  */
-function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityStats }) {
-  const [scope, setScope] = useState<GenreScope>('both');
-  const scopes: { scope: GenreScope; label: string }[] = [
-    { scope: 'both', label: 'Both' },
-    { scope: 'station', label: hereLabel(stats) },
-    { scope: 'queup', label: 'On QueUp' },
-  ];
-  // A genre opens the history it was counted in: this station's, or every one's.
-  const historyStation = `&station=${encodeURIComponent(stats.station?.slug ?? 'all')}`;
+function GenreSection({
+  genres,
+  plays,
+  historyHref,
+}: {
+  genres: GenreStats;
+  plays: (row: GenreCount) => number;
+  historyHref: (genre: string) => string;
+}) {
   if (genres.genres.length === 0) return null;
-
-  const plays = (row: GenreCount) =>
-    scope === 'station'
-      ? row.stationPlays
-      : scope === 'queup'
-        ? row.archivePlays
-        : row.stationPlays + row.archivePlays;
 
   const shown = genres.genres
     .filter((row) => plays(row) > 0)
@@ -480,36 +459,16 @@ function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityS
         </span>
       </div>
 
-      <div className="stats-scope" role="group" aria-label="Which history">
-        {scopes.map((option) => (
-          <button
-            key={option.scope}
-            type="button"
-            className={scope === option.scope ? 'is-active' : undefined}
-            aria-pressed={scope === option.scope}
-            onClick={() => setScope(option.scope)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-
       {shown.length === 0 ? (
         <p className="community-empty">Nothing labelled has played there yet.</p>
       ) : (
         <ol className="genre-chart">
           {shown.map((row) => {
             const total = plays(row);
-            const width = (total / largest) * 100;
-            const stationShare = total > 0 ? (row.stationPlays / total) * 100 : 0;
             return (
               <li key={row.genre}>
                 <span className="genre-name">
-                  <a
-                    href={sitePath(`/history?genre=${encodeURIComponent(row.genre)}${historyStation}${scope === 'queup' ? '&tab=queup' : ''}`)}
-                  >
-                    {row.genre}
-                  </a>
+                  <a href={historyHref(row.genre)}>{row.genre}</a>
                   {row.sources.map((source) => (
                     <span
                       key={source}
@@ -525,16 +484,9 @@ function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityS
                   ))}
                 </span>
                 <span className="genre-bar" aria-hidden="true">
-                  <span className="genre-bar-fill" style={{ width: `${width}%` }}>
-                    {scope === 'both' && <span className="genre-bar-station" style={{ width: `${stationShare}%` }} />}
-                  </span>
+                  <span className="genre-bar-fill" style={{ width: `${(total / largest) * 100}%` }} />
                 </span>
-                <span className="genre-plays">
-                  {total.toLocaleString()}
-                  {scope === 'both' && row.stationPlays > 0 && (
-                    <small> · {row.stationPlays.toLocaleString()} here</small>
-                  )}
-                </span>
+                <span className="genre-plays">{total.toLocaleString()}</span>
               </li>
             );
           })}
@@ -550,44 +502,6 @@ function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityS
       </p>
       <GenreCredit shown />
     </section>
-  );
-}
-
-/**
- * The station's own numbers, or the QueUp years it inherited. Offered per table
- * rather than once for the page, because the two are answers to different
- * questions and somebody comparing them wants one of each on screen.
- */
-function ScopeToggle({
-  scope,
-  hasArchive,
-  here,
-  onScope,
-}: {
-  scope: StatsScope;
-  hasArchive: boolean;
-  /** What the site's own history is called: the station shown, or every one. */
-  here: string;
-  onScope: (scope: StatsScope) => void;
-}) {
-  if (!hasArchive) return null;
-  return (
-    <div className="stats-scope" role="group" aria-label="Which history">
-      {[
-        { scope: 'station' as const, label: here },
-        { scope: 'queup' as const, label: 'On QueUp' },
-      ].map((option) => (
-        <button
-          key={option.scope}
-          type="button"
-          className={scope === option.scope ? 'is-active' : undefined}
-          aria-pressed={scope === option.scope}
-          onClick={() => onScope(option.scope)}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -819,7 +733,7 @@ function PeriodPicker({
   onPeriod,
 }: {
   periods: AvailablePeriod[];
-  state: StatsState;
+  state: { year: number | null; month: number | null };
   onPeriod: (period: { year: number | null; month: number | null }) => void;
 }) {
   if (periods.length === 0) return null;
@@ -880,7 +794,7 @@ function PeriodPicker({
  * The period picker's rows, held open while the stats load, so the tabs and
  * the numbers below don't move down when the picker comes.
  */
-function PeriodPlaceholder({ state }: { state: StatsState }) {
+function PeriodPlaceholder({ state }: { state: { year: number | null; month: number | null } }) {
   return (
     <div className="stats-period" aria-hidden="true">
       <div className="stats-period-row">
@@ -908,14 +822,6 @@ function OverviewSection({ stats }: { stats: CommunityStats }) {
         <div><dt>Tracks played</dt><dd>{stats.totals.tracksPlayed}</dd></div>
         <div><dt>Votes cast</dt><dd>{stats.totals.votes}</dd></div>
       </dl>
-
-      {stats.legacy.totals.plays > 0 && (
-        <dl className="stat-strip stat-strip-legacy">
-          <div><dt>QueUp plays</dt><dd>{stats.legacy.totals.plays.toLocaleString()}</dd></div>
-          <div><dt>QueUp tracks</dt><dd>{stats.legacy.totals.tracks.toLocaleString()}</dd></div>
-          <div><dt>QueUp requesters</dt><dd>{stats.legacy.totals.people.toLocaleString()}</dd></div>
-        </dl>
-      )}
 
       <section className="community-section">
         <div className="community-section-heading">
@@ -947,19 +853,13 @@ function OverviewSection({ stats }: { stats: CommunityStats }) {
 }
 
 function TracksSection({ stats }: { stats: CommunityStats }) {
-  const [scope, setScope] = useState<StatsScope>('station');
-  const hasArchive = stats.legacy.totals.plays > 0;
-
   return (
     <section className="community-section">
       <div className="community-section-heading">
         <h2>Top Played</h2>
         <span>Times a track reached the player, then its score</span>
       </div>
-      <ScopeToggle scope={scope} hasArchive={hasArchive} here={hereLabel(stats)} onScope={setScope} />
-      {scope === 'queup' ? (
-        <LegacyTrackTable tracks={stats.legacy.tracks} />
-      ) : stats.tracks.length ? (
+      {stats.tracks.length ? (
         <div className="community-table-wrap">
           <table className="community-table track-table">
             <thead><tr><th>#</th><th>Track</th><th>Plays</th><th>Up</th><th>Down</th><th>Score</th></tr></thead>
@@ -1013,16 +913,10 @@ function TracksSection({ stats }: { stats: CommunityStats }) {
 }
 
 function JammersSection({ stats }: { stats: CommunityStats }) {
-  const [scope, setScope] = useState<StatsScope>('station');
-  const hasArchive = stats.legacy.totals.plays > 0;
-
   return (
     <section className="community-section">
       <div className="community-section-heading"><h2>Top Jammers</h2><span>Score, then number of plays</span></div>
-      <ScopeToggle scope={scope} hasArchive={hasArchive} here={hereLabel(stats)} onScope={setScope} />
-      {scope === 'queup' ? (
-        <LegacyJammerTable jammers={stats.legacy.jammers} />
-      ) : stats.jammers.length ? (
+      {stats.jammers.length ? (
         <div className="community-table-wrap">
           <table className="community-table jammer-table">
             <thead><tr><th>#</th><th>Jammer</th><th>Plays</th><th>Up</th><th>Down</th><th>Score</th></tr></thead>
@@ -1117,7 +1011,8 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
         <h1>Stats</h1>
         <p>
           {stats?.station ? `${stats.station.name} · ` : 'Every station · '}
-          {periodLabel(state)} · votes received on tracks that reached the player.
+          {periodLabel(state)} · votes received on tracks that reached the player.{' '}
+          <a href={sitePath('/queup')}>Before, on QueUp</a>
         </p>
         <StationPicker stations={stations} value={station} onChange={(next) => go({ station: next })} />
       </header>
@@ -1161,7 +1056,14 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
         ) : state.section === 'jammers' ? (
           <JammersSection stats={stats} />
         ) : (
-          <GenreSection genres={stats.genres} stats={stats} />
+          <GenreSection
+            genres={stats.genres}
+            plays={(row) => row.stationPlays}
+            historyHref={(genre) =>
+              // A genre opens the history it was counted in: this station's, or every one's.
+              sitePath(`/history?genre=${encodeURIComponent(genre)}&station=${encodeURIComponent(stats.station?.slug ?? 'all')}`)
+            }
+          />
         )}
       </div>
     </>
@@ -1170,8 +1072,6 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
 
 const HISTORY_PAGE = 50;
 
-type HistoryTab = 'station' | 'queup';
-
 /**
  * Which history, what was searched for, and which page of it. It lives in the
  * address bar rather than only in the component, so that what somebody is
@@ -1179,7 +1079,6 @@ type HistoryTab = 'station' | 'queup';
  * paged by number rather than walked by a cursor.
  */
 interface HistoryState {
-  tab: HistoryTab;
   search: string;
   genre: string;
   page: number;
@@ -1187,13 +1086,12 @@ interface HistoryState {
   station: string | null | undefined;
 }
 
-const START: HistoryState = { tab: 'station', search: '', genre: '', page: 1, station: undefined };
+const START: HistoryState = { search: '', genre: '', page: 1, station: undefined };
 
 function readHistoryState(): HistoryState {
   const params = new URLSearchParams(window.location.search);
   const page = Number(params.get('page'));
   return {
-    tab: params.get('tab') === 'queup' ? 'queup' : 'station',
     search: params.get('q')?.trim() ?? '',
     genre: params.get('genre')?.trim() ?? '',
     page: Number.isInteger(page) && page > 0 ? page : 1,
@@ -1204,7 +1102,6 @@ function readHistoryState(): HistoryState {
 /** Only what differs from the default, so an unfiltered history has a clean URL. */
 function historyQuery(state: HistoryState): string {
   const params = new URLSearchParams();
-  if (state.tab === 'queup') params.set('tab', 'queup');
   if (state.search) params.set('q', state.search);
   if (state.genre) params.set('genre', state.genre);
   if (state.page > 1) params.set('page', String(state.page));
@@ -1474,98 +1371,15 @@ function LegacyHistory({
   );
 }
 
-function HistoryView({ apiUrl }: { apiUrl: string }) {
-  const tuned = useTunedStation(apiUrl);
-  const stations = useStations(apiUrl);
-  const [state, setState] = useState<HistoryState>(START);
-  // The address bar is only readable once this is running in a browser, and the
-  // page is server-rendered before that.
-  const [ready, setReady] = useState(false);
-  const [typed, setTyped] = useState('');
+/**
+ * Requesting a track from a list of ones already played, through the station's
+ * ordinary path, with the answer as a notice. Shared by the history and the
+ * QueUp page.
+ */
+function useRequestFromHistory(apiUrl: string, tuned: TunedStation) {
   const [queueing, setQueueing] = useState<string | null>(null);
   const toast = useToast();
 
-  useEffect(() => {
-    const fromUrl = () => {
-      const read = readHistoryState();
-      setState(read);
-      setTyped(read.search);
-      setReady(true);
-    };
-    fromUrl();
-    // Back and forward move between pages and searches, as they would on any
-    // other list somebody is reading.
-    window.addEventListener('popstate', fromUrl);
-    return () => window.removeEventListener('popstate', fromUrl);
-  }, []);
-
-  /** Every change to what is shown goes through here, and through the URL. */
-  const go = (change: Partial<HistoryState>) => {
-    setState((current) => {
-      // A different tab or a different search is a different list, so it starts
-      // at the top of it rather than at whatever page number was left over.
-      const next = { ...current, page: 1, ...change };
-      window.history.pushState(null, '', historyQuery(next));
-      return next;
-    });
-  };
-
-  // The station the address names, every station, or yours once that's known.
-  const shown = shownStation(state.station, tuned);
-  const known = ready && shown !== undefined;
-  // The archive is the main station's past, so another station has none.
-  const archiveHere = shown === null || shown === MAIN_STATION_SLUG;
-  const shownName = shown ? stationName(stations, shown, tuned) : null;
-  const mainName = stationName(stations, MAIN_STATION_SLUG, tuned);
-  const station = useHistoryFeed<HistoryEntry>(
-    apiUrl,
-    '/api/history',
-    state.search,
-    state.genre,
-    state.tab === 'station' ? state.page : 1,
-    'The history could not be read.',
-    known,
-    shown ?? null,
-  );
-  const archive = useHistoryFeed<LegacyPlay>(
-    apiUrl,
-    '/api/history/legacy',
-    state.search,
-    state.genre,
-    state.tab === 'queup' ? state.page : 1,
-    'The QueUp archive could not be read.',
-    known && archiveHere,
-    shown ?? null,
-  );
-
-  // One library across both tabs, so a track saved out of the archive shows as
-  // saved in the station's own history too.
-  const library = usePlaylistLibrary(apiUrl, [
-    ...station.entries.map(({ media }) => media.id),
-    ...archive.entries.flatMap((entry) => (entry.mediaId ? [entry.mediaId] : [])),
-  ]);
-
-  // A station nobody has imported into has no second list, and offering an empty
-  // tab would be explaining an absence rather than showing anything. A search
-  // the archive does not match still leaves the tab there, saying zero.
-  const narrowed = Boolean(state.search || state.genre);
-  // While the archive is still loading, its tab is assumed to be there (the
-  // main station has one), so the page doesn't move when it arrives.
-  const hasArchive = archiveHere && (archive.loading || archive.total > 0 || narrowed);
-  const active = hasArchive ? state.tab : 'station';
-  const showing = active === 'station' ? station : archive;
-  const total = showing.total;
-
-  // A shared link can name a page that a later search no longer reaches. Only
-  // once the count has actually arrived, or this would send every link to page
-  // one on the way past zero.
-  useEffect(() => {
-    if (showing.loading) return;
-    const pageCount = Math.max(1, Math.ceil(total / HISTORY_PAGE));
-    if (state.page > pageCount) go({ page: pageCount });
-  }, [showing.loading, total, state.page]);
-
-  /** Requesting a track from either history, through the station's ordinary path. */
   async function queue(id: string, title: string, next: boolean, request: { path: string; body?: unknown }) {
     setQueueing(id);
     try {
@@ -1587,80 +1401,139 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
     }
   }
 
-  function submitSearch(event: SubmitEvent) {
-    event.preventDefault();
-    go({ search: typed.trim() });
-  }
+  return { queueing, queue };
+}
+
+/** The search box over a history: typed text, submitted into the address. */
+function HistorySearch({
+  typed,
+  search,
+  onType,
+  onSearch,
+}: {
+  typed: string;
+  search: string;
+  onType: (text: string) => void;
+  onSearch: (search: string) => void;
+}) {
+  return (
+    <form
+      className="history-search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSearch(typed.trim());
+      }}
+    >
+      <input
+        value={typed}
+        maxLength={80}
+        placeholder="Search by track, artist, or who requested it"
+        aria-label="Search the history"
+        onChange={(event) => onType(event.currentTarget.value)}
+      />
+      <button type="submit"><Search size={15} /> Search</button>
+      {search && (
+        <button
+          type="button"
+          onClick={() => {
+            onType('');
+            onSearch('');
+          }}
+        >
+          Clear
+        </button>
+      )}
+    </form>
+  );
+}
+
+function GenreFilter({ genre, onClear }: { genre: string; onClear: () => void }) {
+  if (!genre) return null;
+  return (
+    <p className="history-genre-filter">
+      Only <strong>{genre}</strong>
+      <button type="button" aria-label={`Stop showing only ${genre}`} onClick={onClear}>
+        <X size={13} />
+      </button>
+    </p>
+  );
+}
+
+/** A shared link can name a page a later search no longer reaches: back to the last one, once the count is in. */
+function useLastReachablePage(loading: boolean, total: number, page: number, go: (change: { page: number }) => void) {
+  useEffect(() => {
+    if (loading) return;
+    const pageCount = Math.max(1, Math.ceil(total / HISTORY_PAGE));
+    if (page > pageCount) go({ page: pageCount });
+  }, [loading, total, page]);
+}
+
+function HistoryView({ apiUrl }: { apiUrl: string }) {
+  const tuned = useTunedStation(apiUrl);
+  const stations = useStations(apiUrl);
+  const [state, setState] = useState<HistoryState>(START);
+  // The address bar is only readable once this is running in a browser, and the
+  // page is server-rendered before that.
+  const [ready, setReady] = useState(false);
+  const [typed, setTyped] = useState('');
+  const { queueing, queue } = useRequestFromHistory(apiUrl, tuned);
+
+  useEffect(() => {
+    const fromUrl = () => {
+      const read = readHistoryState();
+      setState(read);
+      setTyped(read.search);
+      setReady(true);
+    };
+    fromUrl();
+    // Back and forward move between pages and searches, as they would on any
+    // other list somebody is reading.
+    window.addEventListener('popstate', fromUrl);
+    return () => window.removeEventListener('popstate', fromUrl);
+  }, []);
+
+  /** Every change to what is shown goes through here, and through the URL. */
+  const go = (change: Partial<HistoryState>) => {
+    setState((current) => {
+      // A different search is a different list, so it starts at the top of it
+      // rather than at whatever page number was left over.
+      const next = { ...current, page: 1, ...change };
+      window.history.pushState(null, '', historyQuery(next));
+      return next;
+    });
+  };
+
+  // The station the address names, every station, or yours once that's known.
+  const shown = shownStation(state.station, tuned);
+  const shownName = shown ? stationName(stations, shown, tuned) : null;
+  const history = useHistoryFeed<HistoryEntry>(
+    apiUrl,
+    '/api/history',
+    state.search,
+    state.genre,
+    state.page,
+    'The history could not be read.',
+    ready && shown !== undefined,
+    shown ?? null,
+  );
+  const library = usePlaylistLibrary(apiUrl, history.entries.map(({ media }) => media.id));
+  const narrowed = Boolean(state.search || state.genre);
+  useLastReachablePage(history.loading, history.total, state.page, go);
 
   return (
     <>
       <header className="community-title">
         <h1>History</h1>
         <p>
-          {active === 'station'
-            ? `The latest completed and skipped tracks${shownName ? ` on ${shownName}` : shown === null ? ' on every station' : ''}, newest first.`
-            : `What ${mainName} played on QueUp before it moved here. The names are QueUp names.`}
+          The latest completed and skipped tracks
+          {shownName ? ` on ${shownName}` : shown === null ? ' on every station' : ''}, newest first.{' '}
+          <a href={sitePath('/queup?section=history')}>Before, on QueUp</a>
         </p>
         <StationPicker stations={stations} value={shown} onChange={(next) => go({ station: next })} />
       </header>
 
-      <form className="history-search" onSubmit={submitSearch}>
-        <input
-          value={typed}
-          maxLength={80}
-          placeholder="Search by track, artist, or who requested it"
-          aria-label="Search the history"
-          onChange={(event) => setTyped(event.currentTarget.value)}
-        />
-        <button type="submit"><Search size={15} /> Search</button>
-        {state.search && (
-          <button
-            type="button"
-            onClick={() => {
-              setTyped('');
-              go({ search: '' });
-            }}
-          >
-            Clear
-          </button>
-        )}
-      </form>
-
-      {state.genre && (
-        <p className="history-genre-filter">
-          Only <strong>{state.genre}</strong>
-          <button type="button" aria-label={`Stop showing only ${state.genre}`} onClick={() => go({ genre: '' })}>
-            <X size={13} />
-          </button>
-        </p>
-      )}
-
-      {hasArchive && (
-        <div className="history-tabs" role="tablist" aria-label="Which history">
-          <button
-            type="button"
-            role="tab"
-            id="history-tab-station"
-            aria-selected={active === 'station'}
-            aria-controls="history-panel-station"
-            className={active === 'station' ? 'is-active' : undefined}
-            onClick={() => go({ tab: 'station' })}
-          >
-            {shown === null ? 'All stations' : shownName ?? 'Here'} <small>{station.total.toLocaleString()}</small>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="history-tab-queup"
-            aria-selected={active === 'queup'}
-            aria-controls="history-panel-queup"
-            className={active === 'queup' ? 'is-active' : undefined}
-            onClick={() => go({ tab: 'queup' })}
-          >
-            On QueUp <small>{archive.loading ? '' : archive.total.toLocaleString()}</small>
-          </button>
-        </div>
-      )}
+      <HistorySearch typed={typed} search={state.search} onType={setTyped} onSearch={(search) => go({ search })} />
+      <GenreFilter genre={state.genre} onClear={() => go({ genre: '' })} />
 
       {library.error && (
         <p className="community-error" role="alert">
@@ -1668,59 +1541,265 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
         </p>
       )}
 
-      {active === 'station' ? (
-        <section
-          className={`community-section history-section${station.loading && station.entries.length === 0 ? ' is-loading' : ''}`}
-          role={hasArchive ? 'tabpanel' : undefined}
-          id="history-panel-station"
-          aria-labelledby={hasArchive ? 'history-tab-station' : undefined}
-        >
-          {station.error ? (
-            <p className="community-error" role="alert">{station.error}</p>
-          ) : (
-            <>
-              <HistoryTable
-                entries={station.entries}
-                showRequester
-                showStation={shown === null}
+      <section
+        className={`community-section history-section${history.loading && history.entries.length === 0 ? ' is-loading' : ''}`}
+      >
+        {history.error ? (
+          <p className="community-error" role="alert">{history.error}</p>
+        ) : (
+          <>
+            <HistoryTable
+              entries={history.entries}
+              showRequester
+              showStation={shown === null}
+              library={library}
+              queueing={queueing}
+              onSelectGenre={(genre) => go({ genre })}
+              empty={narrowed ? `No track ${shown === null ? 'any station' : shownName ?? 'this station'} has played matches that.` : undefined}
+              onQueue={(entry, next) =>
+                void queue(entry.id, entry.media.title, next, {
+                  path: `/api/stations/${tuned.station.slug}/queue`,
+                  body: { url: entry.media.canonicalUrl },
+                })
+              }
+            />
+            <GenreCredit shown={history.entries.some((entry) => entry.genres)} />
+          </>
+        )}
+      </section>
+
+      <Pager page={state.page} total={history.total} onPage={(page) => go({ page })} />
+    </>
+  );
+}
+
+const ARCHIVE_SECTIONS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'tracks', label: 'Tracks' },
+  { id: 'requesters', label: 'Requesters' },
+  { id: 'genres', label: 'Genres' },
+  { id: 'history', label: 'History' },
+] as const;
+
+type ArchiveSection = (typeof ARCHIVE_SECTIONS)[number]['id'];
+
+/** The QueUp page's place, in the address so it can be sent: a section, a period, and the history's search and page. */
+interface ArchiveState {
+  section: ArchiveSection;
+  year: number | null;
+  month: number | null;
+  search: string;
+  genre: string;
+  page: number;
+}
+
+const ARCHIVE_START: ArchiveState = { section: 'overview', year: null, month: null, search: '', genre: '', page: 1 };
+
+function readArchiveState(): ArchiveState {
+  const params = new URLSearchParams(window.location.search);
+  const section = params.get('section');
+  const year = Number(params.get('year'));
+  const month = Number(params.get('month'));
+  const page = Number(params.get('page'));
+  return {
+    section: ARCHIVE_SECTIONS.some((entry) => entry.id === section) ? (section as ArchiveSection) : 'overview',
+    year: Number.isInteger(year) && year > 0 ? year : null,
+    month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : null,
+    search: params.get('q')?.trim() ?? '',
+    genre: params.get('genre')?.trim() ?? '',
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  };
+}
+
+function archiveQuery(state: ArchiveState): string {
+  const params = new URLSearchParams();
+  if (state.section !== 'overview') params.set('section', state.section);
+  if (state.year) params.set('year', String(state.year));
+  if (state.year && state.month) params.set('month', String(state.month));
+  if (state.search) params.set('q', state.search);
+  if (state.genre) params.set('genre', state.genre);
+  if (state.page > 1) params.set('page', String(state.page));
+  const query = params.toString();
+  return query ? `?${query}` : window.location.pathname;
+}
+
+/**
+ * dggJams' years on QueUp, on a page of their own rather than mixed into the
+ * stats and history of the stations here: its requesters are QueUp names with
+ * no account behind them and its votes were cast on QueUp, so its leaderboards
+ * answer a different question. The period applies to the stats; the history is
+ * searched and paged like the stations' own.
+ */
+function ArchiveView({ apiUrl }: { apiUrl: string }) {
+  const tuned = useTunedStation(apiUrl);
+  const stations = useStations(apiUrl);
+  const [state, setState] = useState<ArchiveState>(ARCHIVE_START);
+  const [ready, setReady] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [stats, setStats] = useState<ArchiveStats | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { queueing, queue } = useRequestFromHistory(apiUrl, tuned);
+
+  useEffect(() => {
+    const fromUrl = () => {
+      const read = readArchiveState();
+      setState(read);
+      setTyped(read.search);
+      setReady(true);
+    };
+    fromUrl();
+    window.addEventListener('popstate', fromUrl);
+    return () => window.removeEventListener('popstate', fromUrl);
+  }, []);
+
+  const go = (change: Partial<ArchiveState>) => {
+    setState((current) => {
+      // A new search or genre starts the list at its top; a section or a period keeps it.
+      const next = { ...current, ...('search' in change || 'genre' in change ? { page: 1 } : {}), ...change };
+      window.history.pushState(null, '', archiveQuery(next));
+      return next;
+    });
+  };
+
+  const { year, month } = state;
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    const query = new URLSearchParams();
+    if (year) query.set('year', String(year));
+    if (year && month) query.set('month', String(month));
+    void fetch(`${apiUrl}/api/archive/stats?${query}`)
+      .then((response) => {
+        if (!response.ok) throw new Error('The QueUp archive could not be read.');
+        return response.json() as Promise<ArchiveStats>;
+      })
+      .then((answer) => {
+        if (cancelled) return;
+        setStats(answer);
+        setError(null);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : 'The QueUp archive could not be read.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiUrl, ready, year, month]);
+
+  const history = useHistoryFeed<LegacyPlay>(
+    apiUrl,
+    '/api/history/legacy',
+    state.search,
+    state.genre,
+    state.page,
+    'The QueUp archive could not be read.',
+    ready && state.section === 'history',
+  );
+  const library = usePlaylistLibrary(apiUrl, history.entries.flatMap((entry) => (entry.mediaId ? [entry.mediaId] : [])));
+  const narrowed = Boolean(state.search || state.genre);
+  useLastReachablePage(history.loading || state.section !== 'history', history.total, state.page, go);
+  const mainName = stationName(stations, MAIN_STATION_SLUG, tuned);
+  useEffect(() => {
+    if (stations) document.title = `${mainName} on QueUp · DGG Radio`;
+  }, [stations, mainName]);
+
+  return (
+    <>
+      <header className="community-title">
+        <h1>{mainName} on QueUp</h1>
+        <p>
+          What {mainName} played on QueUp before it moved here
+          {stats?.totals.since ? `, from ${formatDate(stats.totals.since)}` : ''}. The names are QueUp names, and
+          the votes were cast there, so none of it counts in the stats or profiles here.
+        </p>
+      </header>
+
+      {state.section !== 'history' &&
+        (stats ? (
+          <PeriodPicker periods={stats.periods} state={state} onPeriod={(period) => go(period)} />
+        ) : (
+          <PeriodPlaceholder state={state} />
+        ))}
+
+      <div className="history-tabs" role="tablist" aria-label="Which part">
+        {ARCHIVE_SECTIONS.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            role="tab"
+            id={`archive-tab-${section.id}`}
+            aria-selected={state.section === section.id}
+            aria-controls="archive-panel"
+            className={state.section === section.id ? 'is-active' : undefined}
+            onClick={() => go({ section: section.id })}
+          >
+            {section.label}
+          </button>
+        ))}
+      </div>
+
+      <div id="archive-panel" role="tabpanel" aria-labelledby={`archive-tab-${state.section}`}>
+        {state.section === 'history' ? (
+          <>
+            <HistorySearch typed={typed} search={state.search} onType={setTyped} onSearch={(search) => go({ search })} />
+            <GenreFilter genre={state.genre} onClear={() => go({ genre: '' })} />
+            {library.error && (
+              <p className="community-error" role="alert">
+                {library.error} Saving to a playlist is unavailable.
+              </p>
+            )}
+            <section
+              className={`community-section history-section legacy-section${history.loading && history.entries.length === 0 ? ' is-loading' : ''}`}
+            >
+              <LegacyHistory
+                archive={history}
                 library={library}
                 queueing={queueing}
                 onSelectGenre={(genre) => go({ genre })}
-                empty={narrowed ? `No track ${shown === null ? 'any station' : shownName ?? 'this station'} has played matches that.` : undefined}
+                empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
                 onQueue={(entry, next) =>
-                  void queue(entry.id, entry.media.title, next, {
-                    path: `/api/stations/${tuned.station.slug}/queue`,
-                    body: { url: entry.media.canonicalUrl },
+                  void queue(entry.id, entry.title, next, {
+                    path: `/api/stations/${tuned.station.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
                   })
                 }
               />
-              <GenreCredit shown={station.entries.some((entry) => entry.genres)} />
-            </>
-          )}
-        </section>
-      ) : (
-        <section
-          className={`community-section history-section legacy-section${archive.loading && archive.entries.length === 0 ? ' is-loading' : ''}`}
-          role="tabpanel"
-          id="history-panel-queup"
-          aria-labelledby="history-tab-queup"
-        >
-          <LegacyHistory
-            archive={archive}
-            library={library}
-            queueing={queueing}
-            onSelectGenre={(genre) => go({ genre })}
-            empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
-            onQueue={(entry, next) =>
-              void queue(entry.id, entry.title, next, {
-                path: `/api/stations/${tuned.station.slug}/queue/legacy/${encodeURIComponent(entry.id)}`,
-              })
-            }
+            </section>
+            <Pager page={state.page} total={history.total} onPage={(page) => go({ page })} />
+          </>
+        ) : error ? (
+          <p className="community-error" role="alert">{error}</p>
+        ) : !stats ? (
+          <p className="community-loading">Loading...</p>
+        ) : state.section === 'overview' ? (
+          <dl className="stat-strip">
+            <div><dt>Plays</dt><dd>{stats.totals.plays.toLocaleString()}</dd></div>
+            <div><dt>Tracks</dt><dd>{stats.totals.tracks.toLocaleString()}</dd></div>
+            <div><dt>Requesters</dt><dd>{stats.totals.people.toLocaleString()}</dd></div>
+          </dl>
+        ) : state.section === 'tracks' ? (
+          <section className="community-section">
+            <div className="community-section-heading">
+              <h2>Top Played</h2>
+              <span>Times a track played, then its score</span>
+            </div>
+            <LegacyTrackTable tracks={stats.tracks} />
+          </section>
+        ) : state.section === 'requesters' ? (
+          <section className="community-section">
+            <div className="community-section-heading">
+              <h2>Top Requesters</h2>
+              <span>QueUp names: score, then number of plays</span>
+            </div>
+            <LegacyJammerTable jammers={stats.jammers} />
+          </section>
+        ) : (
+          <GenreSection
+            genres={stats.genres}
+            plays={(row) => row.archivePlays}
+            historyHref={(genre) => sitePath(`/queup?section=history&genre=${encodeURIComponent(genre)}`)}
           />
-        </section>
-      )}
-
-      <Pager page={state.page} total={total} onPage={(page) => go({ page })} />
+        )}
+      </div>
     </>
   );
 }
@@ -1767,6 +1846,8 @@ export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
       <main className="community-main">
         {view === 'history' ? (
           <HistoryView apiUrl={apiUrl} />
+        ) : view === 'queup' ? (
+          <ArchiveView apiUrl={apiUrl} />
         ) : view === 'stats' ? (
           <StatsView apiUrl={apiUrl} />
         ) : error ? (

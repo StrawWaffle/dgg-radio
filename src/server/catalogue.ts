@@ -81,23 +81,29 @@ function toPlay(row: PlayRow): TrackPlay {
 }
 
 /**
- * Other tracks worth offering, by plays across both histories. Used for both
- * "more from this channel" and "more in this genre", which differ only in what
- * they match on.
+ * Other tracks worth offering, most played first across every station and the
+ * archive: the channel or the genre decides which tracks, plays only their order.
+ * Used for both "more from this channel" and "more in this genre", which differ
+ * only in what they match on. Plays are counted for the candidates alone, not
+ * for both whole histories.
  */
 function relatedQuery(match: ReturnType<typeof sql>, exclude: string) {
   return sql`
     with candidates as (${match}),
+    keys as (select distinct provider, provider_media_id from candidates),
     plays as (
       select media.provider, media.provider_media_id, count(*)::int as plays
-      from queue_items
-      join media on media.id = queue_items.media_id
+      from keys
+      join media on media.provider = keys.provider and media.provider_media_id = keys.provider_media_id
+      join queue_items on queue_items.media_id = media.id
       where queue_items.status in ('played', 'skipped')
       group by media.provider, media.provider_media_id
       union all
-      select provider, provider_media_id, count(*)::int
-      from legacy_plays
-      group by provider, provider_media_id
+      select legacy_plays.provider, legacy_plays.provider_media_id, count(*)::int
+      from keys
+      join legacy_plays
+        on legacy_plays.provider = keys.provider and legacy_plays.provider_media_id = keys.provider_media_id
+      group by legacy_plays.provider, legacy_plays.provider_media_id
     )
     select
       candidates.provider,
