@@ -2,15 +2,19 @@
 
 `public/card/radio-card.js` is DGG Radio's player card: the dot-matrix display
 of what the station plays, the room's next track under it (prefs `nextLine`
-false hides it), its votes, saving to playlists, the Queue panel (search, add,
-up next in the room, your queue, join or leave the rotation), the station
+false hides it), its votes, saving to playlists, the Queue panel (tabs for up
+next in the room, your queue with the search, and what played before), the station
 picker, and the controls of a station tab opened from it (play, pause, volume,
 snooze, Skip my song, by window-mode messages; see
 [listen-embed.md](listen-embed.md#window-mode-controlling-the-station-page-from-the-tab-that-opened-it)).
 
-The Queue panel puts Up next before Your queue, as the station page does, and
-side by side once the panel is 44rem wide. Each folds to its heading (prefs
-`foldNext`, `foldYours`). A listener in the rotation sees their place and
+The Queue panel has the Glorp app's three tabs: Up next (the room's queue),
+Your queue (the search, joining or leaving the rotation, your tracks) and
+Played before (DGG Radio's public `GET /api/history`, 20 a page with "Older",
+asked for only while that tab shows and again when the track on air changes;
+the track on air is left out, and each row can be added again). The tab last
+picked is kept (prefs `queueTab`); the next line opens Up next. Arrows, Home
+and End move between the tabs. A listener in the rotation sees their place and
 roughly how long until their turn (`radioMyTurn`): what's left of the track on
 air and the tracks ahead, leaving out those whose turn is being passed over;
 it counts down with the card's clock and comes from the snapshot alone, so it

@@ -112,6 +112,7 @@ test('the Queue: words search, a link adds to your queue, join the rotation', as
   card.card.querySelector('.dgr-queue').click();
   const panel = card.panel;
   assert.strictEqual(panel.hidden, false, 'open');
+  panel.querySelector('#dgr-tab-mine').click();
   const input = panel.querySelector('#dgr-add');
   input.value = 'paper lanterns';
   panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
@@ -123,9 +124,6 @@ test('the Queue: words search, a link adds to your queue, join the rotation', as
   await settle();
   assert.deepStrictEqual(server.calls.find((c) => c[1] === '/api/stations/main/queue'), ['POST', '/api/stations/main/queue', { url: 'https://youtu.be/a' }]);
   assert.match(panel.querySelector('.dgr-yours').textContent, /Mine/);
-  // The room's queue comes before your own, as on the station's page.
-  assert(panel.querySelector('.dgr-next').compareDocumentPosition(panel.querySelector('.dgr-yours')) & Node.DOCUMENT_POSITION_FOLLOWING, 'Up next above Your queue');
-  assert.match(panel.querySelector('.dgr-next').textContent, /Up next/);
   [...panel.querySelectorAll('.dgr-yours button')].find((b) => /Join queue/.test(b.textContent)).click();
   await settle();
   assert(server.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/stations/main/queue/seat'), 'joined');
@@ -316,10 +314,12 @@ test("QUEUE can be shown by the page: openQueue true keeps it closed here; the Q
   assert.deepStrictEqual(closed, [1]);
 });
 
-test("the room's queue: the next track under the display, your place, folding kept, Up next beside Your queue", async () => {
+test("the room's queue: the next track under the display, your place, the three tabs as the Glorp app's, kept", async () => {
   const kept = {};
   const prefs = { get: (k) => kept[k], set: (k, v) => { kept[k] = v; } };
   const row = (id, user, title, sec) => ({ id, away: false, requestedBy: user, media: { id: `m-${id}`, title, artist: '', durationSeconds: sec, provider: 'youtube' } });
+  const played = (id, title, status, up, down) => ({ id, status, upvotes: up, downvotes: down, startedAt: new Date(T0 - 600000).toISOString(),
+    requestedBy: { id: 'u-ash', username: 'Ashfall' }, media: { id: `m-${id}`, title, artist: 'Band', durationSeconds: 100, provider: 'youtube', url: `https://youtu.be/${id}` } });
   const server = api({
     'GET /api/stations/main': snapshot(ME, {
       inQueue: true,
@@ -329,6 +329,9 @@ test("the room's queue: the next track under the display, your place, folding ke
     'GET /api/stations/main/listeners': { count: 0, nicks: [] },
     'GET /api/stations': stations,
     'GET /api/playlists*': { playlists: [], memberships: {} },
+    'GET /api/history?station=main&limit=20&page=1': { entries: [played('q1', 'Snowfall', 'playing', 2, 0), played('h1', 'Old One', 'played', 4, 1), played('h2', 'Cut Short', 'skipped', 0, 3)], total: 23 },
+    'GET /api/history?station=main&limit=20&page=2': { entries: [played('h3', 'Older Still', 'played', 1, 0)], total: 23 },
+    'POST /api/stations/main/queue': { ok: true },
   });
   const card = Card.start({ request: server.request, prefs });
   await settle();
@@ -337,26 +340,45 @@ test("the room's queue: the next track under the display, your place, folding ke
   assert.match(line.textContent, /NEXT/);
   assert.match(line.textContent, /Glass Harbor · Ashfall/);
   assert.match(line.textContent, /you're 2nd/);
+  kept.queueTab = 'past';
   line.click();
   const panel = card.panel;
   assert.strictEqual(panel.hidden, false, 'a click opens the Queue');
-  // Up next and Your queue share a row, for the panel to put side by side.
-  assert.strictEqual(panel.querySelector('.dgr-lists').children.length, 2);
-  const turn = panel.querySelector('.dgr-next .dgr-turn');
-  assert.match(turn.textContent, /^You're 2nd, in about \d+ min\.$/);
-  assert.match(panel.querySelector('.dgr-yours').textContent, /You're 2nd, in about/);
+  const tabs = [...panel.querySelectorAll('.dgr-tabs [role=tab]')];
+  assert.deepStrictEqual(tabs.map((t) => t.textContent), ['Up next · 3', 'Your queue · 1', 'Played before']);
+  const shown = () => [...panel.querySelectorAll('[role=tabpanel]')].filter((x) => !x.hidden).map((x) => x.id);
+  assert.deepStrictEqual(shown(), ['dgr-list-next'], 'the next line opens Up next');
+  assert.strictEqual(tabs[0].getAttribute('aria-selected'), 'true');
+  assert.match(panel.querySelector('.dgr-next .dgr-turn').textContent, /^You're 2nd, in about \d+ min\.$/);
   assert.match(panel.querySelector('.dgr-next .dgr-track.is-mine').textContent, /Mine/);
-  // Folding Your queue keeps its heading, and is kept.
-  const fold = panel.querySelector('.dgr-yours .dgr-fold');
-  assert.strictEqual(fold.getAttribute('aria-expanded'), 'true');
-  fold.click();
-  assert.strictEqual(kept.foldYours, true);
-  assert.strictEqual(panel.querySelector('.dgr-yours .dgr-fold').getAttribute('aria-expanded'), 'false');
-  assert.doesNotMatch(panel.querySelector('.dgr-yours').textContent, /Mine|Leave queue/);
-  panel.querySelector('.dgr-next .dgr-fold').click();
-  assert.strictEqual(kept.foldNext, true);
-  assert.strictEqual(panel.querySelectorAll('.dgr-next .dgr-track').length, 0);
-  assert.match(panel.querySelector('.dgr-next h3').textContent, /Up next\s*3/);
+  assert(!server.calls.some((c) => c[1].startsWith('/api/history')), 'nothing asked of the history until its tab shows');
+  // Your queue: the search, your place and your tracks.
+  tabs[1].click();
+  assert.strictEqual(kept.queueTab, 'mine');
+  assert.deepStrictEqual(shown(), ['dgr-list-mine']);
+  assert(panel.querySelector('#dgr-list-mine #dgr-add'), 'the search is in Your queue');
+  assert.match(panel.querySelector('.dgr-yours').textContent, /You're 2nd, in about.*Mine/);
+  // Arrows move between the tabs.
+  panel.querySelector('.dgr-tabs').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  assert.deepStrictEqual(shown(), ['dgr-list-past']);
+  await settle();
+  const pastRows = () => [...panel.querySelectorAll('.dgr-past .dgr-track')];
+  assert.deepStrictEqual(pastRows().map((r) => r.querySelector('strong').textContent), ['Old One', 'Cut Short'], 'the track on air is left out');
+  assert.match(pastRows()[0].querySelector('.dgr-past-votes').getAttribute('aria-label'), /4 up, 1 down/);
+  assert(pastRows()[0].querySelector('.dgr-past-when').textContent.length >= 5, 'when it started');
+  assert(pastRows()[1].classList.contains('is-skipped'));
+  pastRows()[0].querySelector('button[aria-label="Add Old One to your queue"]').click();
+  await settle();
+  assert(server.calls.some((c) => c[0] === 'POST' && c[1] === '/api/stations/main/queue' && c[2].url === 'https://youtu.be/h1'), 'added again from what played');
+  [...panel.querySelectorAll('.dgr-past button')].find((b) => b.textContent === 'Older').click();
+  await settle();
+  assert.deepStrictEqual(pastRows().map((r) => r.querySelector('strong').textContent), ['Old One', 'Cut Short', 'Older Still']);
+  assert(![...panel.querySelectorAll('.dgr-past button')].some((b) => b.textContent === 'Older'), 'no more once all 23 are in');
+  assert.strictEqual(server.calls.filter((c) => c[1].startsWith('/api/history')).length, 2, 'drawn again without asking again');
+  // Closed and opened again: the tab last picked.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  card.card.querySelector('.dgr-queue').click();
+  assert.deepStrictEqual(shown(), ['dgr-list-past']);
   // The page turns the line off and has the card drawn again.
   kept.nextLine = false;
   card.redraw();

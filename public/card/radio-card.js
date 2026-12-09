@@ -764,14 +764,17 @@ var DggRadioCard = (function () {
     // Your own row in Up next, and one whose turn is passed over.
     ".dgr-next .dgr-track.is-mine{margin:0 -6px;padding:0 6px;border-radius:4px;background:var(--r-accent-bg)}.dgr-next .dgr-track.is-away{opacity:.55}" +
     ".dgr-part p.dgr-turn{color:var(--r-accent-soft)}" +
-    // Headings that fold their part: the whole heading is the button.
-    ".dgr .dgr-part h3 .dgr-fold{height:auto;padding:0;gap:6px;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit}" +
-    ".dgr .dgr-part h3 .dgr-fold:hover:not(:disabled){background:none;color:var(--r-accent-soft)}" +
-    ".dgr-fold .dgr-svg{color:var(--r-muted)}.dgr-fold.is-folded .dgr-svg{transform:rotate(-90deg)}" +
-    // Up next beside Your queue once the panel is wide enough for both.
-    ".dgr-dialog{container-type:inline-size}" +
-    "@container (min-width:44rem){.dgr-lists{display:flex;align-items:flex-start;border-bottom:1px solid var(--r-line)}" +
-    ".dgr-lists>.dgr-part{flex:1 1 0;min-width:0;border-bottom:0}.dgr-lists>.dgr-part+.dgr-part{border-left:1px solid var(--r-line)}}" +
+    // The three lists' tabs, as the Glorp app's: the picked one underlined.
+    ".dgr-tabs{display:flex;flex:none;border-bottom:1px solid var(--r-line)}" +
+    ".dgr .dgr-tabs button{flex:1 1 0;min-width:0;height:40px;padding:0 6px;border:0;border-radius:0;background:none;color:var(--r-muted);font-size:13px;box-shadow:inset 0 -2px transparent;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}" +
+    ".dgr .dgr-tabs button:hover:not(:disabled){background:var(--r-raised);color:var(--r-text)}" +
+    ".dgr .dgr-tabs button[aria-selected=true]{color:var(--r-text);box-shadow:inset 0 -2px var(--r-accent)}" +
+    ".dgr-list[hidden]{display:none}" +
+    // What played before: when it started, and its votes.
+    ".dgr-past-when{flex:none;font-size:12px;color:var(--r-muted)}" +
+    ".dgr-past-votes{display:inline-flex;flex:none;align-items:center;gap:3px;font-size:12px;color:var(--r-faint)}.dgr-past-votes .dgr-svg~.dgr-svg{margin-left:4px}" +
+    ".dgr-past .dgr-track.is-skipped strong{color:var(--r-muted)}" +
+    ".dgr-part p.dgr-past-more{display:flex;justify-content:center;margin:8px 0 0}" +
     ".dgr-track time{flex:none;font-size:12px;color:var(--r-faint)}" +
     ".dgr-track button{height:26px}.dgr-track .dgr-icon{width:26px}" +
     ".dgr-filter{display:inline-flex;margin-top:8px}.dgr .dgr-filter button{height:26px;padding:0 9px;border-radius:0;font-size:12px}" +
@@ -872,7 +875,7 @@ var DggRadioCard = (function () {
    *     signed in; none by default.
    *   prefs: { get(key), set(key, value) }, kept between visits: countSplit (the count
    *     shown apart), nextLine (false hides the room's next track under the display),
-   *     foldNext and foldYours (the Queue's Up next and Your queue folded).
+   *     queueTab (the Queue's tab last picked: next, mine or past).
    *   log(text), logLines(), logTitle: the connection log, its last lines for the
    *     lamp's popover, and the first line of the copied log.
    *   guard(where, fn): wraps every handler (the page's error log); none by default.
@@ -957,7 +960,8 @@ var DggRadioCard = (function () {
       lib: null, libFor: null, libError: null, pick: false, pickBelow: false, pickError: null, signInAt: 0, lastFocus: 0, tick: null,
       results: null, query: null, provider: "all", preview: null, searchTimes: [], searchRest: 0, panelMsg: null, panelOk: null, card: null, panel: null, button: null, off: [],
       remote: keep ? keep.remote : radioRemote(), watched: keep ? keep.watched : null, stationsOpen: false, remoteBox: null, ping: null, sliding: false, volume: null, display: null, dyn: null, pop: false,
-      listeners: null, listenersTag: null, listenersAsking: false, refreshedFor: null, still: null };
+      listeners: null, listenersTag: null, listenersAsking: false, refreshedFor: null, still: null,
+      past: { entries: [], page: 0, more: false, key: null, loading: false, error: null } };
     radio.card = el("div", { id: "dgr-card", "class": "dgr", role: "region", "aria-label": "DGG Radio" });
     buildRadioCard();
     buildRadioPanel();
@@ -1488,7 +1492,7 @@ var DggRadioCard = (function () {
     var mark = turn && turn.place > 1 ? "you're " + radioOrdinal(turn.place) : null;
     var label = "Up next: " + m.title + (m.artist ? " by " + m.artist : "") + (who ? ", requested by " + who : "") + (mark ? ". " + radioTurnText(turn) : "");
     return el("button", { type: "button", "class": "dgr-nextline", title: label + "\nClick for the whole queue", "aria-label": label + ". Open the queue",
-      onclick: function (e) { e.stopPropagation(); openRadioQueue(); } }, [
+      onclick: function (e) { e.stopPropagation(); openRadioQueue("next"); } }, [
       el("b", { text: "NEXT" }),
       el("span", { "class": "dgr-nextline-track", text: m.title + (who ? " · " + who : "") }),
       mark ? el("span", { "class": "dgr-nextline-me", text: mark }) : null,
@@ -1744,22 +1748,30 @@ var DggRadioCard = (function () {
           el("h2", {}, ["Queue", el("small", { "class": "dgr-station-name" })]),
           el("button", { type: "button", "class": "dgr-close", title: "Close (Esc)", "aria-label": "Close", onclick: function () { closeRadioQueue(); } }, [radioIcon("x")]),
         ]),
+        // The three lists as tabs, as in the Glorp app: each starts at its own top, and the
+        // tabs stay put while one scrolls.
+        el("div", { "class": "dgr-tabs", role: "tablist", "aria-label": "Lists", onkeydown: radioTabKey }, RADIO_TABS.map(function (t) {
+          return el("button", { type: "button", role: "tab", id: "dgr-tab-" + t, "data-tab": t, "aria-controls": "dgr-list-" + t, onclick: function () { radioTab(t); } });
+        })),
         el("div", { "class": "dgr-scroll" }, [
           el("div", { "class": "dgr-part dgr-notices" }),
-          el("div", { "class": "dgr-part dgr-adding" }, [
-            el("form", { "class": "dgr-form", onsubmit: function (e) { e.preventDefault(); radioSubmit(input); } }, [el("div", {}, [input, go])]),
-            el("div", { "class": "dgr-filter", role: "group", "aria-label": "Search where" }, RADIO_PROVIDERS.map(function (pr) {
-              return el("button", { type: "button", "data-provider": pr[0], "aria-pressed": "false", text: pr[1], onclick: function () { radioFilter(pr[0]); } });
-            })),
-            el("div", { "class": "dgr-msg" }),
-            el("div", { "class": "dgr-results" }),
-          ]),
-          el("div", { "class": "dgr-part dgr-signin" }),
-          // The room's queue first, as on the station's page: a long queue of one's own
-          // would push it out of sight. Side by side when the panel is wide enough.
-          el("div", { "class": "dgr-lists" }, [
+          el("div", { "class": "dgr-list", id: "dgr-list-next", role: "tabpanel", "aria-labelledby": "dgr-tab-next" }, [
             el("div", { "class": "dgr-part dgr-next" }),
+          ]),
+          el("div", { "class": "dgr-list", id: "dgr-list-mine", role: "tabpanel", "aria-labelledby": "dgr-tab-mine" }, [
+            el("div", { "class": "dgr-part dgr-signin" }),
+            el("div", { "class": "dgr-part dgr-adding" }, [
+              el("form", { "class": "dgr-form", onsubmit: function (e) { e.preventDefault(); radioSubmit(input); } }, [el("div", {}, [input, go])]),
+              el("div", { "class": "dgr-filter", role: "group", "aria-label": "Search where" }, RADIO_PROVIDERS.map(function (pr) {
+                return el("button", { type: "button", "data-provider": pr[0], "aria-pressed": "false", text: pr[1], onclick: function () { radioFilter(pr[0]); } });
+              })),
+              el("div", { "class": "dgr-msg" }),
+              el("div", { "class": "dgr-results" }),
+            ]),
             el("div", { "class": "dgr-part dgr-yours" }),
+          ]),
+          el("div", { "class": "dgr-list", id: "dgr-list-past", role: "tabpanel", "aria-labelledby": "dgr-tab-past" }, [
+            el("div", { "class": "dgr-part dgr-past" }),
           ]),
         ]),
         el("div", { "class": "dgr-foot" }, [el("a", { "class": "dgr-site", target: "_blank", rel: "noopener" }),
@@ -1770,17 +1782,79 @@ var DggRadioCard = (function () {
     radio.panel = p;
     radio.doc.body.appendChild(p);
   }
-  function openRadioQueue() {
+  /** Opens the Queue panel, on [tab] when given (else the one last picked). */
+  function openRadioQueue(tab) {
     if (!radio || !radio.panel.hidden) return;
     // The page shows the Queue somewhere bigger than this card's own page (another frame over it).
     if (opts.openQueue && opts.openQueue()) return;
+    if (tab) radioTab(tab, true);
     radio.pick = false;
     radio.panel.hidden = false;
     radio.poller.refresh();
     renderRadioPanel();
     renderRadio();
-    var first = radio.snap && radio.snap.me ? radio.panel._input : radio.panel.querySelector(".dgr-close");
+    var first = radioQueueTab() === "mine" && radio.snap && radio.snap.me ? radio.panel._input : radio.panel.querySelector(".dgr-tabs [aria-selected=true]");
     try { first.focus({ preventScroll: true }); } catch (e) { /* not focusable yet */ }
+  }
+  /** The Queue's tabs: the room's queue, your own (with the search), and what played. */
+  var RADIO_TABS = ["next", "mine", "past"];
+  /** The tab picked, kept in prefs (queueTab); Up next until one is. */
+  function radioQueueTab() {
+    var t = opts.prefs.get("queueTab");
+    return RADIO_TABS.indexOf(t) >= 0 ? t : "next";
+  }
+  function radioTab(tab, quiet) {
+    if (RADIO_TABS.indexOf(tab) < 0) return;
+    opts.prefs.set("queueTab", tab);
+    if (quiet) return;
+    renderRadioPanel();
+    var b = radio.panel.querySelector("#dgr-tab-" + tab);
+    try { b.focus({ preventScroll: true }); } catch (e) { /* not focusable */ }
+    radio.panel.querySelector(".dgr-scroll").scrollTop = 0;
+  }
+  /** Arrows, Home and End move between the tabs, as tabs do. */
+  function radioTabKey(e) {
+    var at = RADIO_TABS.indexOf(radioQueueTab()), n = RADIO_TABS.length;
+    var to = e.key === "ArrowRight" ? (at + 1) % n : e.key === "ArrowLeft" ? (at + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    radioTab(RADIO_TABS[to]);
+  }
+  /**
+   * What played before, newest first (DGG Radio's public GET /api/history, 20 a page):
+   * asked for only while that tab shows, again when the track on air changes, and a page
+   * further on each "Older". The track playing now is on the display, so it's left out.
+   */
+  function radioLoadPast(more) {
+    var r = radio, past = r.past;
+    var key = r.slug + "/" + (r.snap && r.snap.current ? r.snap.current.id : "");
+    if (past.loading || (!more && past.key === key)) return;
+    var page = more ? past.page + 1 : 1;
+    past.key = key; past.loading = true; past.error = null;
+    radioCall("GET", "/api/history?station=" + encodeURIComponent(r.slug) + "&limit=" + RADIO_PAST_PAGE + "&page=" + page).then(function (a) {
+      if (radio !== r) return;
+      past.loading = false;
+      if (!radioOk(a) || !a.body || !Array.isArray(a.body.entries)) {
+        past.error = radioErrorText(a);
+        if (!more) past.key = null;
+      } else {
+        var got = a.body.entries.filter(function (x) { return x && x.media && x.media.title && x.status !== "playing"; });
+        var have = more ? past.entries : [];
+        past.entries = have.concat(got.filter(function (x) { return !have.some(function (h) { return h.id === x.id; }); }));
+        past.page = page;
+        past.more = page * RADIO_PAST_PAGE < (a.body.total | 0);
+      }
+      renderRadioPanel();
+    });
+  }
+  var RADIO_PAST_PAGE = 20;
+  /** When a track started, as this computer's clock reads it: the time today, else the date too. */
+  function radioWhen(iso, now) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    var time = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+    var today = new Date(now);
+    return d.toDateString() === today.toDateString() ? time : d.getDate() + " " + "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[d.getMonth()] + " " + time;
   }
   function closeRadioQueue() {
     if (!radio || radio.panel.hidden) return;
@@ -1880,14 +1954,21 @@ var DggRadioCard = (function () {
         " to add tracks and see your queue."]));
     }
 
+    // The tabs, with how many wait in each queue.
+    var tab = radioQueueTab(), mine = (me && snap.myQueue) || [];
+    var labels = { next: "Up next" + (snap && snap.queue.length ? " · " + snap.queue.length : ""), mine: "Your queue" + (mine.length ? " · " + mine.length : ""), past: "Played before" };
+    RADIO_TABS.forEach(function (t) {
+      var b = p.querySelector("#dgr-tab-" + t), on = t === tab;
+      b.textContent = labels[t];
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      p.querySelector("#dgr-list-" + t).hidden = !on;
+    });
+
     var turn = radioTurnText(radioMyTurn(snap, radio.offset, Date.now()));
     var yours = p.querySelector(".dgr-yours");
     yours.textContent = "";
     if (me) {
-      var mine = snap.myQueue || [];
-      yours.appendChild(radioFoldHeading("foldYours", "Your queue", mine.length));
-    }
-    if (me && opts.prefs.get("foldYours") !== true) {
       var elsewhere = snap.tunedStation && snap.tunedStation.slug !== snap.station.slug;
       if (elsewhere && mine.length) {
         yours.appendChild(el("p", {}, ["Your tracks wait at " + snap.tunedStation.name + ". ",
@@ -1913,29 +1994,41 @@ var DggRadioCard = (function () {
     var next = p.querySelector(".dgr-next");
     next.textContent = "";
     if (snap) {
-      next.appendChild(radioFoldHeading("foldNext", "Up next", snap.queue.length));
-      if (opts.prefs.get("foldNext") !== true) {
-        if (turn) next.appendChild(el("p", { "class": "dgr-turn dgr-turn-text", text: turn + "." }));
-        if (!snap.onAir) next.appendChild(el("p", { text: "The station is off air." }));
-        else if (!snap.queue.length) next.appendChild(el("p", { text: "Nobody's waiting." }));
-        snap.queue.forEach(function (item) {
-          var row = radioTrackRow(item);
-          if (me && item.requestedBy && item.requestedBy.id === me.id) row.classList.add("is-mine");
-          if (item.away) { row.classList.add("is-away"); row.title = "Their turn is being passed over: they seem away"; }
-          next.appendChild(row);
-        });
-      }
+      if (turn) next.appendChild(el("p", { "class": "dgr-turn dgr-turn-text", text: turn + "." }));
+      if (!snap.onAir) next.appendChild(el("p", { text: "The station is off air." }));
+      else if (!snap.queue.length) next.appendChild(el("p", { text: "Nobody's waiting." }));
+      snap.queue.forEach(function (item) {
+        var row = radioTrackRow(item);
+        if (me && item.requestedBy && item.requestedBy.id === me.id) row.classList.add("is-mine");
+        if (item.away) { row.classList.add("is-away"); row.title = "Their turn is being passed over: they seem away"; }
+        next.appendChild(row);
+      });
     } else next.appendChild(el("p", { text: radio.trouble || "Loading…" }));
-  }
-  /** A part's heading, with a button that folds it down to the heading (kept in prefs as [key]). */
-  function radioFoldHeading(key, text, count) {
-    var folded = opts.prefs.get(key) === true;
-    return el("h3", {}, [
-      el("button", { type: "button", "class": "dgr-fold" + (folded ? " is-folded" : ""), "aria-expanded": String(!folded),
-        title: (folded ? "Show " : "Fold ") + text.toLowerCase(),
-        onclick: function () { opts.prefs.set(key, !folded); renderRadioPanel(); } }, [radioIcon("chevron"), el("span", { text: text })]),
-      el("small", { text: count ? String(count) : "" }),
-    ]);
+
+    // What played before: asked for only while its tab shows.
+    if (tab === "past" && !p.hidden) radioLoadPast(false);
+    var past = p.querySelector(".dgr-past"), pa = radio.past;
+    past.textContent = "";
+    if (pa.error) past.appendChild(el("p", { "class": "dgr-error", role: "status", text: pa.error }));
+    else if (!pa.entries.length) past.appendChild(el("p", { text: pa.loading || !pa.key ? "Loading what played…" : "Nothing has played yet." }));
+    pa.entries.forEach(function (item) {
+      var m = item.media, url = m.canonicalUrl || m.url;
+      var add = me && url ? el("button", { type: "button", "class": "dgr-icon", title: "Add to your queue", "aria-label": "Add " + m.title + " to your queue",
+        onclick: function () { radioAdd(url, m.title); } }, [radioIcon("plus")]) : null;
+      if (add) add.disabled = radio.busy;
+      var votes = el("span", { "class": "dgr-past-votes", title: item.upvotes + " up, " + item.downvotes + " down", "aria-label": item.upvotes + " up, " + item.downvotes + " down" },
+        [radioIcon("up"), String(item.upvotes), radioIcon("down"), String(item.downvotes)]);
+      var row = radioTrackRow(item, [votes, add]);
+      var when = radioWhen(item.startedAt, Date.now());
+      if (when) row.insertBefore(el("span", { "class": "dgr-past-when", title: "Started " + new Date(item.startedAt).toLocaleString(), text: when }), row.querySelector("time"));
+      if (item.status === "skipped") { row.classList.add("is-skipped"); row.title = "Skipped"; }
+      past.appendChild(row);
+    });
+    if (pa.more && !pa.error) {
+      var older = el("button", { type: "button", text: pa.loading ? "Loading…" : "Older", onclick: function () { radioLoadPast(true); renderRadioPanel(); } });
+      older.disabled = pa.loading;
+      past.appendChild(el("p", { "class": "dgr-past-more" }, [older]));
+    }
   }
   function radioPanelSay(text, ok) {
     radio.panelMsg = text ? [].concat(text) : null;
