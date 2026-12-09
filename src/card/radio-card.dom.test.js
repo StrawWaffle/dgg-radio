@@ -4,7 +4,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, beforeAll, test } from 'vitest';
+import { afterEach, beforeAll, onTestFinished, test } from 'vitest';
 
 const src = readFileSync(join(import.meta.dirname, '../../public/card/radio-card.js'), 'utf8');
 let Card;
@@ -395,4 +395,59 @@ test('the next line: never on the compact strip, nor with nobody waiting', async
   const strip = Card.start({ request: s2.request, compact: true });
   await settle();
   assert.strictEqual(strip.card.querySelector('.dgr-nextline'), null);
+});
+
+test("the station's stream played by the page: its button, then the lamp, the count and the presence", async () => {
+  const played = [];
+  const server = api({
+    'GET /api/stations/main': snapshot(ME),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': { stations: [{ slug: 'main', name: 'DGG Radio', streamChannel: { platform: 'kick', id: 'dggJams' } }, { slug: 'lofi-den', name: 'Lofi Den', streamChannel: null }] },
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'POST /api/stations/main/presence': { ok: true },
+  });
+  // A card of its own: the stations list is kept for five minutes across cards.
+  const Fresh = new Function(`${src}\nreturn DggRadioCard;`)();
+  onTestFinished(() => Fresh.stop());
+  const card = Fresh.start({ request: server.request, playStream: { text: 'Stream', title: 'Play its stream beside', onClick: (k) => played.push(k) } });
+  await settle();
+  assert.strictEqual(card.stream(), 'kick/dggjams', "the station's channel, as destiny.gg spells an embed");
+  const button = card.card.querySelector('.dgr-stream');
+  assert(button && !button.hidden, 'offered while the stream does not play here');
+  button.click();
+  assert.deepStrictEqual(played, ['kick/dggjams']);
+  const lamp = card.card.querySelector('.dgr-lamp');
+  assert.match(lamp.textContent, /NO LINK/);
+  card.streamHere(true);
+  await settle();
+  assert.match(lamp.textContent, /STREAM/);
+  assert(lamp.classList.contains('is-live'));
+  assert(button.hidden, 'not offered while it plays here');
+  assert.match(card.card.querySelector('.dgr-away').textContent, /Playing on its stream here/);
+  assert.deepStrictEqual(server.calls.filter((c) => c[1].endsWith('/presence')), [['POST', '/api/stations/main/presence', { listening: true }]], 'counted with the station');
+  card.streamHere(true);
+  await settle();
+  assert.strictEqual(server.calls.filter((c) => c[1].endsWith('/presence')).length, 1, 'said once per change');
+  card.streamHere(false);
+  await settle();
+  assert.deepStrictEqual(server.calls.filter((c) => c[1].endsWith('/presence')).at(-1), ['POST', '/api/stations/main/presence', { listening: false }]);
+  assert.match(lamp.textContent, /NO LINK/);
+});
+
+test("the station's stream: nothing asked of the station signed out, and none without a channel", async () => {
+  const server = api({
+    'GET /api/stations/main': snapshot(null),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': { stations: [{ slug: 'main', name: 'DGG Radio', streamChannel: { platform: 'nope', id: 'x' } }] },
+  });
+  const Fresh = new Function(`${src}\nreturn DggRadioCard;`)();
+  onTestFinished(() => Fresh.stop());
+  const card = Fresh.start({ request: server.request, playStream: { text: 'Stream', onClick: () => {} } });
+  await settle();
+  assert.strictEqual(card.stream(), null, 'a platform destiny.gg does not embed');
+  assert(card.card.querySelector('.dgr-stream').hidden);
+  card.streamHere(true);
+  await settle();
+  assert(!server.calls.some((c) => c[1].endsWith('/presence')), 'signed out: not counted by name');
+  assert.match(card.card.querySelector('.dgr-lamp').textContent, /STREAM/);
 });

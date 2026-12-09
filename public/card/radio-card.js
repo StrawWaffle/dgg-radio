@@ -902,6 +902,8 @@ var DggRadioCard = (function () {
    *     itself (another frame of the card over the whole page), false to open it
    *     here as usual.
    *   onQueueClose(): the Queue panel was closed.
+   *   playStream: { text, title, onClick(key) } for a page that can play the station's
+   *     stream itself (key "kick/dggjams"): a button beside Open while it doesn't.
    *   onPreview(playing): a search result's preview opened (true) or closed (false).
    *     The page silences the station for this listener meanwhile; the station
    *     itself plays on.
@@ -940,6 +942,7 @@ var DggRadioCard = (function () {
       openQueue: o.openQueue || null,
       onQueueClose: o.onQueueClose || noop,
       onPreview: o.onPreview || noop,
+      playStream: o.playStream || null,
     };
     if (o.site) {
       RADIO_SITE = o.site;
@@ -961,7 +964,7 @@ var DggRadioCard = (function () {
       results: null, query: null, provider: "all", preview: null, searchTimes: [], searchRest: 0, panelMsg: null, panelOk: null, card: null, panel: null, button: null, off: [],
       remote: keep ? keep.remote : radioRemote(), watched: keep ? keep.watched : null, stationsOpen: false, remoteBox: null, ping: null, sliding: false, volume: null, display: null, dyn: null, pop: false,
       listeners: null, listenersTag: null, listenersAsking: false, refreshedFor: null, still: null,
-      past: { entries: [], page: 0, more: false, key: null, loading: false, error: null } };
+      past: { entries: [], page: 0, more: false, key: null, loading: false, error: null }, streamHere: false, presence: null };
     radio.card = el("div", { id: "dgr-card", "class": "dgr", role: "region", "aria-label": "DGG Radio" });
     buildRadioCard();
     buildRadioPanel();
@@ -1016,6 +1019,10 @@ var DggRadioCard = (function () {
       refresh: function () { if (r === radio) r.poller.refresh(); },
       /** Opens the Queue panel (a page that shows only the Queue opens it at once). */
       openQueue: function () { if (r === radio) { var own = opts.openQueue; opts.openQueue = null; openRadioQueue(); opts.openQueue = own; } },
+      /** The channel the station streams to, as destiny.gg spells an embed ("kick/dggjams"), or null. */
+      stream: function () { return r === radio ? radioStationStream() : null; },
+      /** The page plays the station's stream with sound (true), or stopped (false): see radioStreamHere. */
+      streamHere: function (on) { if (r === radio) radioStreamHere(on); },
       /** Draws the card and the Queue again, after the page changed one of its prefs. */
       redraw: function () { if (r === radio) { renderRadio(); renderRadioPanel(); } },
       /** A short line on the card for the listener (null clears it), as the card's own notices. */
@@ -1029,6 +1036,7 @@ var DggRadioCard = (function () {
     radio.poller.stop();
     clearTimeout(radio.tick);
     clearInterval(radio.ping);
+    if (radio.presence) { clearInterval(radio.presence); radioPresence(false); }
     if (radio.display) radio.display.stop();
     radio.off.forEach(function (f) { f(); });
     [radio.card, radio.panel].forEach(function (x) { if (x) x.remove(); });
@@ -1615,6 +1623,12 @@ var DggRadioCard = (function () {
       } });
     var said = el("p", { role: "status" });
     var listen = el("button", { type: "button", "class": "dgr-listen", onclick: function () { radioOpen(); } }, [radioIcon("open"), "Open"]);
+    // The page plays the station's stream itself (start's playStream).
+    var stream = opts.playStream ? el("button", { type: "button", "class": "dgr-listen dgr-stream", text: opts.playStream.text, title: opts.playStream.title || "",
+      onclick: function () { var k = radioStationStream(); if (k) opts.playStream.onClick(k); } }) : null;
+    // Both at once: the radio tab and the stream here.
+    var hush = el("button", { type: "button", "class": "dgr-hush", text: "Pause tab", title: "Pause the radio tab: the stream here plays the same",
+      onclick: function () { radioCommand("pause"); } });
     var hint = el("p");
     var details = el("pre", { "class": "dgr-details", tabindex: "0", "aria-label": "Connection log" });
     var status = el("p", { role: "status" });
@@ -1630,11 +1644,11 @@ var DggRadioCard = (function () {
     r.remoteBox = el("div", { "class": "dgr-remote" }, [
       el("div", { "class": "dgr-row dgr-controls" }, [toggle, snooze,
         el("label", { "class": "dgr-vol" }, [el("span", { text: "VOL", "aria-hidden": "true" }), slider]), minimise()]),
-      el("div", { "class": "dgr-row dgr-said" }, [said, skip]),
-      el("div", { "class": "dgr-row dgr-away" }, [hint, listen, minimise()]),
+      el("div", { "class": "dgr-row dgr-said" }, [said, hush, skip]),
+      el("div", { "class": "dgr-row dgr-away" }, [hint, stream, listen, minimise()]),
       pop,
     ]);
-    r.remoteParts = { slider: slider, toggle: toggle, snooze: snooze, skip: skip, said: said, hint: hint, details: details, status: status, copyDetails: copyDetails, pop: pop };
+    r.remoteParts = { slider: slider, toggle: toggle, snooze: snooze, skip: skip, said: said, hint: hint, stream: stream, hush: hush, details: details, status: status, copyDetails: copyDetails, pop: pop };
     r.card.appendChild(r.remoteBox);
   }
   /** The controls and the lamp as the station's tab last said, or how to get them. */
@@ -1645,10 +1659,12 @@ var DggRadioCard = (function () {
     var lamp = radioLamp(live, st), waiting = !radioRemoteGone(rem) && !rem.heard;
     if (r.trackLine) r.display.set(radioDisplayLine(r.trackLine, live, st));
     var lampEl = r.head.lamp;
-    lampEl.className = "dgr-lamp" + (lamp === "live" ? " is-live" : lamp === "quiet" ? " is-quiet" : "");
-    lampEl.lastChild.textContent = lamp === "off" ? "NO LINK" : "LINK";
-    lampEl.title = "Connection to the radio tab";
-    lampEl.setAttribute("aria-label", (lamp === "live" ? "Linked to the radio tab, playing" : lamp === "quiet" ? "Linked to the radio tab, quiet" : "No radio tab linked") + ". Connection details");
+    // No tab, but the station's stream plays here: lit, and named for it.
+    var onStream = lamp === "off" && r.streamHere;
+    lampEl.className = "dgr-lamp" + (lamp === "live" || onStream ? " is-live" : lamp === "quiet" ? " is-quiet" : "");
+    lampEl.lastChild.textContent = onStream ? "STREAM" : lamp === "off" ? "NO LINK" : "LINK";
+    lampEl.title = onStream ? "Listening on the station's stream here" : "Connection to the radio tab";
+    lampEl.setAttribute("aria-label", (lamp === "live" ? "Linked to the radio tab, playing" : lamp === "quiet" ? "Linked to the radio tab, quiet" : onStream ? "Listening on the station's stream here, no radio tab linked" : "No radio tab linked") + ". Connection details");
     lampEl.setAttribute("aria-expanded", String(!!r.pop));
     p.pop.hidden = !r.pop;
     p.pop.classList.toggle("is-below", !!r.pickBelow);
@@ -1665,7 +1681,9 @@ var DggRadioCard = (function () {
     var said = r.remoteBox.querySelector(".dgr-said");
     if (!live) {
       said.hidden = true;
-      p.hint.textContent = waiting ? "Waiting for the radio tab…" : "Open the radio from here to control it";
+      var key = radioStationStream();
+      if (p.stream) p.stream.hidden = !key || r.streamHere;
+      p.hint.textContent = waiting ? "Waiting for the radio tab…" : r.streamHere ? "Playing on its stream here" : "Open the radio from here to control it";
       return;
     }
     var playing = st.state === "playing";
@@ -1676,11 +1694,14 @@ var DggRadioCard = (function () {
     if (!r.sliding) { p.slider.value = String(Math.round(st.volume * 100)); p.slider.style.setProperty("--v", p.slider.value + "%"); }
     p.snooze.setAttribute("aria-pressed", String(st.snoozed));
     p.snooze.disabled = !st.track;
+    var twice = r.streamHere && playing && !st.snoozed && (!st.station || st.station.slug === r.slug);
     var text = st.state === "error" ? st.error || "The radio tab can't play this." :
-      st.station && st.station.slug !== r.slug ? "The radio tab plays " + st.station.name + "." : "";
+      st.station && st.station.slug !== r.slug ? "The radio tab plays " + st.station.name + "." :
+      twice ? "Its stream plays here too." : "";
     p.said.textContent = text;
     p.said.classList.toggle("is-error", st.state === "error");
     p.skip.hidden = !st.canSkip;
+    p.hush.hidden = !twice;
     said.hidden = !text && !st.canSkip;
   }
   // ---- end of the station's tab
@@ -2116,9 +2137,54 @@ var DggRadioCard = (function () {
       radioStations.at = Date.now();
       if (radioOk(a) && a.body && Array.isArray(a.body.stations)) {
         radioStations.list = a.body.stations.filter(function (s) { return s && typeof s.slug === "string" && /^[a-z0-9][a-z0-9-]{1,31}$/.test(s.slug) && typeof s.name === "string"; })
-          .map(function (s) { return { slug: s.slug, name: s.name.slice(0, 80), onAir: s.onAir !== false }; });
+          .map(function (s) { return { slug: s.slug, name: s.name.slice(0, 80), onAir: s.onAir !== false, stream: radioStreamKey(s.streamChannel) }; });
       }
-      if (radio) renderRadio();
+      if (radio) { renderRadio(); renderRadioRemote(); radioChanged(); }
+    });
+  }
+  /**
+   * The channel a station streams to (its streamChannel, set by its admin), as destiny.gg
+   * spells an embed: "kick/dggjams", the id in lower case; null for none or anything else.
+   */
+  function radioStreamKey(c) {
+    if (!c || typeof c !== "object" || RADIO_STREAM_PLATFORMS.indexOf(c.platform) < 0 || typeof c.id !== "string" || !/^[\w.-]{1,64}$/.test(c.id)) return null;
+    return c.platform + "/" + c.id.toLowerCase();
+  }
+  var RADIO_STREAM_PLATFORMS = ["kick", "youtube", "twitch", "angelthump"];
+  /** The stream of the station shown, once the stations list is in; null for none. */
+  function radioStationStream() {
+    var me = radio && (radioStations.list || []).filter(function (s) { return s.slug === radio.slug; })[0];
+    return me ? me.stream : null;
+  }
+  /**
+   * The page says the station's stream plays here with sound (true) or not. Meanwhile a
+   * signed-in listener is counted with the station as the Glorp app is (POST presence:
+   * listening for 90 s after each true, so once a minute; false when it stops), the lamp
+   * says so, and a radio tab playing too can be paused from the card.
+   */
+  function radioStreamHere(on) {
+    var r = radio;
+    on = !!on;
+    if (r.streamHere === on) return;
+    r.streamHere = on;
+    log("the station's stream " + (on ? "plays here" : "stopped here"));
+    clearInterval(r.presence);
+    r.presence = null;
+    if (on) {
+      radioPresence(true);
+      r.presence = setInterval(guard("radio presence", function () { if (radio === r) radioPresence(true); }), RADIO_PRESENCE_EVERY);
+    } else if (r.snap && r.snap.me) radioPresence(false);
+    renderRadioRemote();
+    radioChanged();
+  }
+  var RADIO_PRESENCE_EVERY = 60000;
+  function radioPresence(listening) {
+    var r = radio;
+    if (!r.snap || !r.snap.me) return;
+    radioCall("POST", radioPath(r.slug, "/presence"), { listening: listening }).then(function (a) {
+      if (radio !== r) return;
+      if (a && a.status === 401) { radioSignedOut(); renderRadio(); }
+      else if (radioOk(a)) r.poller.wake();
     });
   }
   /** A sign-in link was followed: the station is asked more often until the listener is signed in. */

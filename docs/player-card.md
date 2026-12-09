@@ -143,6 +143,26 @@ site (`DELETE /api/auth/connections { "site": "app:glorp" }`), and
 The app counts as listening with `POST /api/stations/:slug/presence`, since it
 has no station socket (docs/userscript-api.md, "Who's listening").
 
+## The station's stream on the page
+
+A station that streams somewhere says where in `GET /api/stations`
+(`streamChannel`, set in `/admin#obs`); the card reads it from the list it
+already asks for, and `handle.stream()` gives it as destiny.gg spells an embed,
+`kick/dggjams`. A page that plays that stream itself (Glorp, on bigscreen, as
+the main stream or beside it) tells the card with `handle.streamHere(true)`,
+and `false` when it stops. Meanwhile:
+
+- a signed-in listener is counted with the station as the app is: `POST
+  presence` with `listening: true` at once and every minute, `false` when it
+  stops or the card does. Signed out, nothing is sent;
+- the lamp reads STREAM (lit) when no radio tab is linked;
+- with a radio tab playing the same station too, the card says the stream
+  plays here as well and offers Pause tab.
+
+`playStream: { text, title, onClick(key) }` adds a button beside Open, shown
+while the station has a stream and it doesn't play here, for a page that can
+play it.
+
 ## Tests
 
 `src/card/radio-card.test.js` runs its parts that need no page (requests and
