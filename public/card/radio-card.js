@@ -1365,7 +1365,7 @@ var DggRadioCard = (function () {
     actions.appendChild(el("span", { "class": "dgr-gap" }));
     if (opts.stationPicker) actions.appendChild(radioStationPicker());
     radio.button = el("button", { type: "button", "class": "dgr-queue" + (radio.panel && !radio.panel.hidden ? " is-active" : ""),
-      title: "Up next, and your queue", "aria-label": "Queue", "aria-haspopup": "dialog",
+      title: "Up next in the room, and your queue", "aria-label": "Queue", "aria-haspopup": "dialog",
       onclick: function (e) { e.stopPropagation(); openRadioQueue(); } }, ["QUEUE"]);
     actions.appendChild(radio.button);
     dyn.appendChild(actions);
@@ -1665,8 +1665,10 @@ var DggRadioCard = (function () {
             el("div", { "class": "dgr-results" }),
           ]),
           el("div", { "class": "dgr-part dgr-signin" }),
-          el("div", { "class": "dgr-part dgr-yours" }),
+          // The room's queue first, as on the station's page: a long queue of one's own
+          // would push it out of sight.
           el("div", { "class": "dgr-part dgr-next" }),
+          el("div", { "class": "dgr-part dgr-yours" }),
         ]),
         el("div", { "class": "dgr-foot" }, [el("a", { "class": "dgr-site", target: "_blank", rel: "noopener" }),
           opts.signOut ? el("button", { type: "button", "class": "dgr-signout", text: opts.signOut.text, onclick: function () { opts.signOut.onClick(); } }) : null]),

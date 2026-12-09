@@ -2,7 +2,7 @@
 
 `public/card/radio-card.js` is DGG Radio's player card: the dot-matrix display
 of what the station plays, its votes, saving to playlists, the Queue panel
-(search, add, your queue, join or leave the rotation, up next), the station
+(search, add, up next in the room, your queue, join or leave the rotation), the station
 picker, and the controls of a station tab opened from it (play, pause, volume,
 snooze, Skip my song, by window-mode messages; see
 [listen-embed.md](listen-embed.md#window-mode-controlling-the-station-page-from-the-tab-that-opened-it)).

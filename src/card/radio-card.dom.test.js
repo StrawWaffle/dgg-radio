@@ -123,6 +123,9 @@ test('the Queue: words search, a link adds to your queue, join the rotation', as
   await settle();
   assert.deepStrictEqual(server.calls.find((c) => c[1] === '/api/stations/main/queue'), ['POST', '/api/stations/main/queue', { url: 'https://youtu.be/a' }]);
   assert.match(panel.querySelector('.dgr-yours').textContent, /Mine/);
+  // The room's queue comes before your own, as on the station's page.
+  assert(panel.querySelector('.dgr-next').compareDocumentPosition(panel.querySelector('.dgr-yours')) & Node.DOCUMENT_POSITION_FOLLOWING, 'Up next above Your queue');
+  assert.match(panel.querySelector('.dgr-next').textContent, /Up next/);
   [...panel.querySelectorAll('.dgr-yours button')].find((b) => /Join queue/.test(b.textContent)).click();
   await settle();
   assert(server.calls.some((c) => c[0] === 'PUT' && c[1] === '/api/stations/main/queue/seat'), 'joined');
