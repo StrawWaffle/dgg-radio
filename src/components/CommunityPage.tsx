@@ -46,6 +46,8 @@ function formatDate(value: string): string {
   return dateFormatter.format(new Date(value));
 }
 
+const dayFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
 function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
@@ -1709,7 +1711,7 @@ function ArchiveView({ apiUrl }: { apiUrl: string }) {
         <h1>{mainName} on QueUp</h1>
         <p>
           What {mainName} played on QueUp before it moved here
-          {stats?.totals.since ? `, from ${formatDate(stats.totals.since)}` : ''}. The names are QueUp names, and
+          {stats?.totals.since ? `, from ${dayFormatter.format(new Date(stats.totals.since))}` : ''}. The names are QueUp names, and
           the votes were cast there, so none of it counts in the stats or profiles here.
         </p>
       </header>

@@ -438,6 +438,15 @@
   min-width: 330px;
 }
 
+/* A long title is cut off inside its share of the table rather than widening it,
+   which pushed Votes and Result out of sight (the phone layout below has its own). */
+@media (min-width: 701px) {
+  .history-table td:first-child,
+  .track-table td:nth-child(2) {
+    max-width: 0;
+  }
+}
+
 /* Same track cell as the history table, one column further along past the rank. */
 .track-table th:nth-child(2),
 .track-table td:nth-child(2) {
