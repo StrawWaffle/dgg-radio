@@ -15,8 +15,8 @@ import {
 import type { AuthenticatedUser } from './auth';
 import type { QueueJobSource } from './queue-jobs';
 import { getDatabase, type Database } from './db/client';
-import { legacyPlays, media, playlistItems, playlists } from './db/schema';
-import { queupTrackUrl } from './legacy';
+import { media, playlistItems, playlists } from './db/schema';
+import { findLegacyPlay, queupTrackUrl } from './legacy';
 import { MediaLookupError } from './media';
 import { warmYouTubeLookups } from './media-cache';
 import {
@@ -521,14 +521,7 @@ export async function addLegacyPlayToPlaylist(
 ): Promise<LegacySaveResult> {
   await ownedPlaylist(playlistId, ownerId, db);
 
-  const [play] = await db
-    .select({
-      provider: legacyPlays.provider,
-      providerMediaId: legacyPlays.providerMediaId,
-    })
-    .from(legacyPlays)
-    .where(eq(legacyPlays.sourceId, sourceId))
-    .limit(1);
+  const play = await findLegacyPlay(sourceId, db);
   if (!play) {
     throw new PlaylistError('LEGACY_PLAY_NOT_FOUND', 'That archived track is not there.', 404);
   }

@@ -828,15 +828,6 @@ export interface LegacyStats {
   };
 }
 
-/** What topping the archive up from QueUp turned out to find. */
-export interface ArchiveRefresh {
-  added: number;
-  pagesRead: number;
-  /** It stopped at the page cap rather than where the two histories meet. */
-  reachedLimit: boolean;
-  newestPlayedAt: string | null;
-}
-
 /** One play of a track, in either history. */
 export interface TrackPlay {
   /** The account that requested it, or null for an archived QueUp name. */

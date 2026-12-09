@@ -171,6 +171,9 @@ describe.skipIf(!connectionString)('community profiles, stats, and history', () 
     expect(page.total).toBe(3);
     expect(page.entries.every((item) => item.startedAt && item.finishedAt)).toBe(true);
     expect(page.entries[0]).toMatchObject({ status: 'skipped', upvotes: 0, downvotes: 1 });
+    // Each row says where it played: a history can span stations.
+    expect(page.entries[0]!.station.slug).toBe('main');
+    expect(typeof page.entries[0]!.station.name).toBe('string');
   });
 
   it('numbers the pages, and counts every match rather than the page', async () => {

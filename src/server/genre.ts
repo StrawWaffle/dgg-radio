@@ -251,13 +251,12 @@ export function matchesGenre(provider: Column, providerMediaId: Column, genre: s
 export const TOP_GENRES = 20;
 
 /**
- * What the community plays, by genre, counted separately for this station and for
- * the QueUp years it inherited.
+ * What the community plays, by genre, counted separately for the plays here and
+ * for dggJams' QueUp years (for the main station and all stations only).
  *
- * Both histories are counted because the archive is most of what there is: this
- * station has a few hundred plays against the archive's tens of thousands, and a
- * genre chart drawn from the station alone would be about the last few weeks.
- * Keeping them apart is what stops that from being hidden.
+ * Both are counted because the archive holds years of plays, and a chart drawn
+ * from the plays here alone would describe a much shorter time. Keeping them
+ * apart is what stops that from being hidden.
  *
  * Artist-level genre is left out. It describes a catalogue rather than a track,
  * so counting it would say the station plays a lot of whatever its most prolific

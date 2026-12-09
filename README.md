@@ -311,44 +311,30 @@ not testing done in this one.
 
 ## Moving in from QueUp
 
-The station ran on [QueUp](https://queup.net/join/dgg-radio) before this one
-existed, so there are two things worth bringing across: what the station played,
-and what people saved. QueUp's own data export is gone, but its web client's API
-answers well enough for both, in two different ways — station data is public, and
-personal playlists are not.
+dggJams, the main station, ran on [QueUp](https://queup.net/join/dgg-radio)
+before this site existed. Two things came across: what it played, once and for
+good, and what people saved, which anyone can still bring over while queup.net
+is up. The station's data was public; personal playlists are not, so the two
+are done differently.
 
-### The station's history
+### dggJams' QueUp years
 
-`scripts/queup-export-room.ts` reads everything the station's own pages read. It
-needs no login and works against any public station:
+The station's history was read once from QueUp's web client API (no login: the
+station's own pages read the same) and loaded into `legacy_plays`: 47,982 plays
+of 34,114 distinct tracks by 1,050 people, from the station's first day in
+October 2024 until it moved here. It ships with the site as
+`data/legacy-plays.json.gz` (written by `scripts/seed-export.ts`), applied when
+the API starts by `src/server/seed.ts`. Nothing adds to it any more: dggJams
+left QueUp for good, and the scripts that read the room and the admin button
+that topped it up went with it. Rows are keyed by QueUp's own id for the play.
 
-```shell
-npx tsx scripts/queup-export-room.ts dgg-radio          # writes queup-dgg-radio.json
-npx tsx scripts/queup-export-room.ts dgg-radio --pages 5 --out sample.json
-```
-
-The file holds every play (who requested it, when it played, its votes, whether
-it was skipped), everyone the station has a record of, and the moderation log with
-the ban and staff lists folded into it. For dggJams that is 47,982 plays across
-34,114 distinct tracks by 1,050 people, back to the station's first day in October
-2024, in about 26 MB.
-
-`scripts/queup-import-room.ts` loads the plays into `legacy_plays`:
-
-```shell
-npx tsx scripts/queup-import-room.ts queup-dgg-radio.json
-```
-
-It writes that one table and nothing else. No accounts are created, no `media`
-rows are added, and no provider is asked anything, so a full import takes
-seconds. Rows are keyed by QueUp's own id for the play, so running it again
-brings across whatever is new and rewrites nothing — which is how a station still
-running on QueUp gets topped up later.
-
-The archive is the second tab on `/history`, beside the station's own. It is
-another service's records: the requesters are QueUp names with no Destiny
-account behind them, and the votes were cast somewhere else, so stats, profiles,
-the DJ rotation and the repeat cooldown all ignore it on purpose.
+The archive is the main station's past, so it belongs to dggJams: `/history`
+shows it as a second tab, On QueUp, for dggJams and for all stations, and
+`/stats` counts it apart from the plays here for the same two
+(`archiveCountsFor`). Track and artist pages count it beside the plays here. It
+is another service's records: the requesters are QueUp names with no Destiny
+account behind them, and the votes were cast somewhere else, so profiles, top
+jammers on a station's page, the DJ rotation and the repeat cooldown ignore it.
 
 What it is not is a dead end. An archived track can be saved to a playlist or
 requested like any other, and because the archive holds a provider id rather
@@ -357,11 +343,10 @@ provider lookup the import deliberately skipped. A request out of the archive is
 an ordinary request: the rules, the length limit, the repeat cooldown and the DJ
 rotation all apply to it.
 
-Bans, roles and the moderation log are exported but not imported. This station has
+Bans, roles and the moderation log were never brought across. This station has
 no concept of a banned user, and a QueUp name is not a Destiny identity, so
-importing them would mean inventing both a feature and a mapping. QueUp has no
-song blocklist at all — the station's disallowed-song list only ever existed as
-prose in the station description — so nothing there maps onto rules either.
+importing them would have meant inventing both a feature and a mapping. QueUp
+has no song blocklist at all, so nothing there mapped onto rules either.
 
 ### Personal playlists
 

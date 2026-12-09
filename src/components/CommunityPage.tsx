@@ -440,12 +440,11 @@ function hereLabel(stats: CommunityStats): string {
 /**
  * What the community plays, by genre.
  *
- * The two histories are counted separately and shown that way, because they are
- * wildly different sizes: this station has a few hundred plays against the
- * archive's tens of thousands, so a single merged bar would be a chart of
- * QueUp with a rounding error on the end. Reading them together is still
- * useful, which is what `Both` is for -- it stacks the two rather than adding
- * them into one anonymous number.
+ * The two histories are counted separately and shown that way: they are
+ * different sizes (the archive holds dggJams' years on QueUp), and one merged
+ * bar would hide which of them a genre comes from. Reading them together is
+ * still useful, which is what `Both` is for -- it stacks the two rather than
+ * adding them into one anonymous number.
  */
 function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityStats }) {
   const [scope, setScope] = useState<GenreScope>('both');
@@ -1361,10 +1360,11 @@ function Pager({
 }
 
 /**
- * What the station played on QueUp, before this site existed. It reads differently
- * from the station's own history on purpose: the names are QueUp names with no
- * profile behind them, the votes were cast there, and none of it counts towards
- * anything here.
+ * What dggJams played on QueUp, before it moved here. It reads differently from
+ * the history here on purpose: the names are QueUp names with no profile behind
+ * them, the votes were cast there, and it counts only where it's shown as
+ * itself (this tab, the stats page, track and artist pages), never towards a
+ * profile or a station's top jammers.
  *
  * Saving and requesting are the exceptions. The archive knows a provider and an
  * id and nothing else, so the first time anyone reaches for a track the

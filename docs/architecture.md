@@ -184,12 +184,13 @@ Jammer score is the sum of received votes across all started requests. The stati
 
 The most played list counts the same started requests, grouped by media rather than by requester, so a track queued by several people accumulates one total. A skipped play still counts: the station heard it and voted on it.
 
-Every stats and history read takes an optional `?station=<slug>`; without one it covers every station together. The QueUp archive is the main station's past (`archiveCountsFor` in `src/server/stations.ts`), so it counts for the main station and for the site, and is empty for any other station. A station's listener count is the people who have had a track play there, since an account belongs to no station; site-wide it is every account. The station page's Top Jammers counts that station alone.
+Every stats and history read takes an optional `?station=<slug>`; without one it covers every station together. The pages open on the station you're tuned to and say `?station=all` for every station (`all` is a reserved slug). The QueUp archive is the main station's past (`archiveCountsFor` in `src/server/stations.ts`), so it counts for the main station and for the site, and is empty for any other station. A station's listener count is the people who have had a track play there, since an account belongs to no station; site-wide it is every account. The station page's Top Jammers counts that station alone.
 
 The public read model is exposed separately from the authenticated station snapshot:
 
 - `/api/stats` returns station totals, the jammer leaderboard, PEPE/YEE/unassigned team totals, and the most played tracks.
-- `/api/history` returns completed and skipped tracks, newest first.
+- `/api/history` returns completed and skipped tracks, newest first, each with its station.
+- `/api/history/legacy` returns dggJams' QueUp plays, newest first; for any other station it is empty.
 - `/api/profiles/:username` returns one listener's request totals, vote averages, and play history. Username lookup is case-insensitive.
 
 The generated `/stats`, `/history`, and `/profile/*` pages consume those endpoints. The 404 page sends profile paths to the single generated profile shell (`SHELLS` in `src/client/paths.ts`), so usernames can be linked directly without generating a page for every listener.

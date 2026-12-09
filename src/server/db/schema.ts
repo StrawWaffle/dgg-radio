@@ -851,18 +851,18 @@ export const trackGenres = pgTable(
 );
 
 /**
- * What the community played on QueUp before this station existed, kept as an
- * archive of another service's records rather than folded into `queue_items`.
+ * What dggJams, the main station, played on QueUp before it moved here, kept as
+ * an archive of another service's records rather than folded into `queue_items`.
+ * It ships as `data/legacy-plays.json.gz` and nothing adds to it any more.
  *
- * Nothing in it is a first-class part of the station: the requester is a QueUp
+ * Nothing in it is a first-class part of a station: the requester is a QueUp
  * username with no Destiny account behind it, the track is whatever QueUp held
- * rather than a row in `media`, and the votes were cast somewhere else. So the
- * station's own machinery — stats, profiles, the DJ rotation, the repeat cooldown
- * — deliberately ignores this table, and the history page shows it as a
- * separate, older list.
+ * rather than a row in `media`, and the votes were cast somewhere else. So
+ * profiles, a station's top jammers, the DJ rotation and the repeat cooldown
+ * ignore it; the history, the stats (for the main station and all stations) and
+ * track and artist pages show it beside the plays here, never mixed into them.
  *
- * Rows are keyed by QueUp's own id for the play, so importing the same export
- * twice adds whatever is new and rewrites nothing.
+ * Rows are keyed by QueUp's own id for the play.
  */
 export const legacyPlays = pgTable(
   'legacy_plays',

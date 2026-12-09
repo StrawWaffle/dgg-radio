@@ -18,10 +18,12 @@ import { ALL_TIME, withinPeriod } from './period';
 import { likePattern } from './search';
 
 /**
- * Reading the station's QueUp history, which is an archive rather than part of the
- * station. `scripts/queup-import-room.ts` is the only thing that writes it, and
- * nothing in the live station reads it: the stats, profiles, rotation and repeat
- * cooldown all stay about what has happened here.
+ * Reading dggJams' QueUp history, an archive rather than part of any station. It
+ * ships as a data file that `seed.ts` applies at startup, and nothing else writes
+ * it: dggJams left QueUp. It belongs to the main station (`archiveCountsFor`), so
+ * the history and stats show it beside that station's own plays, and track and
+ * artist pages count it; profiles, a station's top jammers, the rotation and the
+ * repeat cooldown stay about what has happened here.
  */
 
 /**
@@ -83,13 +85,13 @@ export async function queupTrackUrl(
   provider: string,
   providerMediaId: string,
 ): Promise<string> {
-  if (provider === 'youtube') return `https://www.youtube.com/watch?v=${providerMediaId}`;
+  if (provider === 'youtube') return canonicalUrl(provider, providerMediaId)!;
   if (provider === 'soundcloud') return soundCloudPermalink(providerMediaId);
   throw new MediaLookupError('UNSUPPORTED_PROVIDER', `This station cannot play ${provider} tracks.`);
 }
 
 /** One archived play, or nothing when the id names none. */
-async function findLegacyPlay(
+export async function findLegacyPlay(
   sourceId: string,
   db: Database,
 ): Promise<{ provider: MediaProvider; providerMediaId: string } | null> {
@@ -208,9 +210,9 @@ export async function getLegacyStats(
 
 /**
  * One page of the archive, newest first, by offset so that the page somebody is
- * reading can be put in a link. Nothing is ever added to this table except by a
- * re-import, so an offset here is as stable as a cursor would be. Its own id
- * breaks ties on the play time.
+ * reading can be put in a link. Nothing is added to this table any more, so an
+ * offset here is as stable as a cursor would be. Its own id breaks ties on the
+ * play time.
  */
 export async function listLegacyHistory(
   query: HistoryQuery = {},

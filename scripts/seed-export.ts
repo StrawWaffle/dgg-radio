@@ -8,8 +8,9 @@
  *   data/legacy-plays.json.gz   the QueUp years, about 3 MB
  *   data/genres.json            what every track is, about 5 MB
  *
- * Run this after topping the archive up or after a dump import, then commit
- * what changed. A deployment then carries it without fetching anything.
+ * Run this after a genre dump import, then commit what changed. A deployment
+ * then carries it without fetching anything. The archive no longer changes:
+ * dggJams left QueUp, so its file is written the same each time.
  *
  * Only DATABASE_URL is needed, from the environment or `.env`.
  */

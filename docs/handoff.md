@@ -211,10 +211,9 @@ title, then MusicBrainz and Discogs, both stored. It is queued, bounded, and
 never on the request path — a request is accepted, the station plays, and the genre
 appears a poll or two later.
 
-`/admin#server` has a button that brings across whatever QueUp has played since
-last time. It reads the newest pages and stops at the first page it already
-knows, so pressing it twice finds nothing the second time. Measured: 71 plays
-across 5 pages, then 0 across 1.
+The QueUp archive no longer changes: dggJams left QueUp for good (Dec 2026),
+and the `/admin#server` button that topped it up and the room export and import
+scripts were removed. What it holds ships in `data/legacy-plays.json.gz`.
 
 ### The stats page stopped being the slow one
 
@@ -320,8 +319,8 @@ blind quietly.
    video is re-fetched against the metered quota on every playlist import
    containing it. Still a real bug, still unrelated to everything above.
 7. **The seed files drift.** They are a snapshot: regenerate with
-   `scripts/seed-export.ts` after topping up the archive or running a dump
-   import, then commit what changed.
+   `scripts/seed-export.ts` after running a genre dump import, then commit
+   what changed.
 8. **The README says the Chrome extension cannot open a localhost page.** It
    can: `http://localhost:4321/embed/watchers` opened, screenshotted and
    scripted fine on 2026-09-05. `TEST_HOST` still earns its place for OBS on
