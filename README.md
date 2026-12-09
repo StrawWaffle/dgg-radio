@@ -320,9 +320,9 @@ are done differently.
 ### dggJams' QueUp years
 
 The station's history was read once from QueUp's web client API (no login: the
-station's own pages read the same) and loaded into `legacy_plays`: 47,982 plays
-of 34,114 distinct tracks by 1,050 people, from the station's first day in
-October 2024 until it moved here. It ships with the site as
+station's own pages read the same) and loaded into `legacy_plays`, then topped
+up while it still ran there: 62,729 plays of 42,344 distinct tracks by 1,090
+people, from the station's first day, 20 October 2024, until it moved here. It ships with the site as
 `data/legacy-plays.json.gz` (written by `scripts/seed-export.ts`), applied when
 the API starts by `src/server/seed.ts`. Nothing adds to it any more: dggJams
 left QueUp for good, and the scripts that read the room and the admin button
