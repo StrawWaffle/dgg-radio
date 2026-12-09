@@ -94,6 +94,17 @@ describe.skipIf(!connectionString)('the QueUp archive', () => {
     const stats = await getLegacyStats(10, undefined, db);
 
     expect(stats.totals).toMatchObject({ plays: 5, tracks: 5, people: 3 });
+    // A SoundCloud id that reads the same as a YouTube one is another track.
+    await db.insert(legacyPlays).values({
+      sourceId: 'same-id-elsewhere',
+      playedAt: new Date('2025-02-01T00:00:00.000Z'),
+      requesterName: 'queup-user-1',
+      provider: 'soundcloud',
+      providerMediaId: 'video000001',
+      title: 'Not the same track',
+      durationSeconds: 100,
+    });
+    expect((await getLegacyStats(10, undefined, db)).totals).toMatchObject({ plays: 6, tracks: 6 });
     expect(stats.totals.since).toBe('2025-01-01T00:00:00.000Z');
     // Votes on QueUp were stored per play, so they are summed rather than counted.
     expect(stats.tracks[0]).toMatchObject({ plays: 1, upvotes: 4, score: 4 });

@@ -1,5 +1,5 @@
 import { useToast } from './Toasts';
-import { addedMessage, useTunedStation } from './useTunedStation';
+import { addedMessage, useTunedStation, type TunedStation } from './useTunedStation';
 import { ArrowUpToLine, ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { DEFAULT_EMOTE } from '../shared/contracts';
@@ -27,6 +27,7 @@ import './CommunityPage.css';
 import { sitePath } from '../client/paths';
 import { smallThumbnail } from '../client/thumbnails';
 import { connectionLabel } from '../shared/apps';
+import { stationPath } from '../client/station';
 
 interface CommunityPageProps {
   apiUrl: string;
@@ -151,10 +152,13 @@ function HistoryTable({
   onQueue,
   queueing,
   onSelectGenre,
+  showStation = false,
   empty = 'No tracks have played yet.',
 }: {
   entries: HistoryEntry[];
   showRequester: boolean;
+  /** Which station each played on, for a list that spans several. */
+  showStation?: boolean;
   library?: PlaylistLibraryController;
   /** Absent where requesting makes no sense, such as somebody else's profile. */
   onQueue?: (entry: HistoryEntry, next: boolean) => void;
@@ -173,6 +177,7 @@ function HistoryTable({
           <tr>
             <th>Track</th>
             {showRequester && <th>Requested by</th>}
+            {showStation && <th>Station</th>}
             <th>Played</th>
             <th>Votes</th>
             <th>Result</th>
@@ -241,6 +246,11 @@ function HistoryTable({
                   >
                     {entry.requestedBy.username}
                   </a>
+                </td>
+              )}
+              {showStation && (
+                <td data-label="Station">
+                  <a href={stationPath(entry.station.slug)}>{entry.station.name}</a>
                 </td>
               )}
               <td data-label="Played"><time dateTime={entry.startedAt}>{formatDate(entry.startedAt)}</time></td>
@@ -402,9 +412,14 @@ function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string
       <section className="community-section">
         <div className="community-section-heading">
           <h2>Play history</h2>
-          <span>{stats.played} finished · {stats.skipped} skipped</span>
+          <span>{stats.played} finished · {stats.skipped} skipped, on every station</span>
         </div>
-        <HistoryTable entries={profile.history} showRequester={false} library={library} />
+        <HistoryTable
+          entries={profile.history}
+          showRequester={false}
+          showStation={new Set(profile.history.map((entry) => entry.station.slug)).size > 1}
+          library={library}
+        />
       </section>
       {profile.isSelf && <ConnectedSites apiUrl={apiUrl} />}
     </>
@@ -417,11 +432,10 @@ type StatsScope = 'station' | 'queup';
 /** Genre adds a third: the two counted together, stacked rather than summed. */
 type GenreScope = 'both' | StatsScope;
 
-const GENRE_SCOPES: { scope: GenreScope; label: string }[] = [
-  { scope: 'both', label: 'Both' },
-  { scope: 'station', label: 'This station' },
-  { scope: 'queup', label: 'QueUp' },
-];
+/** The site's own history on the stats page: the station shown, or all of them. */
+function hereLabel(stats: CommunityStats): string {
+  return stats.station?.name ?? 'All stations';
+}
 
 /**
  * What the community plays, by genre.
@@ -433,8 +447,15 @@ const GENRE_SCOPES: { scope: GenreScope; label: string }[] = [
  * useful, which is what `Both` is for -- it stacks the two rather than adding
  * them into one anonymous number.
  */
-function GenreSection({ genres }: { genres: GenreStats }) {
+function GenreSection({ genres, stats }: { genres: GenreStats; stats: CommunityStats }) {
   const [scope, setScope] = useState<GenreScope>('both');
+  const scopes: { scope: GenreScope; label: string }[] = [
+    { scope: 'both', label: 'Both' },
+    { scope: 'station', label: hereLabel(stats) },
+    { scope: 'queup', label: 'On QueUp' },
+  ];
+  // A genre opens the history it was counted in: this station's, or every one's.
+  const historyStation = `&station=${encodeURIComponent(stats.station?.slug ?? 'all')}`;
   if (genres.genres.length === 0) return null;
 
   const plays = (row: GenreCount) =>
@@ -461,7 +482,7 @@ function GenreSection({ genres }: { genres: GenreStats }) {
       </div>
 
       <div className="stats-scope" role="group" aria-label="Which history">
-        {GENRE_SCOPES.map((option) => (
+        {scopes.map((option) => (
           <button
             key={option.scope}
             type="button"
@@ -486,7 +507,7 @@ function GenreSection({ genres }: { genres: GenreStats }) {
               <li key={row.genre}>
                 <span className="genre-name">
                   <a
-                    href={sitePath(`/history?genre=${encodeURIComponent(row.genre)}${scope === 'queup' ? '&tab=queup' : ''}`)}
+                    href={sitePath(`/history?genre=${encodeURIComponent(row.genre)}${historyStation}${scope === 'queup' ? '&tab=queup' : ''}`)}
                   >
                     {row.genre}
                   </a>
@@ -541,18 +562,21 @@ function GenreSection({ genres }: { genres: GenreStats }) {
 function ScopeToggle({
   scope,
   hasArchive,
+  here,
   onScope,
 }: {
   scope: StatsScope;
   hasArchive: boolean;
+  /** What the site's own history is called: the station shown, or every one. */
+  here: string;
   onScope: (scope: StatsScope) => void;
 }) {
   if (!hasArchive) return null;
   return (
     <div className="stats-scope" role="group" aria-label="Which history">
       {[
-        { scope: 'station' as const, label: 'This station' },
-        { scope: 'queup' as const, label: 'QueUp' },
+        { scope: 'station' as const, label: here },
+        { scope: 'queup' as const, label: 'On QueUp' },
       ].map((option) => (
         <button
           key={option.scope}
@@ -652,16 +676,52 @@ interface StatsState {
   section: StatsSection;
   year: number | null;
   month: number | null;
-  /** One station's slug, or null for every station together. */
-  station: string | null;
+  /** As the address says: one station's slug, null for every station, undefined for yours. */
+  station: string | null | undefined;
 }
 
-const STATS_START: StatsState = { section: 'overview', year: null, month: null, station: null };
+const STATS_START: StatsState = { section: 'overview', year: null, month: null, station: undefined };
 
-/** `?station=` names one station; without it a page covers every station. */
-function readStationParam(params: URLSearchParams): string | null {
+/**
+ * `?station=` names one station, and `all` every station (no station may take
+ * that slug). Without it a page is about the station you're tuned to: undefined.
+ */
+function readStationParam(params: URLSearchParams): string | null | undefined {
   const slug = params.get('station')?.trim().toLowerCase();
-  return slug && stationSlugSchema.safeParse(slug).success ? slug : null;
+  if (slug === 'all') return null;
+  return slug && stationSlugSchema.safeParse(slug).success ? slug : undefined;
+}
+
+function writeStationParam(params: URLSearchParams, station: string | null | undefined) {
+  if (station === null) params.set('station', 'all');
+  else if (station) params.set('station', station);
+}
+
+/**
+ * The station a page shows: the one the address names (or every one), else the
+ * one you're tuned to once the site has said which. Undefined until then, and
+ * nothing is fetched meanwhile, so the page doesn't load the main station first.
+ */
+function shownStation(chosen: string | null | undefined, tuned: TunedStation): string | null | undefined {
+  if (chosen !== undefined) return chosen;
+  return tuned.known ? tuned.station.slug : undefined;
+}
+
+/** Every station, for the picker and to name them; null until the list is in. */
+function useStations(apiUrl: string): StationListing[] | null {
+  const [stations, setStations] = useState<StationListing[] | null>(null);
+  useEffect(() => {
+    void fetch(`${apiUrl}/api/stations`)
+      .then((response) => (response.ok ? response.json() : { stations: [] }))
+      .then((body: { stations?: StationListing[] }) => setStations(body.stations ?? []))
+      .catch(() => setStations([]));
+  }, [apiUrl]);
+  return stations;
+}
+
+/** A station's name from the list, else from the station you're tuned to, else its slug. */
+function stationName(stations: StationListing[] | null, slug: string, tuned: TunedStation): string {
+  return stations?.find((station) => station.slug === slug)?.name ?? (tuned.station.slug === slug ? tuned.station.name : slug);
 }
 
 /**
@@ -669,25 +729,17 @@ function readStationParam(params: URLSearchParams): string | null {
  * the main station, so it shows for that station and for all of them.
  */
 function StationPicker({
-  apiUrl,
+  stations,
   value,
   onChange,
 }: {
-  apiUrl: string;
-  value: string | null;
+  stations: StationListing[] | null;
+  /** Undefined while the station you're tuned to isn't known yet. */
+  value: string | null | undefined;
   onChange: (station: string | null) => void;
 }) {
-  // null until the list is in: the picker's place is held meanwhile.
-  const [stations, setStations] = useState<StationListing[] | null>(null);
-
-  useEffect(() => {
-    void fetch(`${apiUrl}/api/stations`)
-      .then((response) => (response.ok ? response.json() : { stations: [] }))
-      .then((body: { stations?: StationListing[] }) => setStations(body.stations ?? []))
-      .catch(() => setStations([]));
-  }, [apiUrl]);
-
-  if (!stations) {
+  // The picker's place is held until the list and the station are known.
+  if (!stations || value === undefined) {
     return (
       <label className="community-station" aria-hidden="true" style={{ visibility: 'hidden' }}>
         Station
@@ -743,7 +795,7 @@ function statsQuery(state: StatsState): string {
   if (state.section !== 'overview') params.set('section', state.section);
   if (state.year) params.set('year', String(state.year));
   if (state.year && state.month) params.set('month', String(state.month));
-  if (state.station) params.set('station', state.station);
+  writeStationParam(params, state.station);
   const query = params.toString();
   return query ? `?${query}` : window.location.pathname;
 }
@@ -852,7 +904,8 @@ function OverviewSection({ stats }: { stats: CommunityStats }) {
   return (
     <>
       <dl className="stat-strip">
-        <div><dt>Listeners</dt><dd>{stats.totals.members}</dd></div>
+        {/* Every account on the site; for one station, those who've had a track play there. */}
+        <div><dt>{stats.station ? 'Requesters' : 'Accounts'}</dt><dd>{stats.totals.members}</dd></div>
         <div><dt>Tracks played</dt><dd>{stats.totals.tracksPlayed}</dd></div>
         <div><dt>Votes cast</dt><dd>{stats.totals.votes}</dd></div>
       </dl>
@@ -904,7 +957,7 @@ function TracksSection({ stats }: { stats: CommunityStats }) {
         <h2>Top Played</h2>
         <span>Times a track reached the player, then its score</span>
       </div>
-      <ScopeToggle scope={scope} hasArchive={hasArchive} onScope={setScope} />
+      <ScopeToggle scope={scope} hasArchive={hasArchive} here={hereLabel(stats)} onScope={setScope} />
       {scope === 'queup' ? (
         <LegacyTrackTable tracks={stats.legacy.tracks} />
       ) : stats.tracks.length ? (
@@ -967,7 +1020,7 @@ function JammersSection({ stats }: { stats: CommunityStats }) {
   return (
     <section className="community-section">
       <div className="community-section-heading"><h2>Top Jammers</h2><span>Score, then number of plays</span></div>
-      <ScopeToggle scope={scope} hasArchive={hasArchive} onScope={setScope} />
+      <ScopeToggle scope={scope} hasArchive={hasArchive} here={hereLabel(stats)} onScope={setScope} />
       {scope === 'queup' ? (
         <LegacyJammerTable jammers={stats.legacy.jammers} />
       ) : stats.jammers.length ? (
@@ -1007,6 +1060,8 @@ function JammersSection({ stats }: { stats: CommunityStats }) {
  * tabs shows something already fetched.
  */
 function StatsView({ apiUrl }: { apiUrl: string }) {
+  const tuned = useTunedStation(apiUrl);
+  const stations = useStations(apiUrl);
   const [state, setState] = useState<StatsState>(STATS_START);
   const [ready, setReady] = useState(false);
   const [stats, setStats] = useState<CommunityStats | null>(null);
@@ -1022,9 +1077,10 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
     return () => window.removeEventListener('popstate', fromUrl);
   }, []);
 
-  const { year, month, station } = state;
+  const { year, month } = state;
+  const station = shownStation(state.station, tuned);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || station === undefined) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -1064,7 +1120,7 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
           {stats?.station ? `${stats.station.name} · ` : 'Every station · '}
           {periodLabel(state)} · votes received on tracks that reached the player.
         </p>
-        <StationPicker apiUrl={apiUrl} value={state.station} onChange={(next) => go({ station: next })} />
+        <StationPicker stations={stations} value={station} onChange={(next) => go({ station: next })} />
       </header>
 
       {stats ? (
@@ -1106,7 +1162,7 @@ function StatsView({ apiUrl }: { apiUrl: string }) {
         ) : state.section === 'jammers' ? (
           <JammersSection stats={stats} />
         ) : (
-          <GenreSection genres={stats.genres} />
+          <GenreSection genres={stats.genres} stats={stats} />
         )}
       </div>
     </>
@@ -1128,11 +1184,11 @@ interface HistoryState {
   search: string;
   genre: string;
   page: number;
-  /** One station's slug, or null for every station's plays. */
-  station: string | null;
+  /** As the address says: one station's slug, null for every station, undefined for yours. */
+  station: string | null | undefined;
 }
 
-const START: HistoryState = { tab: 'station', search: '', genre: '', page: 1, station: null };
+const START: HistoryState = { tab: 'station', search: '', genre: '', page: 1, station: undefined };
 
 function readHistoryState(): HistoryState {
   const params = new URLSearchParams(window.location.search);
@@ -1153,7 +1209,7 @@ function historyQuery(state: HistoryState): string {
   if (state.search) params.set('q', state.search);
   if (state.genre) params.set('genre', state.genre);
   if (state.page > 1) params.set('page', String(state.page));
-  if (state.station) params.set('station', state.station);
+  writeStationParam(params, state.station);
   const query = params.toString();
   return query ? `?${query}` : window.location.pathname;
 }
@@ -1420,6 +1476,7 @@ function LegacyHistory({
 
 function HistoryView({ apiUrl }: { apiUrl: string }) {
   const tuned = useTunedStation(apiUrl);
+  const stations = useStations(apiUrl);
   const [state, setState] = useState<HistoryState>(START);
   // The address bar is only readable once this is running in a browser, and the
   // page is server-rendered before that.
@@ -1453,6 +1510,13 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
     });
   };
 
+  // The station the address names, every station, or yours once that's known.
+  const shown = shownStation(state.station, tuned);
+  const known = ready && shown !== undefined;
+  // The archive is the main station's past, so another station has none.
+  const archiveHere = shown === null || shown === MAIN_STATION_SLUG;
+  const shownName = shown ? stationName(stations, shown, tuned) : null;
+  const mainName = stationName(stations, MAIN_STATION_SLUG, tuned);
   const station = useHistoryFeed<HistoryEntry>(
     apiUrl,
     '/api/history',
@@ -1460,8 +1524,8 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
     state.genre,
     state.tab === 'station' ? state.page : 1,
     'The history could not be read.',
-    ready,
-    state.station,
+    known,
+    shown ?? null,
   );
   const archive = useHistoryFeed<LegacyPlay>(
     apiUrl,
@@ -1470,8 +1534,8 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
     state.genre,
     state.tab === 'queup' ? state.page : 1,
     'The QueUp archive could not be read.',
-    // The archive is the main station's past, so another station has none.
-    ready && (state.station === null || state.station === MAIN_STATION_SLUG),
+    known && archiveHere,
+    shown ?? null,
   );
 
   // One library across both tabs, so a track saved out of the archive shows as
@@ -1485,7 +1549,6 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
   // tab would be explaining an absence rather than showing anything. A search
   // the archive does not match still leaves the tab there, saying zero.
   const narrowed = Boolean(state.search || state.genre);
-  const archiveHere = state.station === null || state.station === MAIN_STATION_SLUG;
   // While the archive is still loading, its tab is assumed to be there (the
   // main station has one), so the page doesn't move when it arrives.
   const hasArchive = archiveHere && (archive.loading || archive.total > 0 || narrowed);
@@ -1535,10 +1598,10 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
         <h1>History</h1>
         <p>
           {active === 'station'
-            ? 'The latest completed and skipped tracks, newest first.'
-            : 'What the station played on QueUp before this one existed. The names are QueUp names.'}
+            ? `The latest completed and skipped tracks${shownName ? ` on ${shownName}` : shown === null ? ' on every station' : ''}, newest first.`
+            : `What ${mainName} played on QueUp before it moved here. The names are QueUp names.`}
         </p>
-        <StationPicker apiUrl={apiUrl} value={state.station} onChange={(next) => go({ station: next })} />
+        <StationPicker stations={stations} value={shown} onChange={(next) => go({ station: next })} />
       </header>
 
       <form className="history-search" onSubmit={submitSearch}>
@@ -1583,7 +1646,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             className={active === 'station' ? 'is-active' : undefined}
             onClick={() => go({ tab: 'station' })}
           >
-            DGG Radio <small>{station.total.toLocaleString()}</small>
+            {shown === null ? 'All stations' : shownName ?? 'Here'} <small>{station.total.toLocaleString()}</small>
           </button>
           <button
             type="button"
@@ -1594,7 +1657,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
             className={active === 'queup' ? 'is-active' : undefined}
             onClick={() => go({ tab: 'queup' })}
           >
-            QueUp <small>{archive.loading ? '' : archive.total.toLocaleString()}</small>
+            On QueUp <small>{archive.loading ? '' : archive.total.toLocaleString()}</small>
           </button>
         </div>
       )}
@@ -1619,10 +1682,11 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
               <HistoryTable
                 entries={station.entries}
                 showRequester
+                showStation={shown === null}
                 library={library}
                 queueing={queueing}
                 onSelectGenre={(genre) => go({ genre })}
-                empty={narrowed ? 'No track this station has played matches that.' : undefined}
+                empty={narrowed ? `No track ${shown === null ? 'any station' : shownName ?? 'this station'} has played matches that.` : undefined}
                 onQueue={(entry, next) =>
                   void queue(entry.id, entry.media.title, next, {
                     path: `/api/stations/${tuned.station.slug}/queue`,

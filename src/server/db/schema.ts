@@ -378,6 +378,16 @@ export const queueItems = pgTable(
       .on(table.stationId, table.finishedAt)
       .where(sql`${table.status} in ('played', 'skipped')`),
     index('queue_items_station_status_index').on(table.stationId, table.status),
+    // History newest first, one station's and every station's, as listHistory pages it
+    // (read backwards: `order by started_at desc` puts nulls first, as this does reversed).
+    index('queue_items_station_history_index')
+      .on(table.stationId, table.startedAt, table.id)
+      .where(sql`${table.status} in ('played', 'skipped')`),
+    index('queue_items_history_index')
+      .on(table.startedAt, table.id)
+      .where(sql`${table.status} in ('played', 'skipped')`),
+    // A track's plays, for its page and its artist's.
+    index('queue_items_media_index').on(table.mediaId),
     index('queue_items_requester_notice_index')
       .on(table.requestedByUserId)
       .where(sql`${table.listenerNotice} is not null`),
@@ -870,7 +880,11 @@ export const legacyPlays = pgTable(
     skipped: boolean('skipped').notNull().default(false),
   },
   // The history page reads this newest first; a btree scans backwards for that.
-  (table) => [index('legacy_plays_played_at_index').on(table.playedAt)],
+  // A track's archived plays, for its page, its artist's, genres and adding one again.
+  (table) => [
+    index('legacy_plays_played_at_index').on(table.playedAt),
+    index('legacy_plays_track_index').on(table.provider, table.providerMediaId),
+  ],
 );
 
 /**

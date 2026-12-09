@@ -827,7 +827,10 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
         <section className="stats-section">
           <div className="section-heading">
             <h2>Top Jammers</h2>
-            <span>Votes received on played tracks</span>
+            <span>
+              All time here, by votes on played tracks ·{' '}
+              {station && <a href={sitePath(`/stats?station=${encodeURIComponent(station.station.slug)}&section=jammers`)}>More stats</a>}
+            </span>
           </div>
           {station?.selectorStats.length ? (
             <div className="stats-table-wrap">

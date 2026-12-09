@@ -7,6 +7,8 @@ export interface TunedStation {
   station: OwnedStation;
   /** Whether the listener is in a station's queue, so what they add will play. */
   inQueue: boolean;
+  /** Whether the site has answered: until then `station` is only the main one by default. */
+  known: boolean;
 }
 
 /**
@@ -15,18 +17,23 @@ export interface TunedStation {
  * The main station until it is known, and for anybody signed out.
  */
 export function useTunedStation(apiUrl: string): TunedStation {
-  const [tuned, setTuned] = useState<TunedStation>({ station: MAIN, inQueue: false });
+  const [tuned, setTuned] = useState<TunedStation>({ station: MAIN, inQueue: false, known: false });
 
   useEffect(() => {
     let cancelled = false;
     void fetch(`${apiUrl}/api/me`, { credentials: 'include' })
       .then((response) => (response.ok ? response.json() : null))
       .then((session: SessionSnapshot | null) => {
-        if (!cancelled && session?.tunedStation) {
-          setTuned({ station: session.tunedStation, inQueue: session.inQueue });
-        }
+        if (cancelled) return;
+        setTuned(
+          session?.tunedStation
+            ? { station: session.tunedStation, inQueue: session.inQueue, known: true }
+            : (current) => ({ ...current, known: true }),
+        );
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setTuned((current) => ({ ...current, known: true }));
+      });
     return () => {
       cancelled = true;
     };

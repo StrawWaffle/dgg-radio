@@ -41,7 +41,7 @@ import {
   votes,
 } from './db/schema';
 import { getEnv } from './env';
-import { listJammers } from './community';
+import { stationTopJammers } from './community';
 import { usersWithSocket } from './presence';
 import { lastChatMessageAt } from './chat-activity';
 import { randomInt } from 'node:crypto';
@@ -2249,7 +2249,7 @@ export async function getStationSnapshot(
           .orderBy(asc(queueItems.position), asc(queueItems.requestedAt))
           .then((rows) => rows.map(toQueueRow))
       : [],
-    listJammers(10, undefined, db, stationId),
+    stationTopJammers(stationId, db),
     listActiveRules(stationId, db),
     me ? listMyNotices(me.id, db) : [],
     stationRoleOf(me, stationId, db),

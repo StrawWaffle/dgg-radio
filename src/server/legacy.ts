@@ -169,7 +169,8 @@ export async function getLegacyStats(
     db
       .select({
         plays: sql<number>`count(*)::int`.mapWith(Number),
-        tracks: sql<number>`count(distinct ${legacyPlays.providerMediaId})::int`.mapWith(Number),
+        // A YouTube and a SoundCloud id can be the same text: the pair is the track.
+        tracks: sql<number>`count(distinct (${legacyPlays.provider}, ${legacyPlays.providerMediaId}))::int`.mapWith(Number),
         people: sql<number>`count(distinct ${legacyPlays.requesterName})::int`.mapWith(Number),
         since: sql<Date | null>`min(${legacyPlays.playedAt})`,
       })

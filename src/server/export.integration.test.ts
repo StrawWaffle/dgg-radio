@@ -64,6 +64,45 @@ describe.skipIf(!connectionString)('exporting the station', () => {
     expect(csv).toContain('"A title, with a comma, a ""quote"" and\na newline"');
   });
 
+  it('counts a track once per play, however many votes it had', async () => {
+    const { stations, users, media, queueItems, votes } = schema;
+    await db.delete(stations).where(sql`${stations.slug} = 'export-test'`);
+    const [station] = await db.insert(stations).values({ slug: 'export-test', name: 'Export test' }).returning();
+    const people = await db
+      .insert(users)
+      .values(['requester', 'voter1', 'voter2', 'voter3'].map((name) => ({ dggUserId: `dgg-${name}`, username: name, dggStatus: 'active' })))
+      .returning();
+    const [song] = await db
+      .insert(media)
+      .values({
+        provider: 'youtube',
+        providerMediaId: 'exporttest1',
+        providerArtistId: 'channel1',
+        canonicalUrl: 'https://www.youtube.com/watch?v=exporttest1',
+        title: 'Voted on',
+        artist: 'Someone',
+        durationSeconds: 200,
+      })
+      .returning();
+    const at = new Date('2026-01-01T00:00:00.000Z');
+    const [play] = await db
+      .insert(queueItems)
+      .values({ stationId: station!.id, mediaId: song!.id, requestedByUserId: people[0]!.id, status: 'played', startedAt: at, finishedAt: at })
+      .returning();
+    await db.insert(votes).values(people.slice(1).map((voter) => ({ queueItemId: play!.id, userId: voter.id, value: 1 })));
+
+    try {
+      const csv = await exportCsv('stats-tracks', db);
+      const [header, row] = csv.split('\r\n');
+      const cells = (line: string) => line.slice(1, -1).split('","');
+      const named = Object.fromEntries(cells(header!).map((name, index) => [name, cells(row!)[index]]));
+      expect(named).toMatchObject({ title: 'Voted on', plays: '1', upvotes: '3', score: '3' });
+    } finally {
+      await db.execute(sql`truncate table ${votes}, ${queueItems}, ${media}, ${users} restart identity cascade`);
+      await db.delete(stations).where(sql`${stations.slug} = 'export-test'`);
+    }
+  });
+
   it('names the file after the day it was taken', () => {
     const today = new Date().toISOString().slice(0, 10);
     expect(exportFilename('archive')).toBe(`dgg-radio-archive-${today}.csv`);

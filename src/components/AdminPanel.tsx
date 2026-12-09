@@ -519,22 +519,22 @@ function ArchiveSection({ busy, act, call }: SectionProps) {
 /** What can be taken out of the station, and what is in each of them. */
 const EXPORT_GROUPS = [
   {
-    title: 'What the station holds',
+    title: 'What DGG Radio holds',
     datasets: [
       {
         id: 'history',
-        label: 'Station history',
-        description: 'Every track this station has played or skipped, with who requested it and its votes.',
+        label: 'Play history',
+        description: 'Every track every station has played or skipped, with its station, who requested it and its votes.',
       },
       {
         id: 'archive',
         label: 'QueUp archive',
-        description: 'The plays imported from QueUp, as they were imported.',
+        description: 'The main station’s plays from QueUp, before it moved here, as they were imported.',
       },
       {
         id: 'tracks',
         label: 'Track catalogue',
-        description: 'Every track the station has a row for, with what each source says it is.',
+        description: 'Every track DGG Radio has a row for, with what each source says it is.',
       },
       {
         id: 'lookups',
@@ -549,17 +549,17 @@ const EXPORT_GROUPS = [
       {
         id: 'stats-tracks',
         label: 'Tracks',
-        description: 'Every track by plays and votes, not only the hundred the stats page shows.',
+        description: 'Every track by plays and votes on every station, not only the hundred the stats page shows.',
       },
       {
         id: 'stats-jammers',
         label: 'Jammers',
-        description: 'Every listener by plays and the votes their requests drew.',
+        description: 'Every listener by plays and the votes their requests drew, on every station.',
       },
       {
         id: 'stats-genres',
         label: 'Genres',
-        description: 'Every genre by plays, this station and the QueUp archive counted apart.',
+        description: 'Every genre by plays, every station and the QueUp archive counted apart.',
       },
     ],
   },

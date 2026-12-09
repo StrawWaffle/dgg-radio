@@ -4,8 +4,6 @@ import {
   desc,
   eq,
   ilike,
-  inArray,
-  isNotNull,
   or,
   sql,
 } from 'drizzle-orm';
@@ -26,11 +24,30 @@ import type {
   UserRole,
 } from '../shared/contracts';
 import { getDatabase, type Database } from './db/client';
-import { media, queueItems, users, votes } from './db/schema';
+import { media, queueItems, stations, users, votes } from './db/schema';
 import { getGenreStats, listGenres, matchesGenre, TOP_GENRES, trackKey } from './genre';
 import { getLegacyStats } from './legacy';
 import { archiveCountsFor } from './stations';
 import { ALL_TIME, withinPeriod } from './period';
+
+/**
+ * A play: a queue item the station reached and that ended, played out or skipped
+ * part-way (the station heard it and voted on it). The track on air counts once it
+ * ends, so the stats, the history and a station's top jammers all agree.
+ */
+export function isPlay() {
+  // Written out rather than as parameters, so the partial indexes on these statuses apply.
+  return sql`${queueItems.status} in ('played', 'skipped')`;
+}
+
+/** Up and down votes and the score over queue items joined to their votes. */
+export function voteTotals() {
+  return {
+    upvotes: sql<number>`count(*) filter (where ${votes.value} = 1)`.mapWith(Number),
+    downvotes: sql<number>`count(*) filter (where ${votes.value} = -1)`.mapWith(Number),
+    score: sql<number>`coalesce(sum(${votes.value}), 0)`.mapWith(Number),
+  };
+}
 import { likePattern } from './search';
 
 export class CommunityError extends Error {
@@ -79,11 +96,15 @@ function historySelection() {
     requesterTopEmote: users.topEmote,
     upvotes: upvoteCount,
     downvotes: downvoteCount,
+    stationSlug: stations.slug,
+    stationName: stations.name,
   };
 }
 
 type HistoryRow = {
   id: string;
+  stationSlug: string;
+  stationName: string;
   status: 'queued' | 'playing' | 'played' | 'skipped' | 'removed';
   requestedAt: Date;
   startedAt: Date | null;
@@ -114,6 +135,7 @@ function toHistoryEntry(row: HistoryRow, genres: TrackGenres | null = null): His
   }
   return {
     id: row.id,
+    station: { slug: row.stationSlug, name: row.stationName },
     genres,
     media: {
       id: row.mediaId,
@@ -176,7 +198,7 @@ export async function listHistory(
 ): Promise<HistoryPage> {
   const { limit = 50, page = 1, search = null, genre = null, stationId = null } = query;
   const matching = and(
-    inArray(queueItems.status, ['played', 'skipped']),
+    isPlay(),
     stationId === null ? undefined : eq(queueItems.stationId, stationId),
     search ? historyMatches(search) : undefined,
     genre ? matchesGenre(media.provider, media.providerMediaId, genre) : undefined,
@@ -188,6 +210,7 @@ export async function listHistory(
       .from(queueItems)
       .innerJoin(media, eq(queueItems.mediaId, media.id))
       .innerJoin(users, eq(queueItems.requestedByUserId, users.id))
+      .innerJoin(stations, eq(queueItems.stationId, stations.id))
       .where(matching)
       .orderBy(desc(queueItems.startedAt), desc(queueItems.id))
       .limit(limit)
@@ -227,7 +250,8 @@ export async function listJammers(
   db: Database = getDatabase(),
   stationId: string | null = null,
 ): Promise<SelectorStats[]> {
-  const scoreExpression = sql<number>`coalesce(sum(${votes.value}), 0)`.mapWith(Number);
+  const totals = voteTotals();
+  const scoreExpression = totals.score;
   const rows = await db
     .select({
       userId: users.id,
@@ -238,16 +262,14 @@ export async function listJammers(
       flair: users.flair,
       topEmote: users.topEmote,
       plays: countDistinct(queueItems.id).mapWith(Number),
-      upvotes: sql<number>`count(*) filter (where ${votes.value} = 1)`.mapWith(Number),
-      downvotes: sql<number>`count(*) filter (where ${votes.value} = -1)`.mapWith(Number),
-      score: scoreExpression,
+      ...totals,
     })
     .from(queueItems)
     .innerJoin(users, eq(queueItems.requestedByUserId, users.id))
     .leftJoin(votes, eq(queueItems.id, votes.queueItemId))
     .where(
       and(
-        isNotNull(queueItems.startedAt),
+        isPlay(),
         withinPeriod(queueItems.startedAt, period),
         inStation(stationId),
       ),
@@ -274,9 +296,36 @@ export async function listJammers(
 }
 
 /**
- * The tracks the station has actually reached, most played first. A play is a
- * queue item that started, so a track skipped part-way still counts as one:
- * the station heard it and voted on it.
+ * A station's top jammers for its snapshot, which every open station page asks for
+ * every few seconds. Kept per station while its plays are the same: votes land only
+ * on the track on air and a play counts once it ends, so only a play ending (or one
+ * taken away) moves the list, and the count, latest end and highest id of its plays
+ * say so in one small read. Names, flairs and teams can change too, so it's read
+ * again after five minutes regardless. In memory, like the station's sockets.
+ */
+const keptJammers = new Map<string, { mark: string; at: number; rows: SelectorStats[] }>();
+const JAMMERS_KEPT_MS = 5 * 60_000;
+export async function stationTopJammers(
+  stationId: string,
+  db: Database = getDatabase(),
+): Promise<SelectorStats[]> {
+  const [row] = await db
+    .select({
+      mark: sql<string>`count(*) || '/' || coalesce(max(${queueItems.finishedAt})::text, '') || '/' || coalesce(max(${queueItems.id}::text), '')`,
+    })
+    .from(queueItems)
+    .where(and(eq(queueItems.stationId, stationId), isPlay()));
+  const mark = row?.mark ?? '';
+  const kept = keptJammers.get(stationId);
+  if (kept && kept.mark === mark && Date.now() - kept.at < JAMMERS_KEPT_MS) return kept.rows;
+  const rows = await listJammers(10, undefined, db, stationId);
+  keptJammers.set(stationId, { mark, at: Date.now(), rows });
+  return rows;
+}
+
+/**
+ * The tracks the station has actually reached, most played first (a play as
+ * `isPlay` has it: skipped part-way counts too).
  */
 export async function listTopTracks(
   limit = 100,
@@ -285,7 +334,8 @@ export async function listTopTracks(
   stationId: string | null = null,
 ): Promise<TrackStats[]> {
   const playExpression = countDistinct(queueItems.id).mapWith(Number);
-  const scoreExpression = sql<number>`coalesce(sum(${votes.value}), 0)`.mapWith(Number);
+  const totals = voteTotals();
+  const scoreExpression = totals.score;
   const rows = await db
     .select({
       id: media.id,
@@ -298,16 +348,14 @@ export async function listTopTracks(
       durationSeconds: media.durationSeconds,
       thumbnailUrl: media.thumbnailUrl,
       plays: playExpression,
-      upvotes: sql<number>`count(*) filter (where ${votes.value} = 1)`.mapWith(Number),
-      downvotes: sql<number>`count(*) filter (where ${votes.value} = -1)`.mapWith(Number),
-      score: scoreExpression,
+      ...totals,
     })
     .from(queueItems)
     .innerJoin(media, eq(queueItems.mediaId, media.id))
     .leftJoin(votes, eq(queueItems.id, votes.queueItemId))
     .where(
       and(
-        isNotNull(queueItems.startedAt),
+        isPlay(),
         withinPeriod(queueItems.startedAt, period),
         inStation(stationId),
       ),
@@ -330,7 +378,7 @@ async function teamStats(
   period: StatsPeriod,
   stationId: string | null,
 ): Promise<TeamStats[]> {
-  const scoreExpression = sql<number>`coalesce(sum(${votes.value}), 0)`.mapWith(Number);
+  const totals = voteTotals();
   const rows = await db
     .select({
       team: users.team,
@@ -342,16 +390,14 @@ async function teamStats(
         : countDistinct(queueItems.requestedByUserId)
       ).mapWith(Number),
       plays: countDistinct(queueItems.id).mapWith(Number),
-      upvotes: sql<number>`count(*) filter (where ${votes.value} = 1)`.mapWith(Number),
-      downvotes: sql<number>`count(*) filter (where ${votes.value} = -1)`.mapWith(Number),
-      score: scoreExpression,
+      ...totals,
     })
     .from(users)
     .leftJoin(
       queueItems,
       and(
         eq(queueItems.requestedByUserId, users.id),
-        isNotNull(queueItems.startedAt),
+        isPlay(),
         withinPeriod(queueItems.startedAt, period),
         inStation(stationId),
       ),
@@ -388,7 +434,7 @@ async function availablePeriods(
       extract(year from played)::int as year,
       extract(month from played)::int as month
     from (
-      select started_at as played from queue_items where started_at is not null ${station}
+      select started_at as played from queue_items where status in ('played', 'skipped') ${station}
       union all
       select played_at from legacy_plays ${archive}
     ) as plays
@@ -474,12 +520,10 @@ export async function getUserProfile(
     db
       .select({
         requests: countDistinct(queueItems.id).mapWith(Number),
-        plays: sql<number>`count(distinct ${queueItems.id}) filter (where ${queueItems.startedAt} is not null)`.mapWith(Number),
+        plays: sql<number>`count(distinct ${queueItems.id}) filter (where ${isPlay()})`.mapWith(Number),
         played: sql<number>`count(distinct ${queueItems.id}) filter (where ${queueItems.status} = 'played')`.mapWith(Number),
         skipped: sql<number>`count(distinct ${queueItems.id}) filter (where ${queueItems.status} = 'skipped')`.mapWith(Number),
-        upvotes: sql<number>`count(*) filter (where ${votes.value} = 1)`.mapWith(Number),
-        downvotes: sql<number>`count(*) filter (where ${votes.value} = -1)`.mapWith(Number),
-        score: sql<number>`coalesce(sum(${votes.value}), 0)`.mapWith(Number),
+        ...voteTotals(),
       })
       .from(queueItems)
       .leftJoin(votes, eq(votes.queueItemId, queueItems.id))
@@ -490,8 +534,9 @@ export async function getUserProfile(
       .from(queueItems)
       .innerJoin(media, eq(queueItems.mediaId, media.id))
       .innerJoin(users, eq(queueItems.requestedByUserId, users.id))
-      .where(and(eq(queueItems.requestedByUserId, user.id), isNotNull(queueItems.startedAt)))
-      .orderBy(desc(queueItems.startedAt))
+      .innerJoin(stations, eq(queueItems.stationId, stations.id))
+      .where(and(eq(queueItems.requestedByUserId, user.id), isPlay()))
+      .orderBy(desc(queueItems.startedAt), desc(queueItems.id))
       .limit(100),
   ]);
 

@@ -1400,8 +1400,15 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     await skipCurrentTrack(MAIN_STATION_ID, 'Next', admin, db);
     await voteOnCurrentTrack(second.id, -1, nathan, 10, db);
 
+    // The track on air counts once it ends, as in the stats and the history.
     const snapshot = await getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db);
     expect(snapshot.selectorStats.map((entry) => [entry.user.username, entry.score])).toEqual([
+      ['picklesnathan', 2],
+    ]);
+    // It ends: the list kept for the station is read again.
+    await skipCurrentTrack(MAIN_STATION_ID, 'Next', admin, db);
+    const after = await getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db);
+    expect(after.selectorStats.map((entry) => [entry.user.username, entry.score])).toEqual([
       ['picklesnathan', 2],
       ['swagy_swagerson', -1],
     ]);

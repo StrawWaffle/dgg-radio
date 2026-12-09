@@ -13,6 +13,7 @@ import SaveToPlaylistButton from './SaveToPlaylistButton';
 import GenreTags, { GenreCredit } from './TrackGenres';
 import { ArtistLink, ProviderLink, providerName, trackPath } from './TrackLinks';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
+import { stationPath } from '../client/station';
 // The page frame, the tables and the stat strip are the community pages' own,
 // and these are two more of them. Only what is particular to a track or an
 // artist lives in the stylesheet below.
@@ -61,6 +62,8 @@ function PlayTable({
   note: string;
 }) {
   if (plays.length === 0) return null;
+  // Which station each played on, once they're from more than one.
+  const showStation = new Set(plays.map((play) => play.station?.slug ?? null)).size > 1;
   return (
     <section className="catalogue-section">
       <div className="community-section-heading">
@@ -70,7 +73,7 @@ function PlayTable({
       <div className="community-table-wrap">
         <table className="community-table history-table">
           <thead>
-            <tr><th>Requested by</th><th>Played</th><th>Votes</th><th>Result</th></tr>
+            <tr><th>Requested by</th>{showStation && <th>Station</th>}<th>Played</th><th>Votes</th><th>Result</th></tr>
           </thead>
           <tbody>
             {plays.map((play) => (
@@ -87,6 +90,11 @@ function PlayTable({
                     <span className="legacy-requester">{play.requesterName}</span>
                   )}
                 </td>
+                {showStation && (
+                  <td data-label="Station">
+                    {play.station && <a href={stationPath(play.station.slug)}>{play.station.name}</a>}
+                  </td>
+                )}
                 <td data-label="Played">
                   <time dateTime={play.playedAt}>{dateFormatter.format(new Date(play.playedAt))}</time>
                 </td>
@@ -190,7 +198,7 @@ function TrackView({ track, apiUrl }: { track: TrackDetail; apiUrl: string }) {
 
       <dl className="stat-strip catalogue-stats">
         <div><dt>Plays</dt><dd>{plays.toLocaleString()}</dd></div>
-        <div><dt>In this station</dt><dd>{totals.stationPlays.toLocaleString()}</dd></div>
+        <div><dt>On DGG Radio</dt><dd>{totals.stationPlays.toLocaleString()}</dd></div>
         <div><dt>On QueUp</dt><dd>{totals.archivePlays.toLocaleString()}</dd></div>
         <div><dt>Votes</dt><dd>+{totals.upvotes} / -{totals.downvotes}</dd></div>
       </dl>
@@ -207,7 +215,7 @@ function TrackView({ track, apiUrl }: { track: TrackDetail; apiUrl: string }) {
 
       <PlayTable
         plays={track.stationPlays}
-        title="In this station"
+        title="On DGG Radio"
         note={
           totals.stationPlays > track.stationPlays.length
             ? `The last ${track.stationPlays.length} of ${totals.stationPlays.toLocaleString()}`
@@ -260,12 +268,12 @@ function ArtistView({ artist }: { artist: ArtistDetail }) {
 
       <dl className="stat-strip">
         <div><dt>Tracks</dt><dd>{totals.tracks.toLocaleString()}</dd></div>
-        <div><dt>Plays here</dt><dd>{totals.stationPlays.toLocaleString()}</dd></div>
+        <div><dt>Plays on DGG Radio</dt><dd>{totals.stationPlays.toLocaleString()}</dd></div>
         <div><dt>Plays on QueUp</dt><dd>{totals.archivePlays.toLocaleString()}</dd></div>
       </dl>
 
       <p className="catalogue-span">
-        Only tracks this station has a row for can be attributed to anyone: the QueUp archive
+        Only tracks DGG Radio has a row for can be attributed to anyone: the QueUp archive
         recorded who requested a play and never who made the track.
       </p>
 
@@ -277,7 +285,7 @@ function ArtistView({ artist }: { artist: ArtistDetail }) {
         <div className="community-table-wrap">
           <table className="community-table track-table">
             <thead>
-              <tr><th>#</th><th>Track</th><th>Here</th><th>QueUp</th></tr>
+              <tr><th>#</th><th>Track</th><th>DGG Radio</th><th>QueUp</th></tr>
             </thead>
             <tbody>
               {artist.tracks.map((track, index) => (
@@ -295,7 +303,7 @@ function ArtistView({ artist }: { artist: ArtistDetail }) {
                       </div>
                     </div>
                   </td>
-                  <td data-label="Here">{track.stationPlays}</td>
+                  <td data-label="DGG Radio">{track.stationPlays}</td>
                   <td data-label="QueUp">{track.archivePlays}</td>
                 </tr>
               ))}

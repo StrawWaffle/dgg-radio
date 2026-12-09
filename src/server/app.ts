@@ -138,6 +138,7 @@ import {
   stationRoleOf,
   setStationModerator,
   tunedStationOf,
+  archiveCountsFor,
 } from './stations';
 import { dismissQueueJob, providerPlaylistSource, startQueueJob } from './queue-jobs';
 import { lookupQuotaReport, recordLookupUsage } from './lookup-usage';
@@ -746,7 +747,10 @@ export function createApp(dependencies: AppDependencies) {
       limitPerAddress('history', 60),
       zValidator('query', historyQuerySchema),
       async (context) => {
-        const { limit, page, q, genre } = context.req.valid('query');
+        const { limit, page, q, genre, station } = context.req.valid('query');
+        // The archive is the main station's past: another station has none.
+        const scope = await stationScope(station);
+        if (!archiveCountsFor(scope?.id ?? null)) return context.json({ entries: [], total: 0 });
         return context.json(await listLegacyHistory({ limit, page, search: q, genre }));
       },
     )

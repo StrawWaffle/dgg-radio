@@ -41,18 +41,18 @@ export interface ExportDefinition {
 export const EXPORTS: ExportDefinition[] = [
   {
     id: 'history',
-    label: 'Station history',
-    description: 'Every track this station has played or skipped, with who requested it and its votes.',
+    label: 'Play history',
+    description: 'Every track every station has played or skipped, with its station, who requested it and its votes.',
   },
   {
     id: 'archive',
     label: 'QueUp archive',
-    description: 'The plays imported from QueUp, as they were imported.',
+    description: 'The main station’s plays from QueUp, before it moved here, as they were imported.',
   },
   {
     id: 'tracks',
     label: 'Track catalogue',
-    description: 'Every track the station has a row for, with what each source says it is.',
+    description: 'Every track DGG Radio has a row for, with what each source says it is.',
   },
   {
     id: 'lookups',
@@ -62,17 +62,17 @@ export const EXPORTS: ExportDefinition[] = [
   {
     id: 'stats-tracks',
     label: 'Stats: tracks',
-    description: 'Every track by plays and votes, not only the hundred the stats page shows.',
+    description: 'Every track by plays and votes on every station, not only the hundred the stats page shows.',
   },
   {
     id: 'stats-jammers',
     label: 'Stats: jammers',
-    description: 'Every listener by plays and the votes their requests drew.',
+    description: 'Every listener by plays and the votes their requests drew, on every station.',
   },
   {
     id: 'stats-genres',
     label: 'Stats: genres',
-    description: 'Every genre by plays, this station and the QueUp archive counted apart.',
+    description: 'Every genre by plays, every station and the QueUp archive counted apart.',
   },
 ];
 
@@ -102,6 +102,7 @@ function query(id: ExportId): SQL {
     return sql`
       select
         queue_items.id as play_id,
+        stations.slug as station,
         queue_items.started_at,
         queue_items.finished_at,
         queue_items.status,
@@ -118,6 +119,7 @@ function query(id: ExportId): SQL {
       from queue_items
       join media on media.id = queue_items.media_id
       join users on users.id = queue_items.requested_by_user_id
+      join stations on stations.id = queue_items.station_id
       where queue_items.status in ('played', 'skipped')
       order by queue_items.started_at desc`;
   }
@@ -181,7 +183,7 @@ function query(id: ExportId): SQL {
         media.title,
         media.artist,
         media.canonical_url,
-        count(*)::int as plays,
+        count(distinct queue_items.id)::int as plays,
         count(*) filter (where votes.value = 1)::int as upvotes,
         count(*) filter (where votes.value = -1)::int as downvotes,
         coalesce(sum(votes.value), 0)::int as score,
@@ -189,9 +191,9 @@ function query(id: ExportId): SQL {
       from queue_items
       join media on media.id = queue_items.media_id
       left join votes on votes.queue_item_id = queue_items.id
-      where queue_items.started_at is not null
+      where queue_items.status in ('played', 'skipped')
       group by media.id
-      order by count(*) desc, coalesce(sum(votes.value), 0) desc`;
+      order by count(distinct queue_items.id) desc, coalesce(sum(votes.value), 0) desc`;
   }
 
   if (id === 'stats-jammers') {
@@ -210,7 +212,7 @@ function query(id: ExportId): SQL {
       from users
       left join queue_items
         on queue_items.requested_by_user_id = users.id
-       and queue_items.started_at is not null
+       and queue_items.status in ('played', 'skipped')
       left join votes on votes.queue_item_id = queue_items.id
       group by users.id
       order by coalesce(sum(votes.value), 0) desc, count(distinct queue_items.id) desc`;

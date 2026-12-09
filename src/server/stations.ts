@@ -137,8 +137,11 @@ export async function tunedStationOf(
  */
 export const MAX_STATIONS_PER_OWNER = 1;
 
-/** Taken by the station at `/`, so nobody else can claim it. */
-const RESERVED_SLUGS = new Set(['main']);
+/**
+ * Not for a new station: `main` is the station at `/`, and `all` is what the
+ * history and stats pages call every station (`?station=all`).
+ */
+const RESERVED_SLUGS = new Set(['main', 'all']);
 
 /**
  * The username of whoever owns a station, for a listing or a header to name them:

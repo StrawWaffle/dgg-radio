@@ -56,6 +56,7 @@ const profile: UserProfile = {
   history: [
     {
       id: '33333333-3333-4333-8333-333333333333',
+      station: { slug: 'main', name: 'dggJams' },
       media: track,
       genres: null,
       requestedBy: listener,
@@ -114,6 +115,8 @@ beforeEach(() => {
                   ? library
                   : { error: { code: 'PLAYLIST_LOAD_FAILED', message: 'The playlist library could not be loaded.' } }
                 : profile;
+      // The stats page's answer isn't stood in for: it says it couldn't read them.
+      if (url.includes('/api/stats')) return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve(null) } as Response);
       return Promise.resolve({
         ok: !playlistRequest || playlistStatus === 200,
         status: playlistRequest ? playlistStatus : 200,
@@ -148,6 +151,45 @@ describe('profile history', () => {
   });
 });
 
+
+describe('which station the history and stats are about', () => {
+  const asked = (path: string) =>
+    vi.mocked(fetch).mock.calls.map(([input]) => String(input)).filter((url) => url.includes(path));
+
+  it('opens on the station you are tuned to, and asks for nothing before it is known', async () => {
+    window.history.replaceState({}, '', '/history');
+    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
+
+    await screen.findByText(track.title);
+    const history = asked('/api/history?');
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.every((url) => url.includes('station=main'))).toBe(true);
+    // One list, one station: no column saying which.
+    expect(screen.queryByRole('columnheader', { name: 'Station' })).toBeNull();
+  });
+
+  it('shows every station for station=all, each play with its station, and keeps it in the link', async () => {
+    window.history.replaceState({}, '', '/history?station=all');
+    render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
+
+    await screen.findByText(track.title);
+    expect(asked('/api/history?').every((url) => !url.includes('station='))).toBe(true);
+    expect(screen.getByRole('columnheader', { name: 'Station' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'dggJams' }).getAttribute('href')).toBe('/');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search the history' }), { target: { value: 'snow' } });
+    fireEvent.click(screen.getByRole('button', { name: /Search/ }));
+    await waitFor(() => expect(window.location.search).toContain('q=snow'));
+    expect(window.location.search).toContain('station=all');
+  });
+
+  it('opens the stats on the station you are tuned to as well', async () => {
+    window.history.replaceState({}, '', '/stats');
+    render(<CommunityPage apiUrl={API} view="stats" />, { wrapper: ToastProvider });
+
+    await waitFor(() => expect(asked('/api/stats?').length).toBeGreaterThan(0));
+    expect(asked('/api/stats?').every((url) => url.includes('station=main'))).toBe(true);
+  });
+});
 
 describe('the QueUp archive on the history page', () => {
   const play = (id: string, title: string) => ({
@@ -184,7 +226,7 @@ describe('the QueUp archive on the history page', () => {
     const archiveTab = await screen.findByRole('tab', { name: /QueUp/ });
     expect(screen.getByRole('tab', { name: /DGG Radio/ }).getAttribute('aria-selected')).toBe('true');
     expect(archiveTab.getAttribute('aria-selected')).toBe('false');
-    expect(archiveTab.textContent).toContain('47,982');
+    await waitFor(() => expect(archiveTab.textContent).toContain('47,982'));
     expect(screen.getByText(track.title)).toBeDefined();
     expect(screen.queryByText('An Archived Track')).toBeNull();
 
@@ -352,7 +394,7 @@ describe('the QueUp archive on the history page', () => {
     render(<CommunityPage apiUrl={API} view="history" />, { wrapper: ToastProvider });
     await openArchive();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save An Archived Track to a playlist' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save An Archived Track to a playlist' }));
     fireEvent.click(await screen.findByRole('checkbox'));
 
     await waitFor(() => {

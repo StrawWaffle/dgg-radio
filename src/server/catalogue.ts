@@ -9,6 +9,7 @@ import type {
 } from '../shared/contracts';
 import { getDatabase, type Database } from './db/client';
 import { legacyPlays, media, queueItems } from './db/schema';
+import { isPlay } from './community';
 import { listGenres, trackKey } from './genre';
 
 /**
@@ -48,6 +49,8 @@ interface PlayRow extends Record<string, unknown> {
   requester_team: 'pepe' | 'yee' | null;
   requester_flair: string | null;
   requester_emote: string | null;
+  station_slug: string | null;
+  station_name: string | null;
   played_at: Date;
   upvotes: number;
   downvotes: number;
@@ -69,6 +72,7 @@ function toPlay(row: PlayRow): TrackPlay {
         }
       : null,
     requesterName: row.requester_name,
+    station: row.station_slug && row.station_name ? { slug: row.station_slug, name: row.station_name } : null,
     playedAt: new Date(row.played_at).toISOString(),
     upvotes: row.upvotes,
     downvotes: row.downvotes,
@@ -88,7 +92,7 @@ function relatedQuery(match: ReturnType<typeof sql>, exclude: string) {
       select media.provider, media.provider_media_id, count(*)::int as plays
       from queue_items
       join media on media.id = queue_items.media_id
-      where queue_items.started_at is not null
+      where queue_items.status in ('played', 'skipped')
       group by media.provider, media.provider_media_id
       union all
       select provider, provider_media_id, count(*)::int
@@ -162,7 +166,7 @@ export async function getTrackDetail(
     );
 
   if (!known && (archive?.plays ?? 0) === 0) {
-    throw new CatalogueError('TRACK_NOT_FOUND', 'This station has no record of that track.');
+    throw new CatalogueError('TRACK_NOT_FOUND', 'DGG Radio has no record of that track.');
   }
 
   const [stationPlays, archivePlays, genres, [stationTotals]] = await Promise.all([
@@ -175,6 +179,8 @@ export async function getTrackDetail(
         users.team as requester_team,
         users.flair as requester_flair,
         users.top_emote as requester_emote,
+        stations.slug as station_slug,
+        stations.name as station_name,
         queue_items.started_at as played_at,
         (select count(*) from votes where votes.queue_item_id = queue_items.id and votes.value = 1)::int as upvotes,
         (select count(*) from votes where votes.queue_item_id = queue_items.id and votes.value = -1)::int as downvotes,
@@ -182,6 +188,7 @@ export async function getTrackDetail(
       from queue_items
       join media on media.id = queue_items.media_id
       join users on users.id = queue_items.requested_by_user_id
+      join stations on stations.id = queue_items.station_id
       where media.provider = ${provider}
         and media.provider_media_id = ${providerMediaId}
         and queue_items.status in ('played', 'skipped')
@@ -197,6 +204,8 @@ export async function getTrackDetail(
         null::user_team as requester_team,
         null::text as requester_flair,
         null::text as requester_emote,
+        null::text as station_slug,
+        null::text as station_name,
         played_at,
         upvotes,
         downvotes,
@@ -223,7 +232,7 @@ export async function getTrackDetail(
         and(
           eq(media.provider, provider),
           eq(media.providerMediaId, providerMediaId),
-          sql`${queueItems.startedAt} is not null`,
+          isPlay(),
         ),
       ),
   ]);
@@ -338,7 +347,7 @@ export async function getArtistDetail(
     .orderBy(desc(media.createdAt))
     .limit(1);
   if (!known) {
-    throw new CatalogueError('ARTIST_NOT_FOUND', 'This station has no tracks by that artist.');
+    throw new CatalogueError('ARTIST_NOT_FOUND', 'DGG Radio has no tracks by that artist.');
   }
 
   // The counts are wrapped rather than ordered by directly: Postgres allows a
@@ -352,7 +361,7 @@ export async function getArtistDetail(
         media.thumbnail_url,
         (
           select count(*) from queue_items
-          where queue_items.media_id = media.id and queue_items.started_at is not null
+          where queue_items.media_id = media.id and queue_items.status in ('played', 'skipped')
         )::int as station_plays,
         (
           select count(*) from legacy_plays

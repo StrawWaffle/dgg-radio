@@ -674,6 +674,8 @@ export interface LegacyHistoryPage {
 
 export interface HistoryEntry {
   id: string;
+  /** The station it played on: a history or a profile can span several. */
+  station: OwnedStation;
   media: StationMedia;
   /** What the track is, where anyone knows. Null is the ordinary answer. */
   genres: TrackGenres | null;
@@ -840,6 +842,8 @@ export interface TrackPlay {
   /** The account that requested it, or null for an archived QueUp name. */
   requester: StationUser | null;
   requesterName: string;
+  /** The station it played on; null for a play in the QueUp archive. */
+  station: OwnedStation | null;
   playedAt: string;
   upvotes: number;
   downvotes: number;
