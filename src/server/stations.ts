@@ -128,7 +128,7 @@ export async function tunedStationOf(
       eq(stations.id, sql`coalesce(${users.tunedStationId}, ${MAIN_STATION_ID}::uuid)`),
     )
     .where(eq(users.id, user.id));
-  return row ?? { slug: 'main', name: 'DGG Radio' };
+  return row ?? { slug: 'main', name: 'dggJams' };
 }
 
 /**

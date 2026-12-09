@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { OwnedStation, SessionSnapshot } from '../shared/contracts';
 
-const MAIN: OwnedStation = { slug: 'main', name: 'DGG Radio' };
+const MAIN: OwnedStation = { slug: 'main', name: 'dggJams' };
 
 export interface TunedStation {
   station: OwnedStation;

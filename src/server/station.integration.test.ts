@@ -1593,7 +1593,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
       await requestInQueue(MAIN_STATION_ID, last.canonicalUrl, nathan);
 
       const plan = await planQueueMove(other, nathan, db);
-      expect(plan.from).toEqual({ slug: 'main', name: 'DGG Radio' });
+      expect(plan.from).toEqual({ slug: 'main', name: 'dggJams' });
       expect(plan.tracks.map(({ title, refused: why }) => [title, why !== null])).toEqual([
         ['Track bbbbbbbbbbb', false],
         ['Track ccccccccccc', true],
