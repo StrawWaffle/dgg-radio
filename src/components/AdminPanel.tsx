@@ -49,6 +49,7 @@ import type {
 } from '../shared/contracts';
 import {
   STATION_LINK_LABEL_MAX,
+  TRACK_LENGTH_LIMIT_MAX_SECONDS,
   stationLinkSchema,
   WATCHER_INSET_RANGE,
   WATCHER_ROAM_RANGE,
@@ -2788,12 +2789,13 @@ function SettingsSection({
           <input
             type="number"
             min={1}
-            max={30}
+            max={TRACK_LENGTH_LIMIT_MAX_SECONDS / 60}
             value={Math.round(draft.maxDurationSeconds / 60)}
             onChange={(event) =>
               setDraft({ ...draft, maxDurationSeconds: Number(event.currentTarget.value) * 60 })
             }
           />
+          <small>1 to {TRACK_LENGTH_LIMIT_MAX_SECONDS / 60} minutes (12 hours). Live streams can't be queued.</small>
         </label>
 
         <label>

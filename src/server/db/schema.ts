@@ -667,7 +667,7 @@ export const stationSettings = pgTable(
   (table) => [
     check(
       'station_settings_duration_range',
-      sql`${table.maxDurationSeconds} between 60 and 1800`,
+      sql`${table.maxDurationSeconds} between 60 and 43200`,
     ),
     check(
       'station_settings_shortest_duration',

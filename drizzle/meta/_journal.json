@@ -351,6 +351,13 @@
       "when": 1796832696998,
       "tag": "0049_history_and_track_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797173611959,
+      "tag": "0050_track_limit_12_hours",
+      "breakpoints": true
     }
   ]
 }

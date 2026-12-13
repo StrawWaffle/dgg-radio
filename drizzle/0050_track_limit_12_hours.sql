@@ -1,0 +1,2 @@
+ALTER TABLE "station_settings" DROP CONSTRAINT "station_settings_duration_range";--> statement-breakpoint
+ALTER TABLE "station_settings" ADD CONSTRAINT "station_settings_duration_range" CHECK ("station_settings"."max_duration_seconds" between 60 and 43200);

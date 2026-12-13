@@ -6,7 +6,7 @@ import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from './auth';
 import type { MediaMetadata } from './media';
-import type { UserRole } from '../shared/contracts';
+import { stationSettingsSchema, type UserRole } from '../shared/contracts';
 import { testConnectionString } from './test-support';
 
 /** Nobody named: [n] people with the page open. */
@@ -2234,6 +2234,24 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         db
           .update(stationSettings)
           .set({ maxDurationSeconds: 240 })
+          .where(eq(stationSettings.stationId, MAIN_STATION_ID)),
+      ).rejects.toThrow();
+    });
+
+    it('takes a track limit of up to 12 hours, and the database refuses longer', async () => {
+      await ensureStationExists(MAIN_STATION_ID, db);
+      const owner = await createUser('owner', 'admin');
+      await updateStationSettings(MAIN_STATION_ID, { maxDurationSeconds: 43_200 }, owner, db);
+      const [stored] = await db
+        .select({ maxDurationSeconds: stationSettings.maxDurationSeconds })
+        .from(stationSettings)
+        .where(eq(stationSettings.stationId, MAIN_STATION_ID));
+      expect(stored?.maxDurationSeconds).toBe(43_200);
+      expect(stationSettingsSchema.safeParse({ maxDurationSeconds: 43_260 }).success).toBe(false);
+      await expect(
+        db
+          .update(stationSettings)
+          .set({ maxDurationSeconds: 43_260 })
           .where(eq(stationSettings.stationId, MAIN_STATION_ID)),
       ).rejects.toThrow();
     });

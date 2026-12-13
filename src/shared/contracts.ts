@@ -313,6 +313,8 @@ export const removeQueueItemSchema = z.object({
 });
 
 export const STATION_LINK_LABEL_MAX = 40;
+/** The longest track limit a station can set: 12 hours, YouTube's longest upload. */
+export const TRACK_LENGTH_LIMIT_MAX_SECONDS = 43_200;
 
 /**
  * The one link a station shows in the page header. Only http and https, the
@@ -347,9 +349,9 @@ export type StationLink = z.infer<typeof stationLinkSchema>;
 
 export const stationSettingsSchema = z.object({
   description: z.string().trim().max(4_000).optional(),
-  maxDurationSeconds: z.number().int().min(60).max(1_800).optional(),
+  maxDurationSeconds: z.number().int().min(60).max(TRACK_LENGTH_LIMIT_MAX_SECONDS).optional(),
   /** Above 0, the limit is shared among the queue down to this; 0 is off. At most the limit, checked with it. */
-  shortestDurationSeconds: z.union([z.literal(0), z.number().int().min(60).max(1_800)]).optional(),
+  shortestDurationSeconds: z.union([z.literal(0), z.number().int().min(60).max(TRACK_LENGTH_LIMIT_MAX_SECONDS)]).optional(),
   repeatCooldownSeconds: z.number().int().min(300).max(2_592_000).optional(),
   targetCountry: z.string().regex(/^[A-Z]{2}$/, 'Use a two-letter country code.').optional(),
   skipMode: z.enum(['absolute', 'ratio']).optional(),
