@@ -1732,6 +1732,20 @@ p.queue-job {
     flex-shrink: 0.5;
   }
 
+  /* With one card folded, the folded one keeps its heading and the open one
+     takes all the room left. Its factor goes back to 1: shrink factors adding
+     up to less than 1 take back only that share of the overflow, so 0.5 alone
+     would leave the card twice the room's height and scroll the column. */
+  .station-layout:not(.queue-collapsed) > .queue-column > .queue-card:has(> .queue-panel-body[hidden]) {
+    flex-shrink: 0;
+  }
+
+  .station-layout:not(.queue-collapsed)
+    > .queue-column:has(> .queue-card > .queue-panel-body[hidden])
+    > .queue-card:not(:has(> .queue-panel-body[hidden])) {
+    flex-shrink: 1;
+  }
+
   .station-layout:not(.queue-collapsed) .queue-panel-body:not([hidden]) {
     display: flex;
     flex-direction: column;
