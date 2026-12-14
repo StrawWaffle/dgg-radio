@@ -16,9 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
+      # PostHog: the browser's key and host (it loads only after a listener says
+      # yes), and the project and personal key that upload source maps so
+      # errors read as source. Repo variables and a secret on Forgejo.
       - run: npm run build:web
         env:
           PUBLIC_API_URL: https://radio-api.strawwaffle.dev
+          PUBLIC_POSTHOG_KEY: ${{ vars.PUBLIC_POSTHOG_KEY }}
+          PUBLIC_POSTHOG_HOST: ${{ vars.PUBLIC_POSTHOG_HOST }}
+          POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
       - name: Deploy to strawwaffle.dev
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
