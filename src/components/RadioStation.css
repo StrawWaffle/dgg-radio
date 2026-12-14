@@ -1703,7 +1703,8 @@ p.queue-job {
  * Beside the player, the queue column ends inside the window wherever the page
  * is scrolled: no taller than the room below its top (useRoomBelow sets --room).
  * Up next and your own queue share that height, each list scrolling inside its
- * card. If even the headings and one
+ * card at the height useQueueSplit gives it (--list-room): up to half each, and
+ * whatever one does not need goes to the other. If even the headings and one
  * row of each do not fit, the column scrolls as a whole.
  */
 @media (min-width: 901px) {
@@ -1716,34 +1717,9 @@ p.queue-job {
     flex-shrink: 0;
   }
 
-  /* Only the lists shrink; the rest of a card keeps its height. A card squeezed
-     below that scrolls itself rather than letting rows spill over its foot. */
   .station-layout:not(.queue-collapsed) > .queue-column > .queue-card {
     display: flex;
     flex-direction: column;
-    flex-shrink: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-
-  /* A card gives up height in proportion to its length, so a long queue of
-     your own would squeeze the station's few rows out; Up next gives less. */
-  .station-layout:not(.queue-collapsed) > .queue-column > .up-next-card {
-    flex-shrink: 0.5;
-  }
-
-  /* With one card folded, the folded one keeps its heading and the open one
-     takes all the room left. Its factor goes back to 1: shrink factors adding
-     up to less than 1 take back only that share of the overflow, so 0.5 alone
-     would leave the card twice the room's height and scroll the column. */
-  .station-layout:not(.queue-collapsed) > .queue-column > .queue-card:has(> .queue-panel-body[hidden]) {
-    flex-shrink: 0;
-  }
-
-  .station-layout:not(.queue-collapsed)
-    > .queue-column:has(> .queue-card > .queue-panel-body[hidden])
-    > .queue-card:not(:has(> .queue-panel-body[hidden])) {
-    flex-shrink: 1;
   }
 
   .station-layout:not(.queue-collapsed) .queue-panel-body:not([hidden]) {
@@ -1763,7 +1739,7 @@ p.queue-job {
   }
 
   .station-layout:not(.queue-collapsed) .queue-list {
-    flex-shrink: 1;
+    max-height: var(--list-room, none);
     /* One row stays in view however little room there is. */
     min-height: 72px;
   }

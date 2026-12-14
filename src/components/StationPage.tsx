@@ -46,6 +46,7 @@ import { sitePath } from '../client/paths';
 import { countryName, PreviewButton, PreviewPlayer, ProviderFilter, QualityMark, RegionMark } from './SearchTools';
 import { useRequestPreferences } from './useRequestPreferences';
 import { useRoomBelow } from './useRoomBelow';
+import { useQueueSplit } from './useQueueSplit';
 import { useToast } from './Toasts';
 import { searchPath, youtubeSearchNote } from '../client/search';
 import { smallThumbnail } from '../client/thumbnails';
@@ -287,6 +288,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
   const [searchQuery, setSearchQuery] = useState('');
   const queueColumn = useRef<HTMLElement>(null);
   useRoomBelow(queueColumn);
+  useQueueSplit(queueColumn);
   /** The station's length limit, shown by the request box and checked against search results. */
   const maxDuration = station?.settings.maxDurationSeconds ?? null;
   const limit = maxDuration === null ? null : formatDuration(maxDuration);
