@@ -14,6 +14,7 @@ import {
 import {
   MAX_IMPORT_TRACKS,
   type MediaProvider,
+  type ApiErrorDetail,
   type QueueItem,
   type QueueMovePlan,
   type QueuePlacement,
@@ -92,6 +93,8 @@ export class StationError extends Error {
     public readonly code: string,
     message: string,
     public readonly status = 400,
+    /** What the page can act on besides the message: the queue item it is about. */
+    public readonly detail?: ApiErrorDetail,
   ) {
     super(message);
     this.name = 'StationError';
@@ -601,6 +604,8 @@ async function assertRepeatCooldownPassed(
   db: Database,
   options: { excludeQueueItemId?: string; now?: Date } = {},
 ): Promise<void> {
+  // At playback the copy being checked is excluded: it is the one about to play.
+  const atPlayback = options.excludeQueueItemId !== undefined;
   const conditions = [
     eq(queueItems.stationId, stationId),
     eq(media.provider, provider),
@@ -633,7 +638,9 @@ async function assertRepeatCooldownPassed(
   const remainingMinutes = Math.ceil(remainingMilliseconds / 60_000);
   throw new StationError(
     'TRACK_RECENTLY_PLAYED',
-    `That track played ${elapsed}. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'}.`,
+    atPlayback
+      ? `That track played ${elapsed}, so it came out of your queue.`
+      : `That track played ${elapsed}. Try again in ${remainingMinutes} minute${remainingMinutes === 1 ? '' : 's'}.`,
   );
 }
 
@@ -704,7 +711,20 @@ export async function startNextTrack(
       );
     } catch (error) {
       if (error instanceof MediaLookupError && error.status >= 500) return false;
-      const message = error instanceof Error ? error.message : 'Automatic playback check failed.';
+      let message = error instanceof Error ? error.message : 'Automatic playback check failed.';
+      // The seat turns only when a track plays, so the turn stays theirs and
+      // their next waiting track takes it.
+      const [{ more }] = await db
+        .select({ more: sql<number>`count(*)`.mapWith(Number) })
+        .from(queueItems)
+        .where(
+          and(
+            eq(queueItems.requestedByUserId, candidate.requestedBy.id),
+            eq(queueItems.status, 'queued'),
+            ne(queueItems.id, candidate.id),
+          ),
+        );
+      if (more > 0) message += ' Your next track took its turn.';
       await db
         .update(queueItems)
         .set({
@@ -949,7 +969,7 @@ export async function resolvePlaylistForLibrary(
 
 /**
  * Whether this station takes a track: its length limit, its rules, a copy of it
- * already waiting or playing here, and the repeat cooldown. Throws the first
+ * playing here now, and the repeat cooldown. Throws the first
  * reason it would not. A request and a queue moving in both ask this.
  */
 async function assertAdmissible(
@@ -969,31 +989,23 @@ async function assertAdmissible(
     throw new StationError('MEDIA_BLOCKED', `${scope} under ${describeBlock(blocking)}.`);
   }
 
-  // A copy counts while it plays, or waits with someone in this station's
-  // rotation. Someone who left the queue (or was taken out for being away)
-  // keeps their tracks, but those never play until they join again, and the
-  // repeat cooldown at playback catches a second copy then.
-  const [activeDuplicate] = await db
+  // Someone else may have the same track waiting: whichever turn comes first
+  // plays it, and the repeat cooldown at playback drops the later copy. Only
+  // the one playing now is refused, since its copy would be dropped for sure.
+  const [playing] = await db
     .select({ id: queueItems.id })
     .from(queueItems)
     .innerJoin(media, eq(queueItems.mediaId, media.id))
-    .leftJoin(
-      stationSeats,
-      and(eq(stationSeats.userId, queueItems.requestedByUserId), eq(stationSeats.stationId, queueItems.stationId)),
-    )
     .where(
       and(
         eq(media.provider, metadata.provider),
         eq(media.providerMediaId, metadata.providerMediaId),
         eq(queueItems.stationId, stationId),
-        or(
-          eq(queueItems.status, 'playing'),
-          and(eq(queueItems.status, 'queued'), isNotNull(stationSeats.userId)),
-        ),
+        eq(queueItems.status, 'playing'),
       ),
     )
     .limit(1);
-  if (activeDuplicate) throw new StationError('ALREADY_QUEUED', 'That track is already in the station queue.');
+  if (playing) throw new StationError('ALREADY_PLAYING', 'That track is playing now.');
 
   await assertRepeatCooldownPassed(
     stationId,
@@ -1110,6 +1122,7 @@ export async function enqueueMedia(
     }
   }
   await assertAdmissible(stationId, metadata, settings, db);
+  await assertNotInOwnQueue(user.id, metadata, db);
 
   const storedMediaId = await storeMedia(metadata, db);
 
@@ -1142,6 +1155,30 @@ export async function enqueueMedia(
     provider: metadata.provider,
     durationSeconds: metadata.durationSeconds,
   };
+}
+
+/**
+ * A second copy in one person's queue is never useful, so it is refused, and
+ * the answer says where the first one is so the page can show it.
+ */
+async function assertNotInOwnQueue(
+  userId: string,
+  metadata: Pick<MediaMetadata, 'provider' | 'providerMediaId'>,
+  db: Executor,
+): Promise<void> {
+  const waiting = await db
+    .select({ id: queueItems.id, provider: media.provider, providerMediaId: media.providerMediaId })
+    .from(queueItems)
+    .innerJoin(media, eq(queueItems.mediaId, media.id))
+    .where(and(eq(queueItems.requestedByUserId, userId), eq(queueItems.status, 'queued')))
+    .orderBy(asc(queueItems.position), asc(queueItems.requestedAt));
+  const index = waiting.findIndex(
+    (row) => row.provider === metadata.provider && row.providerMediaId === metadata.providerMediaId,
+  );
+  if (index === -1) return;
+  throw new StationError('ALREADY_IN_YOUR_QUEUE', `That track is already in your queue, at #${index + 1}.`, 409, {
+    queueItemId: waiting[index].id,
+  });
 }
 
 /** Where the next track of a block added at the top of someone's queue goes. */

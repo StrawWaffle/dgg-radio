@@ -35,6 +35,8 @@ import {
   userRoleSchema,
   voteSchema,
   watcherEmbedSchema,
+  type ApiErrorBody,
+  type ApiErrorDetail,
   type ProcessSnapshot,
   type StationListeners,
 } from '../shared/contracts';
@@ -334,8 +336,8 @@ function isTrustedOrigin(origin: string | undefined, appOrigin: string): boolean
   return origin === undefined || origin === appOrigin || EXTENSION_ORIGIN.test(origin);
 }
 
-function errorBody(code: string, message: string) {
-  return { error: { code, message } };
+function errorBody(code: string, message: string, detail?: ApiErrorDetail): ApiErrorBody {
+  return { error: detail ? { code, message, detail } : { code, message } };
 }
 
 export function createApp(dependencies: AppDependencies) {
@@ -532,7 +534,8 @@ export function createApp(dependencies: AppDependencies) {
           path: new URL(context.req.url).pathname,
         });
       }
-      return context.json(errorBody(error.code, error.message), error.status as 400);
+      const detail = error instanceof StationError ? error.detail : undefined;
+      return context.json(errorBody(error.code, error.message, detail), error.status as 400);
     }
     if (error instanceof AuthenticationError) {
       return context.json(errorBody('LOGIN_FAILED', error.message), 400);

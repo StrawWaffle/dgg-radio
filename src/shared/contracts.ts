@@ -1235,10 +1235,16 @@ export interface StationSnapshot {
   selectorStats: SelectorStats[];
 }
 
+/** What an error is about, for the page to act on: the queue item it points at. */
+export interface ApiErrorDetail {
+  queueItemId?: string;
+}
+
 export interface ApiErrorBody {
   error: {
     code: string;
     message: string;
+    detail?: ApiErrorDetail;
   };
 }
 

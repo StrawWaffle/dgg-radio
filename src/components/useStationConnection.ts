@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { captureClientEvent, captureClientException } from '../client/analytics';
-import type { ApiErrorBody, StationSnapshot } from '../shared/contracts';
+import type { ApiErrorBody, ApiErrorDetail, StationSnapshot } from '../shared/contracts';
 import type { StationClientMessage } from '../shared/stationConnection';
 import { createStationSocketUrl, getStationVisitorId } from './stationSocket';
 
@@ -9,6 +9,7 @@ export class ApiRequestError extends Error {
     message: string,
     public readonly status: number,
     public readonly code: string | null = null,
+    public readonly detail: ApiErrorDetail = {},
   ) {
     super(message);
     this.name = 'ApiRequestError';
@@ -74,6 +75,7 @@ export function useStationConnection(apiUrl: string, slug: string | null, listen
           errorBody?.error?.message ?? 'The radio server rejected the request.',
           response.status,
           errorBody?.error?.code ?? null,
+          errorBody?.error?.detail,
         );
       }
       return body as T;

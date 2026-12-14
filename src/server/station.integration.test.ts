@@ -611,41 +611,62 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
     expect((await getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db)).queue).toEqual([]);
   });
 
-  it('rejects a track that is already queued', async () => {
+  it('takes a track someone else has waiting, but not one playing or already in your own queue', async () => {
     await ensureStationExists(MAIN_STATION_ID, db);
     const nathan = await createUser('picklesnathan');
     const swagy = await createUser('swagy_swagerson');
     const playing = track('aaaaaaaaaaa');
-    resolveTracks(playing);
+    const waiting = track('bbbbbbbbbbb');
+    const other = track('ccccccccccc');
+    resolveTracks(playing, waiting, other);
 
     await requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, nathan);
+    await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, nathan);
     await expect(requestInQueue(MAIN_STATION_ID, playing.canonicalUrl, swagy)).rejects.toMatchObject({
-      code: 'ALREADY_QUEUED',
+      code: 'ALREADY_PLAYING',
+    });
+    // Nathan's copy waits too, but Swagy's turn may come first.
+    await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, swagy);
+
+    // A second copy in one's own queue is refused, pointing at the first.
+    const mine = await enqueueMedia(MAIN_STATION_ID, other.canonicalUrl, swagy, db);
+    await expect(enqueueMedia(MAIN_STATION_ID, other.canonicalUrl, swagy, db)).rejects.toMatchObject({
+      code: 'ALREADY_IN_YOUR_QUEUE',
+      message: 'That track is already in your queue, at #2.',
+      detail: { queueItemId: mine.id },
     });
   });
 
-  it("doesn't count a copy waiting with someone who left the queue", async () => {
+  it('gives the turn to the next track of whoever had a copy that just played', async () => {
     await ensureStationExists(MAIN_STATION_ID, db);
     const nathan = await createUser('picklesnathan');
     const swagy = await createUser('swagy_swagerson');
-    const first = track('aaaaaaaaaaa');
-    const waiting = track('bbbbbbbbbbb');
-    resolveTracks(first, waiting);
+    const bob = await createUser('bob');
+    const opener = track('aaaaaaaaaaa');
+    const shared = track('bbbbbbbbbbb');
+    const swagyNext = track('ccccccccccc');
+    const bobNext = track('ddddddddddd');
+    resolveTracks(opener, shared, swagyNext, bobNext);
 
-    await requestInQueue(MAIN_STATION_ID, first.canonicalUrl, nathan);
-    await requestInQueue(MAIN_STATION_ID, waiting.canonicalUrl, nathan);
-    // Nathan is in the queue: his waiting copy counts.
-    await expect(enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db)).rejects.toMatchObject({
-      code: 'ALREADY_QUEUED',
-    });
+    const first = await requestInQueue(MAIN_STATION_ID, opener.canonicalUrl, nathan);
+    const swagyShared = await requestInQueue(MAIN_STATION_ID, shared.canonicalUrl, swagy);
+    await requestInQueue(MAIN_STATION_ID, swagyNext.canonicalUrl, swagy);
+    await requestInQueue(MAIN_STATION_ID, shared.canonicalUrl, bob);
+    const bobSecond = await requestInQueue(MAIN_STATION_ID, bobNext.canonicalUrl, bob);
 
-    // Out of the queue he keeps it, but it won't play, so it blocks nobody.
-    await leaveQueue(MAIN_STATION_ID, nathan, db);
-    await enqueueMedia(MAIN_STATION_ID, waiting.canonicalUrl, swagy, db);
-    // The one playing still counts.
-    await expect(enqueueMedia(MAIN_STATION_ID, first.canonicalUrl, swagy, db)).rejects.toMatchObject({
-      code: 'ALREADY_QUEUED',
-    });
+    await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, first.id, db);
+    expect((await getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db)).current?.id).toBe(swagyShared.id);
+
+    // Bob's copy comes up inside the repeat cooldown: it goes, and his next
+    // track plays on his turn rather than Swagy's.
+    await advanceCurrentTrack(MAIN_STATION_ID, 'played', null, swagyShared.id, db);
+    const after = await getStationSnapshot(MAIN_STATION_ID, bob, onSite(0), db);
+    expect(after.current?.id).toBe(bobSecond.id);
+    expect(after.myNotices).toEqual([
+      expect.objectContaining({
+        message: 'That track played less than a minute ago, so it came out of your queue. Your next track took its turn.',
+      }),
+    ]);
   });
 
   it('rejects a track that started inside the repeat cooldown', async () => {
@@ -700,7 +721,7 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         queueItemId: pending.id,
         title: repeated.title,
         artist: repeated.artist,
-        message: expect.stringContaining('Try again in'),
+        message: 'That track played 10 minutes ago, so it came out of your queue.',
       },
     ]);
 
