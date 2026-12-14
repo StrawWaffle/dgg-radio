@@ -42,6 +42,10 @@ export interface QueueRowProps {
   selection?: RowSelect;
   /** A drag handle ahead of the artwork, with what the sortable list needs on the row. */
   drag?: RowDrag;
+  /** The track a search or a refused duplicate is pointing at. */
+  found?: boolean;
+  /** One of the tracks a search matches. */
+  match?: boolean;
 }
 
 /** One track in a queue: the station's, or the listener's own. */
@@ -64,12 +68,20 @@ export default function QueueRow({
   away = false,
   selection,
   drag,
+  found = false,
+  match = false,
 }: QueueRowProps) {
-  const className = ['queue-row', onAirNote && 'queue-row-on-air', drag && 'queue-row-sortable']
+  const className = [
+    'queue-row',
+    onAirNote && 'queue-row-on-air',
+    drag && 'queue-row-sortable',
+    match && 'queue-row-match',
+    found && 'queue-row-found',
+  ]
     .filter(Boolean)
     .join(' ');
   return (
-    <li {...listRowProps(className, selection, drag)}>
+    <li {...listRowProps(className, selection, drag)} data-queue-item={item.id}>
       {drag?.handle}
       {selection && <SelectCheckbox selection={selection} label={item.media.title} />}
       {/* The place in line is a badge on the artwork, so the title keeps the width. */}

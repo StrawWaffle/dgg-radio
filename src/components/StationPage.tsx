@@ -8,6 +8,7 @@ import {
   Shuffle,
   ListMusic,
   RadioTower,
+  Search,
   SkipForward,
   ThumbsDown,
   ThumbsUp,
@@ -323,6 +324,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     return true;
   };
 
+  const [reveal, setReveal] = useState<{ id: string; at: number } | null>(null);
+  const [searchingQueue, setSearchingQueue] = useState(false);
+
   /** Returns the response body on success and null on failure, so callers can read it. */
   const mutate = async <T,>(
     path: string,
@@ -352,6 +356,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
         captureClientException(error, { area: 'api_mutation', path, status: error.status });
       }
       toast(error instanceof Error ? error.message : 'The request failed.');
+      // A second copy of a track in one's own queue: show where the first one is.
+      if (error instanceof ApiRequestError && error.code === 'ALREADY_IN_YOUR_QUEUE' && error.detail.queueItemId) {
+        layout.setMyQueueCollapsed(false);
+        setReveal({ id: error.detail.queueItemId, at: Date.now() });
+      }
       return null;
     } finally {
       setBusy(false);
@@ -1087,6 +1096,21 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
               {station.myQueue.length >= 2 && (
                 <button
                   type="button"
+                  className="icon-button"
+                  aria-label="Search your queue"
+                  aria-pressed={searchingQueue}
+                  title="Search your queue"
+                  onClick={() => {
+                    if (!searchingQueue) layout.setMyQueueCollapsed(false);
+                    setSearchingQueue(!searchingQueue);
+                  }}
+                >
+                  <Search size={16} />
+                </button>
+              )}
+              {station.myQueue.length >= 2 && (
+                <button
+                  type="button"
                   className="icon-button queue-shuffle"
                   aria-label="Shuffle your queue"
                   title="Shuffle your queue"
@@ -1112,6 +1136,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   busyLimit={busyLimit}
                   onMove={moveMyTracks}
                   onWithdraw={withdrawMyTracks}
+                  reveal={reveal}
+                  searching={searchingQueue && station.myQueue.length >= 2}
+                  onCloseSearch={() => setSearchingQueue(false)}
                 />
               )}
               <div className="identity-note">

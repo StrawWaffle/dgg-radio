@@ -226,3 +226,60 @@ describe('tracks over the limit while the queue is busy', () => {
     expect(within(row('Song 1')).queryByText(/waits/)).toBeNull();
   });
 });
+
+describe("searching the listener's own queue", () => {
+  const scrolled: string[] = [];
+  beforeEach(() => {
+    scrolled.length = 0;
+    // jsdom has no layout, so it has no scrollIntoView either.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '');
+    };
+  });
+
+  const songs = [
+    { ...item(1), media: { ...item(1).media, title: 'Halo', artist: 'Beyoncé' } },
+    { ...item(2), media: { ...item(2).media, title: 'Something else', artist: 'Nobody' } },
+    { ...item(3), media: { ...item(3).media, title: 'Crazy in Love', artist: 'Beyonce' } },
+  ] as QueueItem[];
+  const found = () => [...document.querySelectorAll('.queue-row-found')].map((li) => within(li as HTMLElement).getByRole('link').textContent?.trim());
+
+  it('steps through title and artist matches, ignoring accents, and keeps the list whole', () => {
+    const onCloseSearch = vi.fn();
+    render(<MyQueue items={songs} busy={false} onMove={vi.fn()} onWithdraw={vi.fn()} searching onCloseSearch={onCloseSearch} />);
+    const box = screen.getByRole('searchbox', { name: 'Search your queue' });
+
+    fireEvent.change(box, { target: { value: 'beyonce' } });
+    expect(screen.getByText('1 of 2')).toBeTruthy();
+    expect(found()).toEqual(['Halo']);
+    expect(document.querySelectorAll('.queue-row-match')).toHaveLength(2);
+    expect(document.querySelectorAll('.queue-row')).toHaveLength(3);
+
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(screen.getByText('2 of 2')).toBeTruthy();
+    expect(found()).toEqual(['Crazy in Love']);
+    expect(scrolled.at(-1)).toContain('Crazy in Love');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(found()).toEqual(['Halo']);
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(found()).toEqual(['Crazy in Love']);
+
+    fireEvent.change(box, { target: { value: 'nothing like it' } });
+    expect(screen.getByText('None')).toBeTruthy();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(onCloseSearch).toHaveBeenCalled();
+  });
+
+  it('shows a revealed track for a moment', () => {
+    vi.useFakeTimers();
+    try {
+      render(<MyQueue items={songs} busy={false} onMove={vi.fn()} onWithdraw={vi.fn()} reveal={{ id: songs[2].id, at: 1 }} />);
+      expect(found()).toEqual(['Crazy in Love']);
+      expect(scrolled.at(-1)).toContain('Crazy in Love');
+      act(() => vi.advanceTimersByTime(3_000));
+      expect(found()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
