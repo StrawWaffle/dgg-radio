@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   lte,
@@ -1075,9 +1076,12 @@ export async function enqueueMedia(
   {
     next = false,
     lookupCounted = false,
+    below,
   }: QueuePlacement & {
     /** Set by a playlist job, which has already counted its lookups against the day. */
     lookupCounted?: boolean;
+    /** Set by a playlist job adding next, in place of `next`: see `positionBelow`. */
+    below?: BlockPlacement;
   } = {},
 ): Promise<{ id: string; provider: 'youtube' | 'soundcloud'; durationSeconds: number }> {
   await assertOnAir(stationId, db);
@@ -1110,15 +1114,17 @@ export async function enqueueMedia(
   const storedMediaId = await storeMedia(metadata, db);
 
   // The top of their queue is one before the first; the bottom one after the last.
-  const [{ nextPosition }] = await db
-    .select({
-      nextPosition: (next
-        ? sql<number>`coalesce(min(${queueItems.position}), 1) - 1`
-        : sql<number>`coalesce(max(${queueItems.position}), -1) + 1`
-      ).mapWith(Number),
-    })
-    .from(queueItems)
-    .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')));
+  const [{ nextPosition }] = below
+    ? [{ nextPosition: await positionBelow(user.id, below, db) }]
+    : await db
+        .select({
+          nextPosition: (next
+            ? sql<number>`coalesce(min(${queueItems.position}), 1) - 1`
+            : sql<number>`coalesce(max(${queueItems.position}), -1) + 1`
+          ).mapWith(Number),
+        })
+        .from(queueItems)
+        .where(and(eq(queueItems.requestedByUserId, user.id), eq(queueItems.status, 'queued')));
 
   const [item] = await db
     .insert(queueItems)
@@ -1136,6 +1142,49 @@ export async function enqueueMedia(
     provider: metadata.provider,
     durationSeconds: metadata.durationSeconds,
   };
+}
+
+/** Where the next track of a block added at the top of someone's queue goes. */
+export interface BlockPlacement {
+  /** The block's track added just before this one, or null for its first. */
+  after: string | null;
+  /** How many of the block's tracks are still to come, this one included. */
+  room: number;
+}
+
+/**
+ * A block added next keeps its own order at the top of the queue: each track
+ * goes just below the one before it. The first goes above the whole queue with
+ * room left below it for the rest, so the block usually costs no renumbering;
+ * a reorder while it is being added closes that room, and then the tracks under
+ * the slot move down one. If the track before has left the queue (it played, or
+ * was taken back), the next one starts again at the top.
+ */
+async function positionBelow(userId: string, { after, room }: BlockPlacement, db: Executor): Promise<number> {
+  const mine = and(eq(queueItems.requestedByUserId, userId), eq(queueItems.status, 'queued'));
+  const [previous] = after
+    ? await db.select({ position: queueItems.position }).from(queueItems).where(and(mine, eq(queueItems.id, after)))
+    : [];
+  if (!previous) {
+    const [{ top }] = await db
+      .select({ top: sql<number>`coalesce(min(${queueItems.position}), 0)`.mapWith(Number) })
+      .from(queueItems)
+      .where(mine);
+    return top - room;
+  }
+  const position = previous.position + 1;
+  const [taken] = await db
+    .select({ id: queueItems.id })
+    .from(queueItems)
+    .where(and(mine, eq(queueItems.position, position)))
+    .limit(1);
+  if (taken) {
+    await db
+      .update(queueItems)
+      .set({ position: sql`${queueItems.position} + 1` })
+      .where(and(mine, gte(queueItems.position, position)));
+  }
+  return position;
 }
 
 /**

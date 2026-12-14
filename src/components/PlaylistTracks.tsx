@@ -31,7 +31,8 @@ interface PlaylistTracksProps {
   /** Takes tracks out, all or none; each of these answers whether it worked. */
   onRemove: (mediaIds: string[]) => Promise<boolean>;
   /** Adds the tracks to the listener's queue in playlist order, in the background. */
-  onQueueSelected: (mediaIds: string[]) => Promise<boolean>;
+  /** Adds the selected tracks in playlist order, at the bottom of the queue or, with `next`, the top. */
+  onQueueSelected: (mediaIds: string[], next?: boolean) => Promise<boolean>;
   /** One track to the queue, at the back or next. */
   onQueueOne: (mediaId: string, next: boolean) => void;
 }
@@ -64,8 +65,8 @@ export default function PlaylistTracks({
     if (count > 1 && !window.confirm(`Remove ${count} tracks from "${name}"?`)) return;
     if (await onRemove(selectedIds)) selection.clear();
   };
-  const queueSelected = async () => {
-    if (await onQueueSelected(selectedIds)) selection.clear();
+  const queueSelected = async (next = false) => {
+    if (await onQueueSelected(selectedIds, next)) selection.clear();
   };
 
   return (
@@ -73,6 +74,9 @@ export default function PlaylistTracks({
       <SelectionBar count={selectedIds.length} onClear={selection.clear}>
         <button type="button" disabled={busy} onClick={() => void queueSelected()}>
           <Play size={15} aria-hidden="true" /> Add to queue
+        </button>
+        <button type="button" disabled={busy} onClick={() => void queueSelected(true)}>
+          <ArrowUpToLine size={15} aria-hidden="true" /> Add next
         </button>
         <button type="button" disabled={busy} onClick={() => void onMove(selectedIds, 0)}>
           <ArrowUpToLine size={15} aria-hidden="true" /> Move to top

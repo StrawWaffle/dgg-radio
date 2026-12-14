@@ -591,7 +591,8 @@ export type QueueJobStart =
   | { status: 'started'; total: number }
   | { status: 'nothing'; message: string };
 
-export const queueJobConfirmSchema = z.object({ confirm: z.literal('1').optional() });
+/** `confirm` goes ahead past the allowance question; `next` adds the tracks at the top of the queue. */
+export const queueJobQuerySchema = z.object({ confirm: z.literal('1').optional(), next: z.literal('1').optional() });
 
 /** The admin page's view of provider lookups against YouTube's daily budget. */
 export interface LookupQuotaReport {

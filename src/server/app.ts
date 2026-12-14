@@ -27,7 +27,7 @@ import {
   streamWatchSchema,
   submitRequestSchema,
   queuePlacementSchema,
-  queueJobConfirmSchema,
+  queueJobQuerySchema,
   stationCreatorSchema,
   createStationSchema,
   ruleEditorGrantSchema,
@@ -978,7 +978,7 @@ export function createApp(dependencies: AppDependencies) {
       inStation,
       limitPerUser('playlist-import', 5),
       zValidator('param', idParamSchema.extend({ slug: z.string() })),
-      zValidator('query', queueJobConfirmSchema),
+      zValidator('query', queueJobQuerySchema),
       zValidator('json', playlistQueueSchema),
       async (context) => {
         const source = await playlistQueueSource(
@@ -989,6 +989,7 @@ export function createApp(dependencies: AppDependencies) {
         );
         const started = await startQueueJob(context.get('stationId'), context.get('user'), source, {
           confirmed: context.req.valid('query').confirm === '1',
+          next: context.req.valid('query').next === '1',
           notify: dependencies.onStationChanged,
         });
         if (started.status === 'started') {
@@ -1133,11 +1134,12 @@ export function createApp(dependencies: AppDependencies) {
       inStation,
       limitPerUser('playlist-import', 5),
       zValidator('json', playlistSchema),
-      zValidator('query', queueJobConfirmSchema),
+      zValidator('query', queueJobQuerySchema),
       async (context) => {
         const source = await providerPlaylistSource(context.req.valid('json').url);
         const started = await startQueueJob(context.get('stationId'), context.get('user'), source, {
           confirmed: context.req.valid('query').confirm === '1',
+          next: context.req.valid('query').next === '1',
           notify: dependencies.onStationChanged,
         });
         if (started.status === 'started') {

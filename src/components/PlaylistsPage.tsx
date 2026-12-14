@@ -3,6 +3,7 @@ import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark, RegionMark }
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
+  ArrowUpToLine,
   Heart,
   ListMusic,
   Pencil,
@@ -227,20 +228,21 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
   }
 
   /**
-   * The whole playlist, or the tracks selected in it, in its order. Added in
-   * the background; progress shows at the top of every page.
+   * The whole playlist, or the tracks selected in it, in its order, at the
+   * bottom of the queue or, with `next`, the top. Added in the background;
+   * progress shows at the top of every page.
    */
-  async function queueTracks(mediaIds?: string[]): Promise<boolean> {
+  async function queueTracks(mediaIds?: string[], next = false): Promise<boolean> {
     if (!detail) return false;
     let added = false;
     await act(async () => {
-      const path = `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue`;
+      const path = `/api/stations/${tuned.station.slug}/playlists/${detail.id}/queue${next ? '?next=1' : ''}`;
       const body = mediaIds ? { mediaIds } : undefined;
       let started = await call<QueueJobStart>(path, 'POST', body);
       if (started.status === 'confirm') {
         const [what, it] = mediaIds ? ['These tracks', 'them'] : ['This playlist', 'it'];
         if (!window.confirm(`${what} will use a large part of today's adding allowance. Add ${it} anyway?`)) return;
-        started = await call<QueueJobStart>(`${path}?confirm=1`, 'POST', body);
+        started = await call<QueueJobStart>(`${path}${next ? '&' : '?'}confirm=1`, 'POST', body);
       }
       if (started.status === 'nothing') toast(started.message, 'info');
       added = started.status === 'started';
@@ -340,6 +342,15 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                         <div className="playlist-detail-actions">
                           <button type="button" disabled={busy || detail.trackCount === 0} onClick={() => void queueTracks()}>
                             <Play size={15} /> Add playlist to queue
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy || detail.trackCount === 0}
+                            onClick={() => void queueTracks(undefined, true)}
+                            title="Add next: the whole playlist, in order, to the top of your queue"
+                            aria-label="Add playlist next"
+                          >
+                            <ArrowUpToLine size={15} />
                           </button>
                           {/* Liked is built in: the heart fills it, and it stays. */}
                           {!detail.builtIn && (

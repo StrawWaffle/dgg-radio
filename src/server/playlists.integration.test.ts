@@ -757,6 +757,54 @@ describe.skipIf(!connectionString)('personal playlists against Postgres', () => 
     expect((await getPlaylist(playlistId, owner.id, db)).tracks).toHaveLength(2);
   });
 
+  it('adds a playlist next as one block, in its order, above the queue', async () => {
+    const owner = await createUser('owner');
+    cachedLookup.mockImplementation(async (url: string) => {
+      const id = new URL(url).searchParams.get('v')!;
+      return {
+        provider: 'youtube',
+        providerMediaId: id,
+        providerArtistId: `channel-${id}`,
+        canonicalUrl: `https://www.youtube.com/watch?v=${id}`,
+        title: `Track ${id}`,
+        artist: 'Test Artist',
+        durationSeconds: 120,
+        thumbnailUrl: null,
+      };
+    });
+    const link = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+    await enqueueMedia(MAIN_STATION_ID, link('waiting0001'), owner, db);
+    await enqueueMedia(MAIN_STATION_ID, link('waiting0002'), owner, db);
+
+    const playlist = ['playlist001', 'playlist002', 'playlist003'];
+    const started = await startQueueJob(
+      MAIN_STATION_ID,
+      owner,
+      { label: 'the playlist', urls: playlist.map(link), listingUnits: 0 },
+      { confirmed: true, next: true, notify: () => undefined, db },
+    );
+
+    expect(started).toEqual({ status: 'started', total: 3 });
+    expect(await settledQueueJob(owner.id)).toMatchObject({ state: 'done', added: 3 });
+    // A single track added next afterwards still goes above the block.
+    await enqueueMedia(MAIN_STATION_ID, link('single00001'), owner, db, { next: true });
+    const queue = (await getStationSnapshot(MAIN_STATION_ID, owner, onSite(1), db)).myQueue;
+    expect(queue.map(({ media }) => media.providerMediaId)).toEqual([
+      'single00001',
+      ...playlist,
+      'waiting0001',
+      'waiting0002',
+    ]);
+
+    // A reorder renumbers the queue with no room left in it; the next track of
+    // a block still goes just below the one before it.
+    const [first] = queue;
+    await enqueueMedia(MAIN_STATION_ID, link('squeezed001'), owner, db, { below: { after: first.id, room: 1 } });
+    expect(
+      (await getStationSnapshot(MAIN_STATION_ID, owner, onSite(1), db)).myQueue.map(({ media }) => media.providerMediaId),
+    ).toEqual(['single00001', 'squeezed001', ...playlist, 'waiting0001', 'waiting0002']);
+  });
+
   describe('importing a library from QueUp', () => {
     /** Stands in for the provider: every id resolves to a track of that id. */
     function resolveEveryTrack(unavailableId?: string) {

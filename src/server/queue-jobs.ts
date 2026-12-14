@@ -21,6 +21,9 @@ import { listPlaylistTrackUrls, parsePlaylistUrl } from './media';
  * tracks appear in the listener's queue as they are checked. Tracks already in
  * their queue or playing are left out before anything is asked.
  *
+ * Added next, the tracks go to the top of the queue instead, in the
+ * playlist's order (`positionBelow` in station.ts).
+ *
  * Track checks that miss the cache count against a daily allowance per person
  * (lookup-usage.ts); when it runs out the job stops and says to come back
  * tomorrow.
@@ -85,9 +88,10 @@ export async function startQueueJob(
   source: QueueJobSource,
   {
     confirmed = false,
+    next = false,
     notify,
     db = getDatabase(),
-  }: { confirmed?: boolean; notify: (stationId: string) => void; db?: Database },
+  }: { confirmed?: boolean; next?: boolean; notify: (stationId: string) => void; db?: Database },
 ): Promise<QueueJobStart> {
   if (jobs.get(user.id)?.state === 'running') {
     throw new StationError('QUEUE_JOB_RUNNING', 'Your last playlist is still being added. Wait for it to finish.', 409);
@@ -130,7 +134,7 @@ export async function startQueueJob(
     message: null,
   };
   jobs.set(user.id, job);
-  void runQueueJob(job, urls, user, allowance, notify, db).catch((error: unknown) => {
+  void runQueueJob(job, urls, user, allowance, next, notify, db).catch((error: unknown) => {
     job.state = 'failed';
     job.message = `Added ${job.added}. Adding the rest failed: ${error instanceof Error ? error.message : 'something broke'}.`;
     notify(stationId);
@@ -143,6 +147,7 @@ async function runQueueJob(
   urls: string[],
   user: AuthenticatedUser,
   allowance: number,
+  next: boolean,
   notify: (stationId: string) => void,
   db: Database,
 ): Promise<void> {
@@ -150,6 +155,8 @@ async function runQueueJob(
   const skip = (title: string, reason: string) => {
     if (job.skipped.length < SKIPPED_SHOWN) job.skipped.push({ title, reason });
   };
+  // Added next, each track goes just below the last one this job added.
+  let after: string | null = null;
 
   for (let start = 0; start < urls.length; start += BATCH) {
     let batch = urls.slice(start, start + BATCH);
@@ -186,7 +193,9 @@ async function runQueueJob(
         skip(url, found?.message ?? 'Could not be read.');
       } else {
         try {
-          await enqueueMedia(job.stationId, url, user, db, { lookupCounted: true });
+          const below = next ? { after, room: job.total - job.done } : undefined;
+          const { id } = await enqueueMedia(job.stationId, url, user, db, { lookupCounted: true, below });
+          after = id;
           job.added += 1;
         } catch (error) {
           skip(found.title, error instanceof Error ? error.message : 'Could not be queued.');

@@ -358,7 +358,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     }
   };
 
-  /** The pasted link, to the bottom of the listener's queue or, with `next`, the top. */
+  /** The pasted link, to the bottom of the listener's queue or, with `next`, the top: a playlist as one block in its order. */
   const submitRequest = async (next: boolean) => {
     const url = requestUrl.trim();
     if (!url) return;
@@ -366,11 +366,11 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
     // One box for both: a playlist link takes the bulk path on its own.
     // It is added in the background; progress shows at the top of every page.
     if (isPlaylistUrl(url)) {
-      const path = `${stationApi}/queue/playlist`;
+      const path = `${stationApi}/queue/playlist${next ? '?next=1' : ''}`;
       let started = await mutate<QueueJobStart>(path, 'POST', { url });
       if (started?.status === 'confirm') {
         if (!window.confirm("This playlist will use a large part of today's adding allowance. Add it anyway?")) return;
-        started = await mutate<QueueJobStart>(`${path}?confirm=1`, 'POST', { url });
+        started = await mutate<QueueJobStart>(`${path}${next ? '&' : '?'}confirm=1`, 'POST', { url });
       }
       if (started?.status === 'nothing') toast(started.message, 'info');
       if (started) setRequestUrl('');
@@ -673,19 +673,20 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                   <button type="submit" disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}>
                     {isPlaylistUrl(requestUrl.trim()) ? 'Import playlist' : 'Add to queue'}
                   </button>
-                  {/* A whole playlist goes in order at the bottom; only one track can go next. */}
-                  {!isPlaylistUrl(requestUrl.trim()) && (
-                    <button
-                      type="button"
-                      className="add-next-button"
-                      title="Add next: to the top of your queue, to play on your next turn"
-                      aria-label="Add next"
-                      disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}
-                      onClick={() => void submitRequest(true)}
-                    >
-                      <ArrowUpToLine size={16} />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="add-next-button"
+                    title={
+                      isPlaylistUrl(requestUrl.trim())
+                        ? 'Import next: the whole playlist, in order, to the top of your queue'
+                        : 'Add next: to the top of your queue, to play on your next turn'
+                    }
+                    aria-label={isPlaylistUrl(requestUrl.trim()) ? 'Import playlist next' : 'Add next'}
+                    disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}
+                    onClick={() => void submitRequest(true)}
+                  >
+                    <ArrowUpToLine size={16} />
+                  </button>
                 </div>
               </form>
               <p>
