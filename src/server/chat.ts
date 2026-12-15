@@ -6,11 +6,17 @@ import { getEnv } from './env';
 import type { Team } from '../shared/contracts';
 
 /**
- * What someone is like in Destiny chat, counted by the StrawWaffle chat
- * archive (dgg-archive) over every message since 2013. A word counts once per
- * message, as a whole word in any case: YEE is yee, pepeJAM is not pepe. A
- * failure here is soft: the stored counts are left alone rather than cleared.
+ * What someone is like in Destiny chat lately, counted by the StrawWaffle chat
+ * archive (dgg-archive). A word counts once per message, as a whole word in any
+ * case: YEE is yee, pepeJAM is not pepe. A failure here is soft: the stored
+ * counts are left alone rather than cleared.
  */
+
+/**
+ * The archive answers all time and the last 24 and 12 months. Teams follow the
+ * last 24 months, so years-old habits don't outweigh how someone chats now.
+ */
+const WINDOW = '24m';
 /** A clear majority, rather than a bare one, decides a side. */
 const MAJORITY = 0.75;
 
@@ -43,7 +49,9 @@ export const DANCING_EMOTES = [
 
 const COUNTED_TERMS = [...TEAM_TERMS, ...DANCING_EMOTES];
 
-const countsSchema = z.object({ counts: z.record(z.string(), z.number().int().nonnegative()) });
+const countsSchema = z.object({
+  windows: z.object({ [WINDOW]: z.record(z.string(), z.number().int().nonnegative()) }),
+});
 
 export class ChatLookupError extends Error {
   constructor(
@@ -100,10 +108,11 @@ export async function countChatTerms(
   }
 
   const result = countsSchema.safeParse(await response.json());
-  if (!result.success || COUNTED_TERMS.some((term) => result.data.counts[term] === undefined)) {
+  const counts = result.success ? result.data.windows[WINDOW] : undefined;
+  if (!counts || COUNTED_TERMS.some((term) => counts[term] === undefined)) {
     throw new ChatLookupError('CHAT_LOOKUP_FAILED', 'Chat search returned an unexpected answer.');
   }
-  return Object.fromEntries(COUNTED_TERMS.map((term) => [term, result.data.counts[term]!]));
+  return Object.fromEntries(COUNTED_TERMS.map((term) => [term, counts[term]!]));
 }
 
 /**

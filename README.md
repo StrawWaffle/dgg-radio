@@ -486,6 +486,6 @@ Three values must agree, and two of them are only knowable after the first deplo
 
 ## Current limits
 
-- Team comes from counting yee and pepe messages in the StrawWaffle chat archive (dgg-archive, every message since 2013; whole words in any case, once per message). One request per check, over the shared `dgg-archive-chat` Docker network, run behind sign-in rather than blocking it. A failed check changes nothing. Team never grants permissions.
+- Team comes from counting yee and pepe messages in the StrawWaffle chat archive (dgg-archive, the last 24 months; whole words in any case, once per message). One request per check, over the shared `dgg-archive-chat` Docker network, run behind sign-in rather than blocking it. A failed check changes nothing. Team never grants permissions.
 - The YouTube Data API check cannot promise playback. A rights holder can add a domain restriction or change availability after validation. The player reports runtime failures so a moderator can skip.
 - There is one station by design. The backend serializes its transitions with a Postgres advisory lock. One backend instance is enough; Redis is not part of this version.

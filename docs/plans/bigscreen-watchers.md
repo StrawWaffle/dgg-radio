@@ -161,7 +161,7 @@ later slice rather than a dependency now.
   `stream_watch_samples`, and answers with a snapshot.
 
 Nothing else imports the two socket modules. `chat.ts` keeps its current
-meaning — counting how somebody talks, through polecat — and is not touched.
+meaning — counting how somebody talks, through the chat archive — and is not touched.
 
 ## API and socket contract
 
