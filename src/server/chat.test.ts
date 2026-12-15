@@ -14,13 +14,13 @@ const ARCHIVE = 'http://archive.test';
 
 /**
  * Answers like the archive's /counts: every term it counts, zero when unsaid,
- * in each window. The all-time and 12-month windows get other numbers, so a
+ * in each window. The all-time and 24-month windows get other numbers, so a
  * test reading the wrong window fails.
  */
 function stubChat(counts: Record<string, number>, terms: readonly string[] = ['yee', 'pepe', ...DANCING_EMOTES]): typeof fetch {
   const window = (scale: number) => Object.fromEntries(terms.map((term) => [term, (counts[term] ?? 0) * scale]));
   return vi.fn(async () =>
-    new Response(JSON.stringify({ nick: 'x', windows: { all: window(10), '24m': window(1), '12m': window(0) } }), {
+    new Response(JSON.stringify({ nick: 'x', windows: { all: window(10), '24m': window(0), '12m': window(1) } }), {
       headers: { 'Content-Type': 'application/json' },
     }),
   ) as unknown as typeof fetch;
@@ -66,7 +66,7 @@ describe('topEmoteFromCounts', () => {
 });
 
 describe('countChatTerms', () => {
-  it('asks the archive once for every term and reads the last 24 months', async () => {
+  it('asks the archive once for every term and reads the last 12 months', async () => {
     const fetcher = stubChat({ yee: 143, pepe: 5, Listening: 215 });
 
     const counts = await countChatTerms('strawwaffle', fetcher, ARCHIVE);

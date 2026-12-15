@@ -14,9 +14,10 @@ import type { Team } from '../shared/contracts';
 
 /**
  * The archive answers all time and the last 24 and 12 months. Teams follow the
- * last 24 months, so years-old habits don't outweigh how someone chats now.
+ * last 12 months, so years-old habits don't outweigh how someone chats now.
+ * That is also the span polecat.me counted, so teams match what people saw there.
  */
-const WINDOW = '24m';
+const WINDOW = '12m';
 /** A clear majority, rather than a bare one, decides a side. */
 const MAJORITY = 0.75;
 
