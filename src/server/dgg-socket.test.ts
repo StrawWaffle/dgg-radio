@@ -93,6 +93,32 @@ describe('DggSocket', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
+  it('uses the fallback when the relay refuses, and goes back to the relay later', async () => {
+    const server = new WebSocketServer({ port: 0 });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const { port } = server.address() as AddressInfo;
+    const frames: string[] = [];
+    server.on('connection', (ws) => ws.send('NAMES {"users":[]}'));
+
+    const socket = new DggSocket({
+      url: 'ws://127.0.0.1:1/relay',
+      fallbackUrl: `ws://127.0.0.1:${port}`,
+      onFrame: (raw) => frames.push(raw),
+      preferredRetryMs: 1_000,
+    });
+    socket.start();
+    await vi.waitFor(() => expect(socket.state().connected).toBe(true), { timeout: 3_000 });
+    expect(socket.url).toBe(`ws://127.0.0.1:${port}`);
+    expect(frames).toEqual(['NAMES {"users":[]}']);
+    // After the retry time the silence watch (every 5 s) closes the fallback
+    // and the next attempt is the relay again; it still refuses, so back to the fallback.
+    await vi.waitFor(() => expect(socket.url).toBe('ws://127.0.0.1:1/relay'), { timeout: 8_000, interval: 50 });
+    await vi.waitFor(() => expect(frames.length).toBe(2), { timeout: 5_000 });
+
+    socket.stop();
+    await new Promise((resolve) => server.close(resolve));
+  }, 20_000);
+
   it('survives being stopped while it is still connecting', async () => {
     // ws reports "closed before the connection was established" as an error
     // event. With no listener for it, Node throws it at the process: this took

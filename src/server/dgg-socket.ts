@@ -105,8 +105,24 @@ function silence(socket: WebSocket): void {
   socket.on('error', () => undefined);
 }
 
+/**
+ * While on the fallback, how long before trying the preferred address again.
+ * The relay being down is unusual and short (a redeploy), so this need not be
+ * quick; each switch back costs a reconnect.
+ */
+export const PREFERRED_RETRY_MS = 5 * 60_000;
+
 export interface DggSocketOptions {
+  /** Where to connect: the chat archive's relay when there is one, else destiny.gg. */
   url: string;
+  /**
+   * Where to go when `url` refuses or drops before it is stable: destiny.gg's
+   * own socket behind the relay. The socket comes back to `url` after
+   * {@link PREFERRED_RETRY_MS}.
+   */
+  fallbackUrl?: string;
+  /** {@link PREFERRED_RETRY_MS}, shorter in tests. */
+  preferredRetryMs?: number;
   /** Every text frame, exactly as it arrived. */
   onFrame: (raw: string) => void;
   /** Called after each successful open, for whatever has to be re-established. */
@@ -122,6 +138,9 @@ export class DggSocket {
   private downSince: number | null = null;
   private attempts = 0;
   private wanted = false;
+  /** Connected, or connecting, to the fallback address rather than the preferred one. */
+  private onFallback = false;
+  private fallbackSince: number | null = null;
 
   constructor(private readonly options: DggSocketOptions) {}
 
@@ -129,6 +148,7 @@ export class DggSocket {
     if (this.wanted) return;
     this.wanted = true;
     this.attempts = 0;
+    this.onFallback = false;
     this.downSince = Date.now();
     this.connect();
   }
@@ -159,10 +179,20 @@ export class DggSocket {
     };
   }
 
+  private get preferredRetryMs(): number {
+    return this.options.preferredRetryMs ?? PREFERRED_RETRY_MS;
+  }
+
+  /** The address in use now: the preferred one unless it failed and there is a fallback. */
+  get url(): string {
+    return this.onFallback && this.options.fallbackUrl ? this.options.fallbackUrl : this.options.url;
+  }
+
   private connect(): void {
     this.attempts += 1;
     this.connectedAt = null;
-    const socket = new WebSocket(this.options.url, {
+    const url = this.url;
+    const socket = new WebSocket(url, {
       headers: { 'User-Agent': USER_AGENT },
       handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     });
@@ -181,7 +211,7 @@ export class DggSocket {
     // A control frame is not a message, but it is proof the connection is alive.
     socket.on('ping', () => this.touch());
     socket.on('pong', () => this.touch());
-    socket.on('error', (error) => console.error(`${this.options.url} failed`, error.message));
+    socket.on('error', (error) => console.error(`${url} failed`, error.message));
     socket.on('close', (code) => this.onClose(code));
 
     this.startSilenceWatch();
@@ -199,6 +229,20 @@ export class DggSocket {
     this.connectedAt = null;
     if (stable) this.attempts = 0;
 
+    // The preferred address failing sends the next attempt to the fallback at
+    // once: that is what it is for, and destiny.gg is a different server.
+    if (!stable && !this.onFallback && this.options.fallbackUrl) {
+      console.warn(`${this.options.url} unavailable, using ${this.options.fallbackUrl}`);
+      this.onFallback = true;
+      this.fallbackSince = Date.now();
+      this.retryTimer = setTimeout(() => this.connect(), RETRY_MIN_MS);
+      return;
+    }
+    // A fallback that has run long enough goes back to the preferred address.
+    if (this.onFallback && this.fallbackSince !== null && Date.now() - this.fallbackSince >= this.preferredRetryMs) {
+      this.onFallback = false;
+      this.fallbackSince = null;
+    }
     const delay = code === 1001 && stable ? goingAwayDelayMs() : retryDelayMs(this.attempts);
     this.retryTimer = setTimeout(() => this.connect(), delay);
   }
@@ -210,10 +254,22 @@ export class DggSocket {
   private startSilenceWatch(): void {
     this.silenceTimer = setInterval(() => {
       const socket = this.socket;
+      // Time to try the preferred address again: close the fallback cleanly
+      // and onClose takes it from there.
+      if (
+        socket?.readyState === WebSocket.OPEN &&
+        this.onFallback &&
+        this.fallbackSince !== null &&
+        Date.now() - this.fallbackSince >= this.preferredRetryMs
+      ) {
+        console.warn(`trying ${this.options.url} again`);
+        socket.close(1000, 'Back to the relay');
+        return;
+      }
       if (!socket || !shouldTerminateForSilence(socket.readyState, this.lastFrameAt, Date.now())) {
         return;
       }
-      console.warn(`${this.options.url} went quiet, reconnecting`);
+      console.warn(`${this.url} went quiet, reconnecting`);
       // terminate rather than close: a socket this quiet will not answer a
       // closing handshake either, and close would wait for one.
       socket.terminate();

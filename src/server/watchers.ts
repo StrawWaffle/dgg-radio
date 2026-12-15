@@ -10,6 +10,7 @@ import { captureServerEvent } from './analytics';
 import { getDatabase, type Database } from './db/client';
 import { streamWatch, users } from './db/schema';
 import { ChatTracker, channelKey, type WatchedChannel } from './dgg-chat';
+import { getEnv } from './env';
 import { EmbedsTracker } from './dgg-embeds';
 import { ensureEmoteCatalogue, lastEmoteIn, type EmoteCatalogue } from './dgg-emotes';
 import { chatActivityWanted, noteChatMessage, setChatActivityNicks } from './chat-activity';
@@ -190,6 +191,7 @@ class WatchTracker {
     this.chat ??= new ChatTracker(
       (text, subTier) => (this.catalogue === null ? null : lastEmoteIn(text, this.catalogue, subTier)),
       noteChatMessage,
+      getEnv().CHAT_RELAY_URL,
     );
     this.chat.watch(channels);
 

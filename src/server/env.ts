@@ -53,6 +53,10 @@ const envSchema = z
      * dgg-archive-chat Docker network.
      */
     CHAT_ARCHIVE_URL: z.url().default('http://dgg-archive:8000'),
+    // 'off' connects to destiny.gg directly.
+    CHAT_RELAY_URL: z
+      .preprocess((value) => (value === '' ? undefined : value), z.string().default('ws://dgg-archive-relay:8000/ws'))
+      .transform((value) => (value === 'off' ? undefined : value)),
     /**
      * Sites whose embed tokens stop working, as origins separated by commas
      * (`https://example.com,https://other.example`). Any site may embed the

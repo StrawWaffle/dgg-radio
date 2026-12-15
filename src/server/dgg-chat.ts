@@ -238,9 +238,14 @@ export class ChatTracker {
    * @param onMessage told the nick of each live public message (`MSG`, not the
    *   backlog sent on connect), and nothing else about it.
    */
+  /**
+   * @param relayUrl the chat archive's relay (the same frames, from its one
+   *   connection to destiny.gg); destiny.gg's own socket is the fallback.
+   */
   constructor(
     private readonly readEmote?: EmoteReader,
     private readonly onMessage: (nick: string) => void = () => undefined,
+    private readonly relayUrl?: string,
   ) {}
 
   /**
@@ -272,7 +277,8 @@ export class ChatTracker {
   start(): void {
     if (this.socket) return;
     this.socket = new DggSocket({
-      url: CHAT_SOCKET_URL,
+      url: this.relayUrl || CHAT_SOCKET_URL,
+      fallbackUrl: this.relayUrl ? CHAT_SOCKET_URL : undefined,
       onFrame: (raw) => this.onFrame(raw),
     });
     this.socket.start();
