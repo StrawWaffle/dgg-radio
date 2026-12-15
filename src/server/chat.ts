@@ -2,15 +2,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDatabase, type Database } from './db/client';
 import { userChatCounts, users } from './db/schema';
+import { getEnv } from './env';
 import type { Team } from '../shared/contracts';
 
 /**
- * What someone is like in Destiny chat, counted through polecat.me. That API
- * makes no uptime promise and may change without warning, so every failure here
- * is soft: the stored counts are left alone rather than cleared.
+ * What someone is like in Destiny chat, counted by the StrawWaffle chat
+ * archive (dgg-archive) over every message since 2013. A word counts once per
+ * message, as a whole word in any case: YEE is yee, pepeJAM is not pepe. A
+ * failure here is soft: the stored counts are left alone rather than cleared.
  */
-const POLECAT_SEARCH = 'https://polecat.me/api/stalksearch';
-
 /** A clear majority, rather than a bare one, decides a side. */
 const MAJORITY = 0.75;
 
@@ -43,7 +43,7 @@ export const DANCING_EMOTES = [
 
 const COUNTED_TERMS = [...TEAM_TERMS, ...DANCING_EMOTES];
 
-const countSchema = z.object({ count: z.number().int().nonnegative() });
+const countsSchema = z.object({ counts: z.record(z.string(), z.number().int().nonnegative()) });
 
 export class ChatLookupError extends Error {
   constructor(
@@ -77,52 +77,33 @@ export function topEmoteFromCounts(counts: Record<string, number>): string | nul
   return best;
 }
 
-async function countTerm(
+/**
+ * One request for every term. An unknown username answers zero, so a typo
+ * reads as "says nothing" instead of an error. A term the archive doesn't
+ * count is an error rather than a zero, since a zero would quietly move
+ * someone to the other side.
+ */
+export async function countChatTerms(
   username: string,
-  term: string,
-  fetcher: typeof fetch,
-): Promise<{ count: number; remaining: number | null }> {
-  const endpoint = `${POLECAT_SEARCH}/${encodeURIComponent(username)}/${encodeURIComponent(term)}?count=true`;
-  const response = await fetcher(endpoint, { signal: AbortSignal.timeout(8_000) });
-
-  if (response.status === 429) {
-    throw new ChatLookupError('CHAT_RATE_LIMITED', 'Chat search is busy. Try again shortly.', 429);
+  fetcher: typeof fetch = fetch,
+  archiveUrl: string = getEnv().CHAT_ARCHIVE_URL,
+): Promise<Record<string, number>> {
+  const endpoint = `${archiveUrl.replace(/\/+$/, '')}/counts/${encodeURIComponent(username)}`;
+  let response: Response;
+  try {
+    response = await fetcher(endpoint, { signal: AbortSignal.timeout(8_000) });
+  } catch {
+    throw new ChatLookupError('CHAT_LOOKUP_FAILED', 'Chat search did not answer.');
   }
   if (!response.ok) {
     throw new ChatLookupError('CHAT_LOOKUP_FAILED', 'Chat search did not answer.');
   }
 
-  const result = countSchema.safeParse(await response.json());
-  if (!result.success) {
+  const result = countsSchema.safeParse(await response.json());
+  if (!result.success || COUNTED_TERMS.some((term) => result.data.counts[term] === undefined)) {
     throw new ChatLookupError('CHAT_LOOKUP_FAILED', 'Chat search returned an unexpected answer.');
   }
-
-  const header = response.headers.get('RateLimit-Remaining');
-  return { count: result.data.count, remaining: header === null ? null : Number(header) };
-}
-
-/**
- * Eleven counts, one request each, in sequence so every response reports what
- * the last one spent. Stopping on an exhausted window beats waiting it out: the
- * check runs again another day, and half a set of counts would place someone on
- * the wrong side and give them the wrong emote.
- *
- * An unknown username answers zero rather than 404, so a typo reads as "says
- * nothing" instead of an error.
- */
-export async function countChatTerms(
-  username: string,
-  fetcher: typeof fetch = fetch,
-): Promise<Record<string, number>> {
-  const counts: Record<string, number> = {};
-  for (const term of COUNTED_TERMS) {
-    const { count, remaining } = await countTerm(username, term, fetcher);
-    counts[term] = count;
-    if (remaining !== null && remaining < 1) {
-      throw new ChatLookupError('CHAT_RATE_LIMITED', 'Chat search is busy. Try again shortly.', 429);
-    }
-  }
-  return counts;
+  return Object.fromEntries(COUNTED_TERMS.map((term) => [term, result.data.counts[term]!]));
 }
 
 /**
@@ -152,26 +133,7 @@ export async function refreshChatCounts(
   return { team, topEmote };
 }
 
-/**
- * One check at a time, process wide. Each is eleven requests against a sixty a
- * minute allowance, so letting several run together is the one reliable way to
- * be rate limited.
- */
-let running: Promise<unknown> = Promise.resolve();
-
-export function enqueueChatCheck(
-  user: { id: string; username: string },
-  fetcher: typeof fetch = fetch,
-  db: Database = getDatabase(),
-): Promise<{ team: Team; topEmote: string | null }> {
-  const next = running
-    .catch(() => undefined)
-    .then(() => refreshChatCounts(user, fetcher, db));
-  running = next.catch(() => undefined);
-  return next;
-}
-
-/** A day between voluntary checks, so one person cannot spend the whole allowance. */
+/** A day between voluntary checks: the archive's counts move mostly once a day, when it rebuilds. */
 export const CHECK_COOLDOWN_MS = 24 * 60 * 60 * 1_000;
 
 /**
@@ -199,7 +161,7 @@ export async function requestChatCheck(
     );
   }
 
-  return enqueueChatCheck(user, fetcher, db);
+  return refreshChatCounts(user, fetcher, db);
 }
 
 /** Every stored count for one person, for showing the working. */

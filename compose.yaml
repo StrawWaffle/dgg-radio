@@ -31,6 +31,11 @@ services:
       timeout: 3s
       retries: 5
       start_period: 10s
+    # dgg-archive-chat is the chat archive's network (stack dgg-archive on the same host), where its
+    # API answers as http://dgg-archive:8000 for the yee/pepe and emote counts.
+    networks:
+      - default
+      - dgg-archive-chat
     restart: unless-stopped
 
   # Publishes the API through a Cloudflare named tunnel. The public hostname
@@ -48,3 +53,7 @@ services:
 
 volumes:
   dgg_radio_postgres:
+
+networks:
+  dgg-archive-chat:
+    external: true

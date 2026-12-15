@@ -48,6 +48,12 @@ const envSchema = z
     DGG_AUTHORIZE_ORIGIN: providerOrigin,
     ADMIN_DGG_USERNAMES: z.string().default(''),
     /**
+     * The StrawWaffle chat archive's API, which counts each person's yee, pepe
+     * and dancing emotes. The deployed API reaches it over the shared
+     * dgg-archive-chat Docker network.
+     */
+    CHAT_ARCHIVE_URL: z.url().default('http://dgg-archive:8000'),
+    /**
      * Sites whose embed tokens stop working, as origins separated by commas
      * (`https://example.com,https://other.example`). Any site may embed the
      * player card and ask listeners to let it act for them; this is how one

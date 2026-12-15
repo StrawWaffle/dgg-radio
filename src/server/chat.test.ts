@@ -10,14 +10,16 @@ process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 const { ChatLookupError, DANCING_EMOTES, countChatTerms, teamFromCounts, topEmoteFromCounts } =
   await import('./chat');
 
-/** Answers every term from a table, and reports a healthy allowance. */
-function stubChat(counts: Record<string, number>, remaining = '50'): typeof fetch {
-  return vi.fn(async (input: unknown) => {
-    const term = decodeURIComponent(String(input).split('?')[0]!.split('/').pop()!);
-    return new Response(JSON.stringify({ count: counts[term] ?? 0 }), {
-      headers: { 'Content-Type': 'application/json', 'RateLimit-Remaining': remaining },
-    });
-  }) as unknown as typeof fetch;
+const ARCHIVE = 'http://archive.test';
+
+/** Answers like the archive's /counts: every term it counts, zero when unsaid. */
+function stubChat(counts: Record<string, number>, terms: readonly string[] = ['yee', 'pepe', ...DANCING_EMOTES]): typeof fetch {
+  return vi.fn(async () =>
+    new Response(
+      JSON.stringify({ nick: 'x', counts: Object.fromEntries(terms.map((term) => [term, counts[term] ?? 0])) }),
+      { headers: { 'Content-Type': 'application/json' } },
+    ),
+  ) as unknown as typeof fetch;
 }
 
 describe('teamFromCounts', () => {
@@ -60,34 +62,42 @@ describe('topEmoteFromCounts', () => {
 });
 
 describe('countChatTerms', () => {
-  it('asks for both team words and every dancing emote, once each', async () => {
+  it('asks the archive once for every term', async () => {
     const fetcher = stubChat({ yee: 143, pepe: 5, Listening: 215 });
 
-    const counts = await countChatTerms('strawwaffle', fetcher);
+    const counts = await countChatTerms('strawwaffle', fetcher, ARCHIVE);
 
-    expect(fetcher).toHaveBeenCalledTimes(DANCING_EMOTES.length + 2);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(String(vi.mocked(fetcher).mock.calls[0]![0])).toBe(`${ARCHIVE}/counts/strawwaffle`);
     expect(counts.yee).toBe(143);
     expect(counts.Listening).toBe(215);
     expect(counts.pepeJAM).toBe(0);
   });
 
-  it('stops rather than spending an exhausted window', async () => {
-    const fetcher = stubChat({ yee: 1 }, '0');
+  it('refuses an answer missing a term rather than reading it as zero', async () => {
+    const fetcher = stubChat({ yee: 1 }, ['yee', 'pepe']);
 
-    await expect(countChatTerms('strawwaffle', fetcher)).rejects.toMatchObject({
-      code: 'CHAT_RATE_LIMITED',
+    await expect(countChatTerms('strawwaffle', fetcher, ARCHIVE)).rejects.toMatchObject({
+      code: 'CHAT_LOOKUP_FAILED',
     });
-    expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it('reports a refusal rather than reading it as silence', async () => {
     const fetcher = vi.fn(async () => new Response('no', { status: 503 })) as unknown as typeof fetch;
 
-    await expect(countChatTerms('strawwaffle', fetcher)).rejects.toBeInstanceOf(ChatLookupError);
+    await expect(countChatTerms('strawwaffle', fetcher, ARCHIVE)).rejects.toBeInstanceOf(ChatLookupError);
   });
 
-  it('treats an unknown username as saying nothing, since the API answers zero', async () => {
-    const counts = await countChatTerms('nobody', stubChat({}));
+  it('reports an unreachable archive as a lookup failure', async () => {
+    const fetcher = vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+
+    await expect(countChatTerms('strawwaffle', fetcher, ARCHIVE)).rejects.toBeInstanceOf(ChatLookupError);
+  });
+
+  it('treats an unknown username as saying nothing, since the archive answers zero', async () => {
+    const counts = await countChatTerms('nobody', stubChat({}), ARCHIVE);
 
     expect(teamFromCounts(counts.yee!, counts.pepe!)).toBeNull();
     expect(topEmoteFromCounts(counts)).toBeNull();

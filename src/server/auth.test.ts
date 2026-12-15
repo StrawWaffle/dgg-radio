@@ -13,6 +13,7 @@ const env: ServerEnv = {
   DGG_ORIGIN,
   DGG_AUTHORIZE_ORIGIN: DGG_ORIGIN,
   ADMIN_DGG_USERNAMES: 'picklesnathan',
+  CHAT_ARCHIVE_URL: 'http://archive.test',
   EMBED_BLOCKED_SITES: '',
   YOUTUBE_API_KEY: 'test-key',
   YOUTUBE_SEARCH: 'innertube',

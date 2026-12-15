@@ -5,7 +5,7 @@ import type { Context } from 'hono';
 import { z } from 'zod';
 import type { StationUser, UserRole } from '../shared/contracts';
 import { getDatabase, type Database } from './db/client';
-import { enqueueChatCheck } from './chat';
+import { refreshChatCounts } from './chat';
 import { resolveFlair } from './flair';
 import { oauthLoginTransactions, sessions, users } from './db/schema';
 import { getAdminUsernames, getEnv, getEmbedBlockedSites, type ServerEnv } from './env';
@@ -193,11 +193,10 @@ export async function completeAuthorization(
   if (!user) throw new AuthenticationError('The local account could not be created.');
 
   // Someone signing in for the first time has no team or emote yet. The count
-  // is eleven requests against a third-party API with no uptime promise, so it
   // runs behind the login rather than in front of it: a slow or broken chat
-  // search must never be the reason nobody can sign in.
+  // archive must never be the reason nobody can sign in.
   if (!user.chatCheckedAt) {
-    void enqueueChatCheck({ id: user.id, username: user.username }, fetch, db).catch(() => undefined);
+    void refreshChatCounts({ id: user.id, username: user.username }, fetch, db).catch(() => undefined);
   }
 
   const sessionToken = randomToken();
