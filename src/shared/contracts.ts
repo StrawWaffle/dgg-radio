@@ -306,6 +306,10 @@ export const stationModeratorSchema = z.object({
   moderator: z.boolean(),
 });
 
+export const stationOwnerSchema = z.object({
+  owner: z.boolean(),
+});
+
 export const stationCreatorSchema = z.object({
   canCreateStations: z.boolean(),
 });

@@ -10,6 +10,7 @@ import {
   RadioTower,
   ScrollText,
   Search,
+  Settings,
   SkipForward,
   ThumbsDown,
   ThumbsUp,
@@ -931,12 +932,21 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             >
               <RadioTower size={16} /> {station.onAir ? 'Go off air' : 'Go on air'}
             </button>
-            <a
-              href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}#log`)}
-              title="What this station's mods have done, and undoing a hide"
-            >
-              <ScrollText size={16} /> Mod log
-            </a>
+            {owner ? (
+              <a
+                href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}`)}
+                title="The station's settings, rules, moderators and mod log"
+              >
+                <Settings size={16} /> Manage
+              </a>
+            ) : (
+              <a
+                href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}#log`)}
+                title="What this station's mods have done, and undoing a hide"
+              >
+                <ScrollText size={16} /> Mod log
+              </a>
+            )}
           </div>
         )}
         <section className="queue-card up-next-card">

@@ -21,7 +21,7 @@ const { listLegacyHistory } = await import('./legacy');
 const { blockQueueItemMedia } = await import('./station');
 const { createRule } = await import('./rules');
 const schema = await import('./db/schema');
-const { MAIN_STATION_ID, listStationStaff, stationAccessOf } = await import('./stations');
+const { MAIN_STATION_ID, listStationStaff, setStationOwner, stationAccessOf } = await import('./stations');
 const { legacyPlays, media, moderationActions, queueItems, ruleEntries, rules, stationMembers, stations, users } = schema;
 
 const connectionString = testConnectionString();
@@ -237,5 +237,31 @@ describe.skipIf(!connectionString)('hiding plays after the fact', () => {
     expect((await stationAccessOf(mod, db)).moderated).toEqual([{ slug: 'main', name: expect.any(String) }]);
     const [row] = await db.select().from(stationMembers).where(eq(stationMembers.userId, mod.id));
     expect(row?.role).toBe('mod');
+  });
+
+  it("lets a site admin make someone an owner of the main station without using up their own station", async () => {
+    const admin = await createUser('the_developer', 'admin');
+    const swagy = await createUser('swagy_swagerson');
+    await db.update(users).set({ canCreateStations: true }).where(eq(users.id, swagy.id));
+    await db.insert(stationMembers).values({ stationId: MAIN_STATION_ID, userId: swagy.id, role: 'mod' });
+
+    await setStationOwner(MAIN_STATION_ID, 'Swagy_Swagerson', true, admin, db);
+
+    const [row] = await db.select().from(stationMembers).where(eq(stationMembers.userId, swagy.id));
+    expect(row?.role).toBe('owner');
+    const access = await stationAccessOf(swagy, db);
+    expect(access.owned.map(({ slug }) => slug)).toEqual(['main']);
+    expect(access.canCreate).toBe(true);
+    expect((await getModerationLog(10, db)).entries[0]).toMatchObject({
+      action: 'add_station_owner',
+      target: 'swagy_swagerson',
+      station: { slug: 'main' },
+    });
+
+    await setStationOwner(MAIN_STATION_ID, 'swagy_swagerson', false, admin, db);
+    expect(await db.select().from(stationMembers).where(eq(stationMembers.userId, swagy.id))).toEqual([]);
+    await expect(setStationOwner(MAIN_STATION_ID, 'swagy_swagerson', false, admin, db)).rejects.toMatchObject({
+      code: 'NOT_AN_OWNER',
+    });
   });
 });

@@ -428,7 +428,14 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
         <SharedRulesSection busy={busy} act={act} call={call} station={station} />
       )}
       {openTab === 'station' && (
-        <ModeratorsSection moderators={moderators} busy={busy} act={act} call={call} station={station} />
+        <ModeratorsSection
+          moderators={moderators}
+          siteAdmin={siteAdmin}
+          busy={busy}
+          act={act}
+          call={call}
+          station={station}
+        />
       )}
       {openTab === 'station' && !main && stationName && (
         <DeleteStationSection station={station} name={stationName} call={call} />
@@ -747,6 +754,8 @@ const MODERATION_VERBS: Record<string, string> = {
   hide_play: 'hid a play of',
   hide_archive_play: 'hid a QueUp play of',
   unhide_plays: 'brought back hidden plays',
+  add_station_owner: 'made a station owner:',
+  remove_station_owner: 'took station ownership from',
 };
 
 /** The parts of a record worth reading when it carries no reason of its own. */
@@ -3123,15 +3132,19 @@ function NewRuleForm({ station, busy, act, call }: SectionProps) {
  */
 function ModeratorsSection({
   moderators,
+  siteAdmin,
   station,
   busy,
   act,
   call,
-}: SectionProps & { moderators: StationModerator[] }) {
+}: SectionProps & { moderators: StationModerator[]; siteAdmin: boolean }) {
   const [username, setUsername] = useState('');
 
   const setModerator = (name: string, moderator: boolean) =>
     call(`/api/stations/${station}/moderators/${encodeURIComponent(name)}`, 'PUT', { moderator });
+  // Only a site admin decides who owns a station.
+  const setOwner = (name: string, owner: boolean) =>
+    call(`/api/stations/${station}/owners/${encodeURIComponent(name)}`, 'PUT', { owner });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -3143,13 +3156,24 @@ function ModeratorsSection({
     }, `${name} now moderates this station.`);
   }
 
+  function addOwner() {
+    const name = username.trim();
+    if (!name) return;
+    void act(async () => {
+      await setOwner(name, true);
+      setUsername('');
+    }, `${name} now owns this station.`);
+  }
+
   return (
     <section className="admin-card">
       <h2>
         <Users size={18} /> Moderators
       </h2>
       <p className="admin-help">
-        Moderators can skip, block, and reorder the queue here, and edit this station's rule lists.
+        Moderators can skip, block, hide plays and reorder the queue here, and edit this station's rule
+        lists. Owners can also change the station's settings and its moderators.
+        {siteAdmin && ' As site admin, you decide who owns it.'}
       </p>
       <ul className="admin-list">
         {moderators.map((member) => (
@@ -3163,8 +3187,35 @@ function ModeratorsSection({
                   </span>
                 )}
               </div>
+              {member.role === 'owner' && siteAdmin && (
+                <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => setOwner(member.username, false),
+                        `${member.username} no longer owns this station.`,
+                      )
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
               {member.role === 'mod' && (
                 <div className="admin-row-actions">
+                  {siteAdmin && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(() => setOwner(member.username, true), `${member.username} now owns this station.`)
+                      }
+                    >
+                      Make owner
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy}
@@ -3197,6 +3248,11 @@ function ModeratorsSection({
         <button type="submit" disabled={busy || !username.trim()}>
           Add moderator
         </button>
+        {siteAdmin && (
+          <button type="button" disabled={busy || !username.trim()} onClick={addOwner}>
+            Add owner
+          </button>
+        )}
       </form>
     </section>
   );

@@ -5,6 +5,7 @@ import type { AuthenticatedUser } from './auth';
 import { getDatabase, type Database } from './db/client';
 import {
   media,
+  moderationActions,
   queueItems,
   stationMembers,
   stations,
@@ -187,6 +188,25 @@ export async function listStations(
   }));
 }
 
+/**
+ * How many stations someone made themselves, which is what the one-station
+ * limit counts. A station a site admin made them an owner of (the main one)
+ * does not use it up.
+ */
+async function createdStationCount(userId: string, db: Executor): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(stationMembers)
+    .where(
+      and(
+        eq(stationMembers.userId, userId),
+        eq(stationMembers.role, 'owner'),
+        eq(stationMembers.addedByUserId, userId),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
 /** The stations a user owns, for the header to link them to. */
 export async function ownedStations(
   userId: string,
@@ -213,8 +233,9 @@ export async function stationAccessOf(
     .select({ canCreateStations: users.canCreateStations })
     .from(users)
     .where(eq(users.id, user.id));
-  const [owned, moderated] = await Promise.all([
+  const [owned, created, moderated] = await Promise.all([
     ownedStations(user.id, db),
+    createdStationCount(user.id, db),
     db
       .select({ slug: stations.slug, name: stations.name })
       .from(stationMembers)
@@ -223,7 +244,7 @@ export async function stationAccessOf(
       .orderBy(asc(stations.createdAt)),
   ]);
   const allowed = user.role === 'admin' || Boolean(row?.canCreateStations);
-  return { owned, canCreate: allowed && owned.length < MAX_STATIONS_PER_OWNER, moderated };
+  return { owned, canCreate: allowed && created < MAX_STATIONS_PER_OWNER, moderated };
 }
 
 /**
@@ -257,7 +278,7 @@ export async function createStation(
     // Serialised per owner, so two tabs cannot both slip under the limit.
     const lockKey = `station-owner:${owner.id}`;
     await transaction.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
-    if ((await ownedStations(owner.id, transaction)).length >= MAX_STATIONS_PER_OWNER) {
+    if ((await createdStationCount(owner.id, transaction)) >= MAX_STATIONS_PER_OWNER) {
       throw new StationAccessError('STATION_LIMIT', 'You already own a station.', 409);
     }
 
@@ -406,4 +427,56 @@ export async function setStationModerator(
       .delete(stationMembers)
       .where(and(eq(stationMembers.stationId, stationId), eq(stationMembers.userId, userId)));
   }
+}
+
+/**
+ * Makes someone an owner of a station, or takes that away. Only a site admin
+ * does this: it is how a station without an owner of its own (the main one)
+ * gets the people who run it, and how a station changes hands. A mod made an
+ * owner stops being only a mod; an owner taken off leaves the station's list.
+ */
+export async function setStationOwner(
+  stationId: string,
+  username: string,
+  owner: boolean,
+  admin: AuthenticatedUser,
+  db: Database = getDatabase(),
+): Promise<void> {
+  const [target] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`lower(${users.username}) = lower(${username.trim()})`)
+    .limit(1);
+  if (!target) {
+    throw new StationAccessError('USER_NOT_FOUND', 'Nobody by that name has signed in to the radio yet.', 404);
+  }
+
+  if (owner) {
+    await db
+      .insert(stationMembers)
+      .values({ stationId, userId: target.id, role: 'owner', addedByUserId: admin.id })
+      .onConflictDoUpdate({
+        target: [stationMembers.stationId, stationMembers.userId],
+        set: { role: 'owner', addedByUserId: admin.id },
+      });
+  } else {
+    const [removed] = await db
+      .delete(stationMembers)
+      .where(
+        and(
+          eq(stationMembers.stationId, stationId),
+          eq(stationMembers.userId, target.id),
+          eq(stationMembers.role, 'owner'),
+        ),
+      )
+      .returning({ userId: stationMembers.userId });
+    if (!removed) throw new StationAccessError('NOT_AN_OWNER', 'That user does not own this station.', 409);
+  }
+
+  await db.insert(moderationActions).values({
+    actorUserId: admin.id,
+    action: owner ? 'add_station_owner' : 'remove_station_owner',
+    stationId,
+    details: { userId: target.id },
+  });
 }

@@ -33,6 +33,7 @@ import {
   createStationSchema,
   ruleEditorGrantSchema,
   stationModeratorSchema,
+  stationOwnerSchema,
   userRoleSchema,
   voteSchema,
   watcherEmbedSchema,
@@ -142,6 +143,7 @@ import {
   stationAccessOf,
   stationRoleOf,
   setStationModerator,
+  setStationOwner,
   tunedStationOf,
 } from './stations';
 import { dismissQueueJob, providerPlaylistSource, startQueueJob } from './queue-jobs';
@@ -1701,6 +1703,25 @@ export function createApp(dependencies: AppDependencies) {
     // The blocklists the caller can block under here, for blocking from the history.
     .get('/api/stations/:slug/block-rules', requireStationModerator, async (context) =>
       context.json({ rules: await blockRulesFor(context.get('user'), context.get('stationId')) }),
+    )
+    // Who owns a station is the site's call, not the station's.
+    .put(
+      '/api/stations/:slug/owners/:username',
+      requireAdmin,
+      zValidator('param', stationMemberParamSchema),
+      zValidator('json', stationOwnerSchema),
+      async (context) => {
+        const stationId = await slugStation(context);
+        await setStationOwner(
+          stationId,
+          context.req.valid('param').username,
+          context.req.valid('json').owner,
+          context.get('user'),
+        );
+        captureServerEvent(context.get('user').id, 'station_owner_changed');
+        dependencies.onStationChanged(stationId);
+        return context.json({ ok: true });
+      },
     )
     .get('/api/stations/:slug/moderators', requireStationOwner, async (context) =>
       context.json({ moderators: await listStationModerators(context.get('stationId')) }),
