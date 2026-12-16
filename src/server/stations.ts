@@ -59,7 +59,12 @@ export function canModerateStation(role: StationRole | null): boolean {
   return role !== null;
 }
 
-/** Only an owner changes the station itself, its rules, and who moderates it. */
+/** Owners and co-owners change the station itself: its settings, rules and OBS sources. */
+export function canEditStation(role: StationRole | null): boolean {
+  return role === 'owner' || role === 'coowner';
+}
+
+/** Only an owner decides who is in charge (co-owners, mods, rule editors, sharing) and deletes it. */
 export function canManageStation(role: StationRole | null): boolean {
   return role === 'owner';
 }
@@ -389,7 +394,7 @@ export async function listStationStaff(
 export async function setStationModerator(
   stationId: string,
   username: string,
-  moderator: boolean,
+  role: 'coowner' | 'mod' | null,
   actor: AuthenticatedUser,
   db: Database = getDatabase(),
 ): Promise<void> {
@@ -417,11 +422,15 @@ export async function setStationModerator(
     throw new StationAccessError('STATION_OWNER', 'That user owns this station.', 409);
   }
 
-  if (moderator) {
+  if (role) {
+    // Also how a mod becomes a co-owner and back.
     await db
       .insert(stationMembers)
-      .values({ stationId, userId, role: 'mod', addedByUserId: actor.id })
-      .onConflictDoNothing();
+      .values({ stationId, userId, role, addedByUserId: actor.id })
+      .onConflictDoUpdate({
+        target: [stationMembers.stationId, stationMembers.userId],
+        set: { role, addedByUserId: actor.id },
+      });
   } else {
     await db
       .delete(stationMembers)

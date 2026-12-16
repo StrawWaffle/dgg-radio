@@ -71,6 +71,7 @@ interface BlockTarget {
 
 const STAFF_ROLES: Record<Exclude<StationStaff['role'], 'developer'>, string> = {
   owner: 'owner',
+  coowner: 'co-owner',
   mod: 'mod',
   admin: 'site admin',
 };
@@ -524,7 +525,9 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
 
   // Site admins come back as owners, so this is the station's own answer.
   const owner = station?.myStationRole === 'owner';
-  const moderator = owner || station?.myStationRole === 'mod';
+  // Co-owners run the station's settings and rules, so they get Manage too.
+  const manager = owner || station?.myStationRole === 'coowner';
+  const moderator = station?.myStationRole != null;
 
   return (
     <>
@@ -932,7 +935,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             >
               <RadioTower size={16} /> {station.onAir ? 'Go off air' : 'Go on air'}
             </button>
-            {owner ? (
+            {manager ? (
               <a
                 href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}`)}
                 title="The station's settings, rules, moderators and mod log"
@@ -1014,7 +1017,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         item={item}
                         index={index}
                         canBlock={moderator}
-                        canRemove={owner}
+                        canRemove={manager}
                         canKick={moderator}
                         busy={busy}
                         onModerate={(action, selected) => void moderateQueueItem(action, selected)}

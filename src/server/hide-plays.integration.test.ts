@@ -21,7 +21,8 @@ const { listLegacyHistory } = await import('./legacy');
 const { blockQueueItemMedia } = await import('./station');
 const { createRule } = await import('./rules');
 const schema = await import('./db/schema');
-const { MAIN_STATION_ID, listStationStaff, setStationOwner, stationAccessOf } = await import('./stations');
+const { MAIN_STATION_ID, listStationStaff, setStationModerator, setStationOwner, stationAccessOf, stationRoleOf } =
+  await import('./stations');
 const { legacyPlays, media, moderationActions, queueItems, ruleEntries, rules, stationMembers, stations, users } = schema;
 
 const connectionString = testConnectionString();
@@ -263,5 +264,29 @@ describe.skipIf(!connectionString)('hiding plays after the fact', () => {
     await expect(setStationOwner(MAIN_STATION_ID, 'swagy_swagerson', false, admin, db)).rejects.toMatchObject({
       code: 'NOT_AN_OWNER',
     });
+  });
+
+  it('makes a mod a co-owner and back, listed between the owner and the mods', async () => {
+    const owner = await createUser('the_owner');
+    const helper = await createUser('a_helper');
+    const mod = await createUser('a_mod');
+    await db.insert(stationMembers).values({ stationId: MAIN_STATION_ID, userId: owner.id, role: 'owner' });
+    await setStationModerator(MAIN_STATION_ID, 'a_mod', 'mod', owner, db);
+    await setStationModerator(MAIN_STATION_ID, 'a_helper', 'mod', owner, db);
+    await setStationModerator(MAIN_STATION_ID, 'a_helper', 'coowner', owner, db);
+
+    expect(await stationRoleOf(helper, MAIN_STATION_ID, db)).toBe('coowner');
+    expect((await listStationStaff(MAIN_STATION_ID, db)).map(({ user, role }) => [user.username, role])).toEqual([
+      ['the_owner', 'owner'],
+      ['a_helper', 'coowner'],
+      ['a_mod', 'mod'],
+    ]);
+
+    await setStationModerator(MAIN_STATION_ID, 'a_helper', 'mod', owner, db);
+    expect(await stationRoleOf(helper, MAIN_STATION_ID, db)).toBe('mod');
+    await expect(setStationModerator(MAIN_STATION_ID, 'the_owner', 'coowner', owner, db)).rejects.toMatchObject({
+      code: 'STATION_OWNER',
+    });
+    expect(await stationRoleOf(mod, MAIN_STATION_ID, db)).toBe('mod');
   });
 });

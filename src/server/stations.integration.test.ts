@@ -93,11 +93,11 @@ describe.skipIf(!connectionString)('station roles', () => {
     const other = await createStation('other');
 
     expect(await stationRoleOf(listener, MAIN_STATION_ID, db)).toBeNull();
-    await setStationModerator(MAIN_STATION_ID, listener.username, true, admin, db);
+    await setStationModerator(MAIN_STATION_ID, listener.username, 'mod', admin, db);
     expect(await stationRoleOf(listener, MAIN_STATION_ID, db)).toBe('mod');
     expect(await stationRoleOf(listener, other, db)).toBeNull();
 
-    await setStationModerator(MAIN_STATION_ID, listener.username, false, admin, db);
+    await setStationModerator(MAIN_STATION_ID, listener.username, null, admin, db);
     expect(await stationRoleOf(listener, MAIN_STATION_ID, db)).toBeNull();
   });
 
@@ -105,8 +105,8 @@ describe.skipIf(!connectionString)('station roles', () => {
     const admin = await createUser('picklesnathan', 'admin');
     const listener = await createUser('swagy_swagerson');
 
-    await setStationModerator(MAIN_STATION_ID, listener.username, true, admin, db);
-    await setStationModerator(MAIN_STATION_ID, listener.username, true, admin, db);
+    await setStationModerator(MAIN_STATION_ID, listener.username, 'mod', admin, db);
+    await setStationModerator(MAIN_STATION_ID, listener.username, 'mod', admin, db);
     expect(await stationRoleOf(listener, MAIN_STATION_ID, db)).toBe('mod');
   });
 
@@ -116,7 +116,7 @@ describe.skipIf(!connectionString)('station roles', () => {
     const other = await createStation('other');
     await db.insert(stationMembers).values({ stationId: other, userId: owner.id, role: 'owner' });
 
-    await expect(setStationModerator(other, owner.username, false, admin, db)).rejects.toMatchObject({
+    await expect(setStationModerator(other, owner.username, null, admin, db)).rejects.toMatchObject({
       code: 'STATION_OWNER',
     });
     expect(await stationRoleOf(owner, other, db)).toBe('owner');
@@ -247,10 +247,10 @@ describe.skipIf(!connectionString)('station roles', () => {
       const admin = await createUser('picklesnathan', 'admin');
       const listener = await createUser('Swagy_Swagerson');
 
-      await setStationModerator(MAIN_STATION_ID, 'swagy_swagerson', true, admin, db);
+      await setStationModerator(MAIN_STATION_ID, 'swagy_swagerson', 'mod', admin, db);
       expect(await stationRoleOf(listener, MAIN_STATION_ID, db)).toBe('mod');
       await expect(
-        setStationModerator(MAIN_STATION_ID, 'never_signed_in', true, admin, db),
+        setStationModerator(MAIN_STATION_ID, 'never_signed_in', 'mod', admin, db),
       ).rejects.toMatchObject({ code: 'USER_NOT_FOUND' });
     });
   });

@@ -302,8 +302,9 @@ export const userRoleSchema = z.object({
 });
 
 /** Whether someone moderates a station. An owner is not made or unmade this way. */
+/** A station role the owner hands out, or null to take it away. Ownership is the site admin's. */
 export const stationModeratorSchema = z.object({
-  moderator: z.boolean(),
+  role: z.enum(['coowner', 'mod']).nullable(),
 });
 
 export const stationOwnerSchema = z.object({
@@ -393,7 +394,7 @@ export interface PlaybackRegion {
 export type UserRole = 'listener' | 'admin';
 
 /** What someone is in one station: its owner, one of its moderators, or neither. */
-export type StationRole = 'owner' | 'mod';
+export type StationRole = 'owner' | 'coowner' | 'mod';
 
 /**
  * Who is with a station right now, each person once. Public, like a chat's

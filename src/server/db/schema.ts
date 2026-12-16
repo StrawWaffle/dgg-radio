@@ -22,7 +22,11 @@ import {
 
 /** A site-wide role. Moderating a station is a station role, kept in `station_members`. */
 export const userRole = pgEnum('user_role', ['listener', 'admin']);
-export const stationRole = pgEnum('station_role', ['owner', 'mod']);
+/**
+ * Owner > co-owner > mod. A co-owner runs the station's content (settings,
+ * rules, OBS) but not its people: no appointing, no sharing rules, no deleting.
+ */
+export const stationRole = pgEnum('station_role', ['owner', 'coowner', 'mod']);
 export const userTeam = pgEnum('user_team', ['pepe', 'yee']);
 export const mediaProvider = pgEnum('media_provider', ['youtube', 'soundcloud']);
 /** A listener's own playlist, or the built-in Liked one everyone has, filled by the heart. */

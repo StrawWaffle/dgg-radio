@@ -467,6 +467,27 @@ describe('role authorization', () => {
     expect(updateStationSettings).not.toHaveBeenCalled();
   });
 
+  it("lets a co-owner change the station's settings but not who runs it", async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue('coowner');
+    expect((await request('/api/stations/main/settings', 'PATCH', { skipDownvotes: 3 })).status).toBe(200);
+    expect(updateStationSettings).toHaveBeenCalledOnce();
+
+    const appoint = await request('/api/stations/main/moderators/someone', 'PUT', { role: 'mod' });
+    expect(appoint.status).toBe(403);
+    expect(await appoint.json()).toMatchObject({ error: { code: 'STATION_OWNER_REQUIRED' } });
+    expect((await request('/api/stations/main', 'DELETE', undefined)).status).toBe(403);
+    expect(setStationModerator).not.toHaveBeenCalled();
+  });
+
+  it('lets an owner make someone a co-owner', async () => {
+    vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
+    vi.mocked(stationRoleOf).mockResolvedValue('owner');
+    expect((await request('/api/stations/main/moderators/someone', 'PUT', { role: 'coowner' })).status).toBe(200);
+    expect(setStationModerator).toHaveBeenLastCalledWith(MAIN_STATION_ID, 'someone', 'coowner', user('listener'));
+    expect((await request('/api/stations/main/moderators/someone', 'PUT', { role: 'owner' })).status).toBe(400);
+  });
+
   it('uses distinct signed-in station listeners as the skip-ratio denominator', async () => {
     const listener = user('listener');
     vi.mocked(getSessionUser).mockResolvedValue(listener);
@@ -498,11 +519,11 @@ describe('role authorization', () => {
     vi.mocked(stationRoleOf).mockResolvedValue('owner');
     const path = '/api/stations/main/moderators/radio_user';
 
-    expect((await request(path, 'PUT', { moderator: true })).status).toBe(200);
-    expect(setStationModerator).toHaveBeenCalledWith(MAIN_STATION_ID, 'radio_user', true, user('listener'));
+    expect((await request(path, 'PUT', { role: 'mod' })).status).toBe(200);
+    expect(setStationModerator).toHaveBeenCalledWith(MAIN_STATION_ID, 'radio_user', 'mod', user('listener'));
 
     asStationMod();
-    expect((await request(path, 'PUT', { moderator: true })).status).toBe(403);
+    expect((await request(path, 'PUT', { role: 'mod' })).status).toBe(403);
     expect(setStationModerator).toHaveBeenCalledOnce();
   });
 

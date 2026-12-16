@@ -1,0 +1,1 @@
+ALTER TYPE "public"."station_role" ADD VALUE 'coowner' BEFORE 'mod';

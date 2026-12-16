@@ -211,10 +211,12 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
     setStationOwner(snapshot.station.owner);
     setStationRole(snapshot.myStationRole);
     setSettings(snapshot.settings);
-    if (snapshot.myStationRole !== 'owner') return;
+    // Co-owners run the rules too; only an owner sees and changes who is in charge.
+    const role = snapshot.myStationRole;
+    if (role !== 'owner' && role !== 'coowner') return;
     const [ruleList, moderatorList] = await Promise.all([
       call(`/api/stations/${station}/rules`),
-      call(`/api/stations/${station}/moderators`),
+      role === 'owner' ? call(`/api/stations/${station}/moderators`) : Promise.resolve({ moderators: [] }),
     ]);
     setRules(ruleList.rules);
     setModerators(moderatorList.moderators);
@@ -244,7 +246,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
   // A region list YouTube would not hand over leaves the field as free text
   // rather than blocking the rest of the panel.
   useEffect(() => {
-    if (stationRole !== 'owner') return;
+    if (stationRole !== 'owner' && stationRole !== 'coowner') return;
     void call(`/api/stations/${station}/regions`)
       .then((payload) => setRegions(payload.regions))
       .catch(() => setRegions([]));
@@ -340,7 +342,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
   if (stationRole === null) {
     return (
       <main className="admin admin-centred">
-        <p>Only this station's owner and mods can open this page.</p>
+        <p>Only the people who run this station can open this page.</p>
         <a className="admin-link" href={stationPath(station)}>
           Back to the station
         </a>
@@ -353,6 +355,8 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
   const siteAdmin = me.role === 'admin';
   const main = station === MAIN_STATION_SLUG;
   const modOnly = stationRole === 'mod';
+  // Site admins come back as owners. A co-owner gets the station's tabs without its people.
+  const owner = stationRole === 'owner';
   const tabs = TABS.filter(({ id }) =>
     modOnly ? MOD_TABS.has(id) : (siteAdmin && main) || STATION_TABS.has(id),
   );
@@ -423,11 +427,13 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
       {openTab === 'station' && settings && (
         <SettingsSection settings={settings} regions={regions} busy={busy} act={act} call={call} station={station} />
       )}
-      {openTab === 'station' && <RulesSection rules={rules} busy={busy} act={act} call={call} station={station} />}
       {openTab === 'station' && (
+        <RulesSection rules={rules} canShare={owner} busy={busy} act={act} call={call} station={station} />
+      )}
+      {openTab === 'station' && owner && (
         <SharedRulesSection busy={busy} act={act} call={call} station={station} />
       )}
-      {openTab === 'station' && (
+      {openTab === 'station' && owner && (
         <ModeratorsSection
           moderators={moderators}
           siteAdmin={siteAdmin}
@@ -437,7 +443,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
           station={station}
         />
       )}
-      {openTab === 'station' && !main && stationName && (
+      {openTab === 'station' && owner && !main && stationName && (
         <DeleteStationSection station={station} name={stationName} call={call} />
       )}
 
@@ -573,7 +579,14 @@ function ExportsSection({ apiUrl }: { apiUrl: string }) {
   );
 }
 
-function RulesSection({ rules, station, busy, act, call }: SectionProps & { rules: RuleSummary[] }) {
+function RulesSection({
+  rules,
+  canShare,
+  station,
+  busy,
+  act,
+  call,
+}: SectionProps & { rules: RuleSummary[]; /** Owners decide who else edits a list; co-owners only see its changes. */ canShare: boolean }) {
   const [entries, setEntries] = useState<Record<string, RuleEntrySummary[]>>({});
 
   function moveRule(rule: RuleSummary, destination: MoveDestination) {
@@ -612,6 +625,7 @@ function RulesSection({ rules, station, busy, act, call }: SectionProps & { rule
             <RuleRow
               key={rule.id}
               rule={rule}
+              canShare={canShare}
               busy={busy}
               act={act}
               call={call}
@@ -665,7 +679,7 @@ function PeopleSection({
                 )}
                 {member.role === 'listener' && member.mainStationRole && (
                   <span className="admin-meta">
-                    <Shield size={13} /> main station {member.mainStationRole}
+                    <Shield size={13} /> main station {member.mainStationRole === 'coowner' ? 'co-owner' : member.mainStationRole}
                   </span>
                 )}
                 {member.queuedCount > 0 && (
@@ -2037,6 +2051,7 @@ function ObsSources({ station, busy, act, call }: SectionProps) {
 
 interface RuleRowProps {
   rule: RuleSummary;
+  canShare: boolean;
   station: string;
   busy: boolean;
   act: (work: () => Promise<unknown>, message: string) => Promise<void>;
@@ -2051,6 +2066,7 @@ interface RuleRowProps {
 
 function RuleRow({
   rule,
+  canShare,
   station,
   busy,
   act,
@@ -2199,7 +2215,7 @@ function RuleRow({
           )}
           {rule.enforcement === 'blocklist' && (
             <button type="button" onClick={() => setSharing((open) => !open)}>
-              {sharing ? 'Hide sharing' : 'Sharing'}
+              {canShare ? (sharing ? 'Hide sharing' : 'Sharing') : sharing ? 'Hide changes' : 'Changes'}
             </button>
           )}
           <button
@@ -2253,7 +2269,9 @@ function RuleRow({
         </ul>
       )}
 
-      {sharing && <RuleSharing ruleId={rule.id} busy={busy} act={act} call={call} station={station} />}
+      {sharing && (
+        <RuleSharing ruleId={rule.id} canShare={canShare} busy={busy} act={act} call={call} station={station} />
+      )}
     </li>
   );
 }
@@ -2265,10 +2283,11 @@ function RuleRow({
  */
 function RuleSharing({
   ruleId,
+  canShare,
   busy,
   act,
   call,
-}: SectionProps & { ruleId: string }) {
+}: SectionProps & { ruleId: string; canShare: boolean }) {
   const [editors, setEditors] = useState<RuleEditor[] | null>(null);
   const [changes, setChanges] = useState<RuleChange[] | null>(null);
   const [grantee, setGrantee] = useState('');
@@ -2276,12 +2295,12 @@ function RuleSharing({
 
   const load = useCallback(async () => {
     const [editorList, changeList] = await Promise.all([
-      call(`/api/rules/${ruleId}/editors`),
+      canShare ? call(`/api/rules/${ruleId}/editors`) : Promise.resolve({ editors: [] }),
       call(`/api/rules/${ruleId}/changes`),
     ]);
     setEditors(editorList.editors);
     setChanges(changeList.changes);
-  }, [call, ruleId]);
+  }, [call, ruleId, canShare]);
 
   useEffect(() => {
     void load();
@@ -2300,9 +2319,11 @@ function RuleSharing({
 
   return (
     <div className="admin-sharing">
+      {canShare && (
+        <>
       <h3>Who else can edit this list</h3>
       <p className="admin-help">
-        This station's owner and mods always can. Other stations can follow this rule without
+        This station's owner, co-owners and mods always can. Other stations can follow this rule without
         editing it.
       </p>
       {editors === null ? (
@@ -2316,7 +2337,7 @@ function RuleSharing({
                 {editor.station ? (
                   <>
                     <em>station</em> · {editor.station.name}
-                    <span className="admin-meta">its owner and mods</span>
+                    <span className="admin-meta">its owner, co-owners and mods</span>
                   </>
                 ) : (
                   <>
@@ -2362,6 +2383,8 @@ function RuleSharing({
         </button>
       </form>
 
+        </>
+      )}
       <h3>Changes to the list</h3>
       {changes === null ? (
         <p className="admin-empty">Loading…</p>
@@ -3140,20 +3163,24 @@ function ModeratorsSection({
 }: SectionProps & { moderators: StationModerator[]; siteAdmin: boolean }) {
   const [username, setUsername] = useState('');
 
-  const setModerator = (name: string, moderator: boolean) =>
-    call(`/api/stations/${station}/moderators/${encodeURIComponent(name)}`, 'PUT', { moderator });
+  const setRole = (name: string, role: 'coowner' | 'mod' | null) =>
+    call(`/api/stations/${station}/moderators/${encodeURIComponent(name)}`, 'PUT', { role });
   // Only a site admin decides who owns a station.
   const setOwner = (name: string, owner: boolean) =>
     call(`/api/stations/${station}/owners/${encodeURIComponent(name)}`, 'PUT', { owner });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    add('mod');
+  }
+
+  function add(role: 'coowner' | 'mod') {
     const name = username.trim();
     if (!name) return;
     void act(async () => {
-      await setModerator(name, true);
+      await setRole(name, role);
       setUsername('');
-    }, `${name} now moderates this station.`);
+    }, role === 'mod' ? `${name} now moderates this station.` : `${name} is now a co-owner of this station.`);
   }
 
   function addOwner() {
@@ -3171,8 +3198,9 @@ function ModeratorsSection({
         <Users size={18} /> Moderators
       </h2>
       <p className="admin-help">
-        Moderators can skip, block, hide plays and reorder the queue here, and edit this station's rule
-        lists. Owners can also change the station's settings and its moderators.
+        Moderators can skip, block, hide plays and reorder the queue here, and add to this station's
+        block lists. Co-owners can also change its settings and rules. Only owners choose who is a
+        co-owner or mod, share rules with other stations, or delete the station.
         {siteAdmin && ' As site admin, you decide who owns it.'}
       </p>
       <ul className="admin-list">
@@ -3181,9 +3209,9 @@ function ModeratorsSection({
             <div className="admin-row">
               <div>
                 <strong>{member.username}</strong>
-                {member.role === 'owner' && (
+                {member.role !== 'mod' && (
                   <span className="admin-meta">
-                    <Shield size={13} /> owner
+                    <Shield size={13} /> {member.role === 'owner' ? 'owner' : 'co-owner'}
                   </span>
                 )}
               </div>
@@ -3203,8 +3231,22 @@ function ModeratorsSection({
                   </button>
                 </div>
               )}
-              {member.role === 'mod' && (
+              {member.role !== 'owner' && (
                 <div className="admin-row-actions">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void act(
+                        () => setRole(member.username, member.role === 'mod' ? 'coowner' : 'mod'),
+                        member.role === 'mod'
+                          ? `${member.username} is now a co-owner of this station.`
+                          : `${member.username} is now a mod of this station.`,
+                      )
+                    }
+                  >
+                    {member.role === 'mod' ? 'Make co-owner' : 'Make mod'}
+                  </button>
                   {siteAdmin && (
                     <button
                       type="button"
@@ -3221,8 +3263,8 @@ function ModeratorsSection({
                     disabled={busy}
                     onClick={() =>
                       void act(
-                        () => setModerator(member.username, false),
-                        `${member.username} no longer moderates this station.`,
+                        () => setRole(member.username, null),
+                        `${member.username} no longer helps run this station.`,
                       )
                     }
                   >
@@ -3247,6 +3289,9 @@ function ModeratorsSection({
         </label>
         <button type="submit" disabled={busy || !username.trim()}>
           Add moderator
+        </button>
+        <button type="button" disabled={busy || !username.trim()} onClick={() => add('coowner')}>
+          Add co-owner
         </button>
         {siteAdmin && (
           <button type="button" disabled={busy || !username.trim()} onClick={addOwner}>

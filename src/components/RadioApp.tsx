@@ -167,7 +167,8 @@ export default function RadioApp({ apiUrl, pagePath, posthogKey, posthogHost }: 
     }
   };
 
-  const owner = station?.myStationRole === 'owner';
+  // Owners and co-owners both manage the station's settings and rules.
+  const owner = station?.myStationRole === 'owner' || station?.myStationRole === 'coowner';
   const playing = station?.current ?? null;
 
   // Window mode: the page that opened this tab may control the player: Glorp on

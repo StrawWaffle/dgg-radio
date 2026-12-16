@@ -129,6 +129,7 @@ import {
   withdrawQueuedTracks,
 } from './station';
 import {
+  canEditStation,
   canManageStation,
   canModerateStation,
   createStation,
@@ -461,7 +462,7 @@ export function createApp(dependencies: AppDependencies) {
    * by the station the caller happens to moderate.
    */
   const requireStationRole =
-    (level: 'mod' | 'owner', resolveStation: (context: any) => Promise<string>) =>
+    (level: 'mod' | 'coowner' | 'owner', resolveStation: (context: any) => Promise<string>) =>
     async (context: any, next: () => Promise<void>) => {
       // A route whose station comes from its params signs the caller in first,
       // so a stranger is told to sign in before being told the id is wrong.
@@ -471,10 +472,14 @@ export function createApp(dependencies: AppDependencies) {
       }
       const stationId = await resolveStation(context);
       const role = await stationRoleOf(user, stationId);
-      if (level === 'owner' ? !canManageStation(role) : !canModerateStation(role)) {
+      const allowed =
+        level === 'owner' ? canManageStation(role) : level === 'coowner' ? canEditStation(role) : canModerateStation(role);
+      if (!allowed) {
         return level === 'owner'
           ? context.json(errorBody('STATION_OWNER_REQUIRED', 'Only the station owner can do that.'), 403)
-          : context.json(errorBody('MODERATOR_REQUIRED', 'Only this station\'s mods can do that.'), 403);
+          : level === 'coowner'
+            ? context.json(errorBody('STATION_COOWNER_REQUIRED', "Only this station's owner and co-owners can do that."), 403)
+            : context.json(errorBody('MODERATOR_REQUIRED', "Only this station's mods can do that."), 403);
       }
       context.set('user', user);
       context.set('stationId', stationId);
@@ -524,6 +529,7 @@ export function createApp(dependencies: AppDependencies) {
   };
   const requireStationModerator = requireStationRole('mod', slugStation);
   const requireStationOwner = requireStationRole('owner', slugStation);
+  const requireStationCoowner = requireStationRole('coowner', slugStation);
 
   app.onError((error, context) => {
     if (
@@ -1253,7 +1259,7 @@ export function createApp(dependencies: AppDependencies) {
       '/api/queue/:id/remove',
       requireUser,
       zValidator('param', idParamSchema),
-      requireStationRole('owner', itemStation),
+      requireStationRole('coowner', itemStation),
       zValidator('json', removeQueueItemSchema),
       async (context) => {
         const { id } = context.req.valid('param');
@@ -1348,7 +1354,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .patch(
       '/api/stations/:slug/settings',
-      requireStationOwner,
+      requireStationCoowner,
       zValidator('json', stationSettingsSchema),
       async (context) => {
         const patch = context.req.valid('json');
@@ -1400,7 +1406,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .post(
       '/api/stations/:slug/rules',
-      requireStationOwner,
+      requireStationCoowner,
       zValidator('json', ruleSchema),
       async (context) => {
         const id = await createRule(
@@ -1415,7 +1421,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .patch(
       '/api/stations/:slug/rules/order',
-      requireStationOwner,
+      requireStationCoowner,
       zValidator('json', reorderSchema),
       async (context) => {
         await reorderRules(context.get('stationId'), context.req.valid('json').orderedIds);
@@ -1427,7 +1433,7 @@ export function createApp(dependencies: AppDependencies) {
       '/api/rules/:id',
       requireUser,
       zValidator('param', idParamSchema),
-      requireStationRole('owner', ruleStation),
+      requireStationRole('coowner', ruleStation),
       zValidator('json', ruleUpdateSchema),
       async (context) => {
         await updateRule(context.req.valid('param').id, context.req.valid('json'));
@@ -1440,7 +1446,7 @@ export function createApp(dependencies: AppDependencies) {
       '/api/rules/:id',
       requireUser,
       zValidator('param', idParamSchema),
-      requireStationRole('owner', ruleStation),
+      requireStationRole('coowner', ruleStation),
       async (context) => {
         await deleteRule(context.req.valid('param').id);
         dependencies.onStationChanged();
@@ -1472,7 +1478,7 @@ export function createApp(dependencies: AppDependencies) {
       '/api/rules/changes/:id/revert',
       requireUser,
       zValidator('param', idParamSchema),
-      requireStationRole('owner', changeStation),
+      requireStationRole('coowner', changeStation),
       async (context) => {
         await revertRuleChange(context.req.valid('param').id, context.get('user'));
         captureServerEvent(context.get('user').id, 'rule_change_reverted');
@@ -1619,18 +1625,18 @@ export function createApp(dependencies: AppDependencies) {
         storage: await getStorageSnapshot(),
       }),
     )
-    .get('/api/stations/:slug/stream-watch', requireStationOwner, async (context) =>
+    .get('/api/stations/:slug/stream-watch', requireStationCoowner, async (context) =>
       context.json(await watchTracker.status(context.get('stationId'))),
     )
     // An owner's saved overlay look. It belongs to them rather than to the
     // station: the overlay's URL names the station, and the look travels with them.
-    .get('/api/stations/:slug/watcher-embed', requireStationOwner, async (context) => {
+    .get('/api/stations/:slug/watcher-embed', requireStationCoowner, async (context) => {
       context.header('Cache-Control', 'no-store, max-age=0');
       return context.json(await getOrCreateWatcherEmbedSettings(context.get('user').id));
     })
     .patch(
       '/api/stations/:slug/watcher-embed',
-      requireStationOwner,
+      requireStationCoowner,
       zValidator('json', watcherEmbedSchema),
       async (context) => {
         const patch = context.req.valid('json');
@@ -1643,7 +1649,7 @@ export function createApp(dependencies: AppDependencies) {
     )
     .patch(
       '/api/stations/:slug/stream-watch',
-      requireStationOwner,
+      requireStationCoowner,
       zValidator('json', streamWatchSchema),
       async (context) => {
         const settings = await updateStreamWatchSettings(
@@ -1659,7 +1665,7 @@ export function createApp(dependencies: AppDependencies) {
         return context.json(await watchTracker.status(context.get('stationId')));
       },
     )
-    .get('/api/stations/:slug/regions', requireStationOwner, async (context) =>
+    .get('/api/stations/:slug/regions', requireStationCoowner, async (context) =>
       context.json({ regions: await listPlaybackRegions() }),
     )
     .get('/api/admins', requireAdmin, async (context) => context.json({ admins: await listAdmins() }))
@@ -1736,7 +1742,7 @@ export function createApp(dependencies: AppDependencies) {
         await setStationModerator(
           context.get('stationId'),
           context.req.valid('param').username,
-          context.req.valid('json').moderator,
+          context.req.valid('json').role,
           context.get('user'),
         );
         captureServerEvent(context.get('user').id, 'station_moderator_changed');
