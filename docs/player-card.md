@@ -9,7 +9,8 @@ snooze, Skip my song, by window-mode messages; see
 [listen-embed.md](listen-embed.md#window-mode-controlling-the-station-page-from-the-tab-that-opened-it)).
 
 The Queue panel has the Glorp app's three tabs: Up next (the room's queue),
-Your queue (the search, joining or leaving the rotation, your tracks) and
+Your queue (the search, joining or leaving the rotation, your tracks, each
+moved to the top, up or down with `PATCH /api/queue/order`, or withdrawn) and
 Played before (DGG Radio's public `GET /api/history`, 20 a page with "Older",
 asked for only while that tab shows and again when the track on air changes;
 the track on air is left out, and each row can be added again). The tab last

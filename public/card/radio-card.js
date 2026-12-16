@@ -420,6 +420,10 @@ var DggRadioCard = (function () {
     x: [
       "............", "............", "..##....##..", "...##..##...", "....####....", ".....##.....",
       "....####....", "...##..##...", "..##....##..", "............", "............", "............"],
+    // Moving a track in your queue: to the top (an arrow under a bar), and one place up or down.
+    top: [
+      "............", "..########..", "............", ".....##.....", "....####....", "...######...",
+      "..##.##.##..", ".....##.....", ".....##.....", ".....##.....", ".....##.....", "............"],
     grip: [
       "............", "............", "....#..#....", "............", "............", "....#..#....",
       "............", "............", "....#..#....", "............", "............", "............"],
@@ -437,6 +441,7 @@ var DggRadioCard = (function () {
       "#...#......#...#", ".#...#....#...#.", "..#....##....#..", ".......##.......", "......#..#......", "......#..#......",
       ".....######.....", ".....#....#.....", "....#......#....", "....#......#...."],
   };
+  RADIO_PIXELS.chevronUp = radioTurn(RADIO_PIXELS.chevron);
   /** An icon's squares as one SVG path: a run of lit pixels in a row is one rectangle. */
   function radioPixelPath(rows) {
     var d = "";
@@ -2004,11 +2009,21 @@ var DggRadioCard = (function () {
         yours.appendChild(el("p", {}, ["Nothing of yours plays until you join. ", join]));
       }
       if (!mine.length) yours.appendChild(el("p", { text: "Nothing waiting. Add a link or search above." }));
-      mine.forEach(function (item) {
+      mine.forEach(function (item, i) {
+        // The top one plays first on your turn: move one there, or a place up or down.
+        var moves = [
+          ["top", "Move to top", "Move " + item.media.title + " to the top of your queue", 0, i === 0],
+          ["chevronUp", "Move up", "Move " + item.media.title + " up", i - 1, i === 0],
+          ["chevron", "Move down", "Move " + item.media.title + " down", i + 1, i === mine.length - 1],
+        ].map(function (m) {
+          var b = el("button", { type: "button", "class": "dgr-icon", title: m[1], "aria-label": m[2], onclick: function () { radioMove(item, m[3]); } }, [radioIcon(m[0])]);
+          b.disabled = radio.busy || m[4];
+          return b;
+        });
         var w = el("button", { type: "button", "class": "dgr-icon", title: "Withdraw", "aria-label": "Withdraw " + item.media.title,
           onclick: function () { radioWithdraw(item); } }, [radioIcon("x")]);
         w.disabled = radio.busy;
-        yours.appendChild(radioTrackRow(item, w));
+        yours.appendChild(radioTrackRow(item, moves.concat(w)));
       });
     }
 
@@ -2111,6 +2126,13 @@ var DggRadioCard = (function () {
       if (code === "QUEUED_ELSEWHERE") radioPanelSay([radioErrorText(a) + " ", el("a", { href: radioStationUrl(r.slug), target: "_blank", rel: "noopener", text: "Move them on DGG Radio" })]);
       else radioPanelSay(radioErrorText(a));
       return false;
+    });
+  }
+  /** One of your tracks to place [to], counted from the top of the rest of your queue. */
+  function radioMove(item, to) {
+    if (radio.busy) return;
+    radioWrite("PATCH", "/api/queue/order", { ids: [item.id], to: Math.max(0, to) }).then(function (a) {
+      if (radio && !radioOk(a)) radioPanelSay(radioErrorText(a));
     });
   }
   function radioWithdraw(item) {

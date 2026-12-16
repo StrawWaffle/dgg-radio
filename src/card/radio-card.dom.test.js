@@ -314,6 +314,34 @@ test("QUEUE can be shown by the page: openQueue true keeps it closed here; the Q
   assert.deepStrictEqual(closed, [1]);
 });
 
+test('your queue: move a track to the top, up or down, through the order route', async () => {
+  const row = (id, title) => ({ id, away: false, requestedBy: ME, media: { id: `m-${id}`, title, artist: '', durationSeconds: 100, provider: 'youtube' } });
+  const server = api({
+    'GET /api/stations/main': snapshot(ME, { myQueue: [row('a', 'First'), row('b', 'Second'), row('c', 'Third')] }),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'PATCH /api/queue/order': { ok: true },
+  });
+  const card = Card.start({ request: server.request });
+  await settle();
+  card.card.querySelector('.dgr-queue').click();
+  const panel = card.panel;
+  panel.querySelector('#dgr-tab-mine').click();
+  const button = (label) => panel.querySelector(`.dgr-yours button[aria-label="${label}"]`);
+  assert(button('Move First up').disabled, 'the top one cannot go up');
+  assert(button('Move First to the top of your queue').disabled);
+  assert(button('Move Third down').disabled, 'the last one cannot go down');
+  const orders = () => server.calls.filter((c) => c[0] === 'PATCH').map((c) => c[2]);
+  button('Move Third to the top of your queue').click();
+  await settle();
+  button('Move Second up').click();
+  await settle();
+  button('Move First down').click();
+  await settle();
+  assert.deepStrictEqual(orders(), [{ ids: ['c'], to: 0 }, { ids: ['b'], to: 0 }, { ids: ['a'], to: 1 }]);
+});
+
 test("the room's queue: the next track under the display, your place, the three tabs as the Glorp app's, kept", async () => {
   const kept = {};
   const prefs = { get: (k) => kept[k], set: (k, v) => { kept[k] = v; } };
