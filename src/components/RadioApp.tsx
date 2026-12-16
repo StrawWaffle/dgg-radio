@@ -29,6 +29,22 @@ import { useStationLayout, VIDEO_SIZES, type StationLayout } from './useStationL
 import { routeFor, type AppRoute } from '../client/routes';
 import './RadioStation.css';
 
+// A page open from before a deploy asking for a page's code that's gone (the site keeps one build
+// back): load the page again, once a minute at most, rather than leave it broken. In the browser only.
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const last = Number(sessionStorage.getItem('radio:stale-reload'));
+      if (last && Date.now() - last < 60_000) return;
+      sessionStorage.setItem('radio:stale-reload', String(Date.now()));
+    } catch {
+      return;
+    }
+    event.preventDefault();
+    location.reload();
+  });
+}
+
 // The station page comes with the app; every other page loads when it is
 // first opened, so the station doesn't wait on code it never shows.
 // Each page takes its own props; the switch in AppView gives the right ones.
