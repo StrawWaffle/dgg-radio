@@ -166,7 +166,8 @@ function PlayingEmbed({
         <span className="embed-playing-artist">{current.media.artist}</span>
         <span className="embed-playing-meta">
           {current.requestedBy ? `Requested by ${current.requestedBy.username}` : 'Requester hidden'}
-          {' · '}
+        </span>
+        <span className="embed-playing-meta">
           <VoteCount kind="up" value={current.upvotes} />
           {' · '}
           <VoteCount kind="down" value={current.downvotes} />

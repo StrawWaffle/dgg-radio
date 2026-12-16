@@ -117,12 +117,14 @@
   line-height: 1.15;
 }
 
+/* Tighter than the artist line: requester, votes and time are three lines and
+   the progress bar must still fit in a 240 px tall source. */
 .embed-playing-meta,
 .embed-playing-copy time {
-  margin-top: clamp(3px, 0.4vw, 6px);
+  margin-top: clamp(2px, 0.3vw, 4px);
   color: #c0c1c5;
   font-size: calc(clamp(18px, 2.2vw, 30px) * var(--embed-meta-scale, 1));
-  line-height: 1.15;
+  line-height: 1.05;
 }
 
 .embed-vote {
