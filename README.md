@@ -100,7 +100,7 @@ One thing to know before doing that: Docker publishes its ports through WSL's mi
 
 ### Signing in locally
 
-destiny.gg allows one application per account and has no test applications, so there is no second client to point a local station at, and the one that exists has the deployed site as its registered redirect. `npm run stack:test` starts a stand-in for Destiny's OAuth endpoints instead, `dev/dgg-oauth`, and the station signs in against that.
+destiny.gg allows one application per account and has no test applications, so there is no second client to point a local station at, and the one that exists has the deployed site as its registered redirect. `npm run stack:test` starts a stand-in for Destiny's OAuth endpoints instead, `dev/dgg-oauth`, and the station signs in against that. It's the shared [dgg-oauth-standin](https://github.com/StrawWaffle/dgg-oauth-standin) repo, checked out as a git submodule: run `git submodule update --init` after cloning.
 
 It is a replacement, not a bypass. The station's own OAuth code runs unchanged, and the stand-in verifies the secret-bound code challenge the way the archived PHP does, so a login that works here has been through every step but Destiny's own account check. **Sign in with Destiny** lands on a form asking for a username, an optional Destiny user id, the features that decide flair colour and team, and the roles to store on the account.
 
