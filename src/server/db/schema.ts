@@ -370,6 +370,12 @@ export const queueItems = pgTable(
     skippedBy: skipKind('skipped_by'),
     /** The requester or moderator who skipped it; null for a vote. */
     skippedByUserId: uuid('skipped_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * Set when a moderator took a finished play out of the history after the fact.
+     * The row keeps its status, so unhiding gives back exactly what was there; who
+     * hid it and why are in `moderation_actions`. A hidden play counts nowhere.
+     */
+    hiddenAt: timestamp('hidden_at', { withTimezone: true }),
   },
   (table) => [
     index('queue_items_status_requested_index').on(table.status, table.requestedAt),
@@ -796,10 +802,19 @@ export const moderationActions = pgTable(
     /** Null once the track's station is deleted; `details` still says what it was. */
     queueItemId: uuid('queue_item_id').references(() => queueItems.id, { onDelete: 'set null' }),
     mediaId: uuid('media_id').references(() => media.id),
+    /**
+     * The station the action was taken in, so its own mods can read its part of
+     * the log. Null for site-wide actions (clearing someone's queue, the QueUp
+     * archive) and once the station is deleted.
+     */
+    stationId: uuid('station_id').references(() => stations.id, { onDelete: 'set null' }),
     details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('moderation_actions_created_at_index').on(table.createdAt)],
+  (table) => [
+    index('moderation_actions_created_at_index').on(table.createdAt),
+    index('moderation_actions_station_index').on(table.stationId, table.createdAt),
+  ],
 );
 
 /**
@@ -878,6 +893,8 @@ export const legacyPlays = pgTable(
     upvotes: integer('upvotes').notNull().default(0),
     downvotes: integer('downvotes').notNull().default(0),
     skipped: boolean('skipped').notNull().default(false),
+    /** Set when an admin took this play out of the archive; the row stays, so it can come back. */
+    hiddenAt: timestamp('hidden_at', { withTimezone: true }),
   },
   // The history page reads this newest first; a btree scans backwards for that.
   // A track's archived plays, for its page, its artist's, genres and adding one again.

@@ -1,4 +1,4 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
 import type {
   ArchiveStats,
   HistoryQuery,
@@ -140,7 +140,8 @@ export async function getLegacyStats(
   period: StatsPeriod = ALL_TIME,
   db: Database = getDatabase(),
 ): Promise<LegacyStats> {
-  const within = withinPeriod(legacyPlays.playedAt, period);
+  // A play an admin hid counts nowhere, the same as a station's own.
+  const within = and(withinPeriod(legacyPlays.playedAt, period), isNull(legacyPlays.hiddenAt));
   const [tracks, jammers, [totals]] = await Promise.all([
     db
       .select({
@@ -223,6 +224,7 @@ export async function listLegacyHistory(
   // The archive has no artist column -- QueUp never stored one -- so the title
   // and whoever requested it are everything there is to search.
   const matching = and(
+    isNull(legacyPlays.hiddenAt),
     search
       ? or(
           ilike(legacyPlays.title, likePattern(search)),

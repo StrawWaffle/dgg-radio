@@ -1,5 +1,6 @@
 import { useToast } from './Toasts';
-import { addedMessage, useTunedStation, type TunedStation } from './useTunedStation';
+import { addedMessage, canModerate, useTunedStation, type TunedStation } from './useTunedStation';
+import { PlayModerationButtons } from './PlayModeration';
 import { ArrowUpToLine, ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { DEFAULT_EMOTE } from '../shared/contracts';
@@ -157,6 +158,7 @@ function HistoryTable({
   onSelectGenre,
   showStation = false,
   empty = 'No tracks have played yet.',
+  moderation,
 }: {
   entries: HistoryEntry[];
   showRequester: boolean;
@@ -170,6 +172,8 @@ function HistoryTable({
   onSelectGenre?: (genre: string) => void;
   /** An empty list means something different once a search has narrowed it. */
   empty?: string;
+  /** Hide and Block on the rows of stations the viewer moderates. */
+  moderation?: { apiUrl: string; tuned: TunedStation; onChanged: () => void };
 }) {
   if (entries.length === 0) return <p className="community-empty">{empty}</p>;
 
@@ -222,6 +226,21 @@ function HistoryTable({
                             />
                           )}
                         </>
+                      )}
+                      {moderation && canModerate(moderation.tuned, entry.station.slug) && (
+                        <PlayModerationButtons
+                          apiUrl={moderation.apiUrl}
+                          play={{
+                            kind: 'station',
+                            id: entry.id,
+                            title: entry.media.title,
+                            artist: entry.media.artist,
+                            station: entry.station,
+                          }}
+                          onChanged={(hidden) => {
+                            if (hidden !== 'none') moderation.onChanged();
+                          }}
+                        />
                       )}
                     </span>
                     <span>
@@ -382,8 +401,18 @@ function ConnectedSites({ apiUrl }: { apiUrl: string }) {
   );
 }
 
-function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string }) {
+function ProfileView({
+  profile,
+  apiUrl,
+  onChanged,
+}: {
+  profile: UserProfile;
+  apiUrl: string;
+  /** A moderator hid one of these plays: read the profile again. */
+  onChanged: () => void;
+}) {
   const { stats } = profile;
+  const tuned = useTunedStation(apiUrl);
   const library = usePlaylistLibrary(apiUrl, profile.history.map(({ media }) => media.id));
   return (
     <>
@@ -422,6 +451,7 @@ function ProfileView({ profile, apiUrl }: { profile: UserProfile; apiUrl: string
           showRequester={false}
           showStation={new Set(profile.history.map((entry) => entry.station.slug)).size > 1}
           library={library}
+          moderation={{ apiUrl, tuned, onChanged }}
         />
       </section>
       {profile.isSelf && <ConnectedSites apiUrl={apiUrl} />}
@@ -1119,6 +1149,8 @@ interface HistoryFeed<Entry> {
   error: string | null;
   /** Rewrites what is on screen without re-reading the page it came from. */
   update: (change: (entries: Entry[]) => Entry[]) => void;
+  /** Reads the same page again, after a moderator took plays out of it. */
+  reload: () => void;
 }
 
 interface FeedPage<Entry> {
@@ -1146,6 +1178,7 @@ function useHistoryFeed<Entry>(
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     // Nothing is worth fetching until the address bar has been read, or the
@@ -1176,9 +1209,16 @@ function useHistoryFeed<Entry>(
     return () => {
       cancelled = true;
     };
-  }, [apiUrl, path, search, genre, page, unreadable, ready, station]);
+  }, [apiUrl, path, search, genre, page, unreadable, ready, station, reloads]);
 
-  return { entries, total, loading, error, update: (change) => setEntries(change) };
+  return {
+    entries,
+    total,
+    loading,
+    error,
+    update: (change) => setEntries(change),
+    reload: () => setReloads((count) => count + 1),
+  };
 }
 
 /**
@@ -1276,7 +1316,10 @@ function LegacyHistory({
   queueing,
   onSelectGenre,
   empty,
+  moderation,
 }: {
+  /** Set for a site admin, who can hide an archived play. */
+  moderation?: { apiUrl: string };
   archive: HistoryFeed<LegacyPlay>;
   library: PlaylistLibraryController;
   onQueue: (entry: LegacyPlay, next: boolean) => void;
@@ -1345,6 +1388,13 @@ function LegacyHistory({
                               onQueue={(next) => onQueue(entry, next)}
                             />
                           </>
+                        )}
+                        {moderation && (
+                          <PlayModerationButtons
+                            apiUrl={moderation.apiUrl}
+                            play={{ kind: 'archive', id: entry.id, title: entry.title }}
+                            onChanged={archive.reload}
+                          />
                         )}
                       </span>
                       <span>
@@ -1557,6 +1607,7 @@ function HistoryView({ apiUrl }: { apiUrl: string }) {
               library={library}
               queueing={queueing}
               onSelectGenre={(genre) => go({ genre })}
+              moderation={{ apiUrl, tuned, onChanged: history.reload }}
               empty={narrowed ? `No track ${shown === null ? 'any station' : shownName ?? 'this station'} has played matches that.` : undefined}
               onQueue={(entry, next) =>
                 void queue(entry.id, entry.media.title, next, {
@@ -1756,6 +1807,7 @@ function ArchiveView({ apiUrl }: { apiUrl: string }) {
               <LegacyHistory
                 archive={history}
                 library={library}
+                moderation={tuned.admin ? { apiUrl } : undefined}
                 queueing={queueing}
                 onSelectGenre={(genre) => go({ genre })}
                 empty={narrowed ? 'No archived play matches that.' : 'Nothing has been imported from QueUp.'}
@@ -1809,6 +1861,7 @@ function ArchiveView({ apiUrl }: { apiUrl: string }) {
 export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
   const [data, setData] = useState<UserProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     // History and stats read themselves: each has filters of its own that
@@ -1841,7 +1894,7 @@ export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
     };
     void load();
     return () => { cancelled = true; };
-  }, [apiUrl, view]);
+  }, [apiUrl, view, reloads]);
 
   return (
     <div className="community-app">
@@ -1857,7 +1910,11 @@ export default function CommunityPage({ apiUrl, view }: CommunityPageProps) {
         ) : !data ? (
           <p className="community-loading">Loading...</p>
         ) : (
-          <ProfileView profile={data as UserProfile} apiUrl={apiUrl} />
+          <ProfileView
+            profile={data as UserProfile}
+            apiUrl={apiUrl}
+            onChanged={() => setReloads((count) => count + 1)}
+          />
         )}
       </main>
       <footer className="community-footer">

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   blockByUrlSchema,
   blockMediaSchema,
+  hidePlaySchema,
   clearQueueSchema,
   playlistSchema,
   personalPlaylistSchema,
@@ -117,6 +118,7 @@ import {
   removeQueuedTrack,
   stationOfQueueItem,
   StationError,
+  blockRulesFor,
   skipCurrentTrack,
   skipOwnTrack,
   toStationUser,
@@ -133,6 +135,7 @@ import {
   findStationIdBySlug,
   stationRevisionBySlug,
   listStationModerators,
+  listStationStaff,
   listStations,
   deleteStation,
   StationAccessError,
@@ -160,7 +163,13 @@ import {
   renamePlaylist,
   movePlaylistTracks,
 } from './playlists';
-import { getModerationLog } from './moderation';
+import {
+  getModerationLog,
+  hideArchivePlay,
+  hidePlay,
+  stationOfModerationEntry,
+  unhidePlays,
+} from './moderation';
 import { limitPerAddress, limitPerUser } from './rate-limit';
 import { listenersView } from './presence';
 import { APP_NAMES, appSite } from '../shared/apps';
@@ -697,7 +706,7 @@ export function createApp(dependencies: AppDependencies) {
       return context.json({
         me: toStationUser(user),
         listenerCount: dependencies.listenerCount(),
-        stations: user ? await stationAccessOf(user) : { owned: [], canCreate: false },
+        stations: user ? await stationAccessOf(user) : { owned: [], canCreate: false, moderated: [] },
         tunedStation: user ? await tunedStationOf(user) : null,
         inQueue: user ? await isInQueue(user.id) : false,
       });
@@ -1269,6 +1278,32 @@ export function createApp(dependencies: AppDependencies) {
         return context.json({ ok: true });
       },
     )
+    // A finished play taken out of the history after the fact, by the mods of
+    // the station it played on. Undone from the mod log.
+    .post(
+      '/api/queue/:id/hide',
+      requireUser,
+      zValidator('param', idParamSchema),
+      requireStationRole('mod', itemStation),
+      zValidator('json', hidePlaySchema),
+      async (context) => {
+        await hidePlay(context.req.valid('param').id, context.req.valid('json').reason, context.get('user'));
+        captureServerEvent(context.get('user').id, 'play_hidden');
+        dependencies.onStationChanged(context.get('stationId'));
+        return context.json({ ok: true });
+      },
+    )
+    .post(
+      '/api/history/legacy/:sourceId/hide',
+      requireAdmin,
+      zValidator('param', legacySourceParamSchema),
+      zValidator('json', hidePlaySchema),
+      async (context) => {
+        await hideArchivePlay(context.req.valid('param').sourceId, context.req.valid('json').reason, context.get('user'));
+        captureServerEvent(context.get('user').id, 'archive_play_hidden');
+        return context.json({ ok: true });
+      },
+    )
     .post(
       '/api/queue/:id/block',
       requireUser,
@@ -1552,6 +1587,28 @@ export function createApp(dependencies: AppDependencies) {
       },
     )
     .get('/api/moderation', requireAdmin, async (context) => context.json(await getModerationLog()))
+    // Undoing a hide: one station's mods for that station's entries, admins for
+    // the rest (the QueUp archive has no station).
+    .post(
+      '/api/moderation/:id/unhide',
+      requireUser,
+      zValidator('param', idParamSchema),
+      async (context, next) => {
+        const stationId = await stationOfModerationEntry(context.req.valid('param').id);
+        if (stationId !== null) return requireStationRole('mod', async () => stationId)(context, next);
+        if (context.get('user').role !== 'admin') {
+          return context.json(errorBody('ADMIN_REQUIRED', 'Only admins can do that.'), 403);
+        }
+        await next();
+      },
+      async (context) => {
+        const restored = await unhidePlays(context.req.valid('param').id, context.get('user'));
+        captureServerEvent(context.get('user').id, 'plays_unhidden', { restored });
+        const stationId: string | undefined = context.get('stationId');
+        if (stationId) dependencies.onStationChanged(stationId);
+        return context.json({ restored });
+      },
+    )
     // Provider lookups against YouTube's daily budget, for the admin page's quota monitor.
     .get('/api/quota', requireAdmin, async (context) => context.json(await lookupQuotaReport()))
     .get('/api/operations', requireAdmin, async (context) =>
@@ -1632,6 +1689,18 @@ export function createApp(dependencies: AppDependencies) {
         captureServerEvent(context.get('user').id, 'station_creator_changed');
         return context.json({ ok: true });
       },
+    )
+    // Public: who a listener can message about this station.
+    .get('/api/stations/:slug/staff', inStation, async (context) =>
+      context.json({ staff: await listStationStaff(context.get('stationId')) }),
+    )
+    // The station's part of the mod log, for its own mods.
+    .get('/api/stations/:slug/moderation', requireStationModerator, async (context) =>
+      context.json(await getModerationLog(100, undefined, context.get('stationId'))),
+    )
+    // The blocklists the caller can block under here, for blocking from the history.
+    .get('/api/stations/:slug/block-rules', requireStationModerator, async (context) =>
+      context.json({ rules: await blockRulesFor(context.get('user'), context.get('stationId')) }),
     )
     .get('/api/stations/:slug/moderators', requireStationOwner, async (context) =>
       context.json({ moderators: await listStationModerators(context.get('stationId')) }),

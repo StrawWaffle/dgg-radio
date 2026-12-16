@@ -6,6 +6,7 @@ import {
   gte,
   inArray,
   isNotNull,
+  isNull,
   lte,
   ne,
   or,
@@ -192,7 +193,7 @@ export async function listStationIds(db: Database = getDatabase()): Promise<stri
   return rows.map(({ stationId }) => stationId);
 }
 
-async function bumpRevision(stationId: string, db: Executor): Promise<void> {
+export async function bumpRevision(stationId: string, db: Executor): Promise<void> {
   await db
     .update(stationState)
     .set({ revision: sql`${stationState.revision} + 1`, updatedAt: new Date() })
@@ -1074,6 +1075,7 @@ export async function setOnAir(
     await transaction.insert(moderationActions).values({
       actorUserId: moderator.id,
       action: onAir ? 'go_on_air' : 'go_off_air',
+      stationId,
       details: { stationId },
     });
   });
@@ -1440,6 +1442,7 @@ export async function kickFromQueue(
       actorUserId: moderator.id,
       action: 'kick_from_queue',
       queueItemId,
+      stationId: item.stationId,
       details: { reason, userId: item.userId, stationId: item.stationId },
     });
     await bumpRevision(item.stationId, transaction);
@@ -1782,6 +1785,7 @@ export async function reorderStationQueue(
     await transaction.insert(moderationActions).values({
       actorUserId: moderator.id,
       action: 'reorder_station_queue',
+      stationId,
       details: { orderedIds },
     });
     await bumpRevision(stationId, transaction);
@@ -1827,6 +1831,7 @@ export async function skipCurrentTrack(
     actorUserId: moderator.id,
     action: 'skip',
     queueItemId: state.currentQueueItemId,
+    stationId,
     details: { reason },
   });
   await advanceCurrentTrack(stationId, { skippedBy: 'moderator', userId: moderator.id }, reason, state.currentQueueItemId, db);
@@ -1888,6 +1893,7 @@ export async function removeQueuedTrack(
     actorUserId: admin.id,
     action: 'remove',
     queueItemId,
+    stationId: removed.stationId,
     details: { reason },
   });
   await bumpRevision(removed.stationId, db);
@@ -2011,7 +2017,7 @@ interface BlockTarget {
 async function applyBlock(
   stationId: string,
   target: BlockTarget,
-  options: { ruleIds: string[]; note?: string | null },
+  options: { ruleIds: string[]; note?: string | null; hidePlays?: boolean },
   moderator: AuthenticatedUser,
   db: Database,
 ): Promise<{ removed: number }> {
@@ -2068,12 +2074,35 @@ async function applyBlock(
     if (id !== stationId) await bumpRevision(id, db);
   }
 
+  // What already played here, taken out of the history with it when asked. Only
+  // this station's: the moderator answers for this one, even when the rule is
+  // enforced elsewhere too. The ids go in the log so the hide can be undone.
+  const hidden = options.hidePlays
+    ? await db
+        .update(queueItems)
+        .set({ hiddenAt: new Date() })
+        .where(
+          and(
+            eq(queueItems.stationId, stationId),
+            inArray(queueItems.status, ['played', 'skipped']),
+            isNull(queueItems.hiddenAt),
+            inArray(queueItems.mediaId, db.select({ id: media.id }).from(media).where(covered)),
+          ),
+        )
+        .returning({ id: queueItems.id })
+    : [];
+
   await db.insert(moderationActions).values({
     actorUserId: moderator.id,
     action: blockingArtist ? 'block_artist' : 'block_track',
     queueItemId: target.queueItemId ?? null,
+    stationId,
     mediaId: target.mediaId ?? null,
-    details: { ruleIds: options.ruleIds, note: options.note ?? null },
+    details: {
+      ruleIds: options.ruleIds,
+      note: options.note ?? null,
+      ...(hidden.length > 0 ? { hiddenPlayIds: hidden.map(({ id }) => id) } : {}),
+    },
   });
 
   return { removed: doomed.length };
@@ -2081,7 +2110,7 @@ async function applyBlock(
 
 export async function blockQueueItemMedia(
   queueItemId: string,
-  options: { ruleIds: string[]; entryType: 'track' | 'artist'; note?: string | null },
+  options: { ruleIds: string[]; entryType: 'track' | 'artist'; note?: string | null; hidePlays?: boolean },
   moderator: AuthenticatedUser,
   db: Database = getDatabase(),
 ): Promise<void> {
@@ -2258,6 +2287,7 @@ export async function updateStationSettings(
   await db.insert(moderationActions).values({
     actorUserId: admin.id,
     action: 'update_settings',
+    stationId,
     details: link === undefined ? patch : { ...patch, headerLink: link },
   });
   await bumpRevision(stationId, db);
@@ -2433,7 +2463,9 @@ export async function previousTrack(stationId: string, db: Database = getDatabas
     .from(queueItems)
     .innerJoin(media, eq(queueItems.mediaId, media.id))
     .leftJoin(users, eq(users.id, queueItems.skippedByUserId))
-    .where(and(eq(queueItems.stationId, stationId), inArray(queueItems.status, ['played', 'skipped'])))
+    .where(
+      and(eq(queueItems.stationId, stationId), inArray(queueItems.status, ['played', 'skipped']), isNull(queueItems.hiddenAt)),
+    )
     .orderBy(sql`${queueItems.finishedAt} desc nulls last`)
     .limit(1);
   if (!row || !row.finishedAt) return null;
@@ -2449,6 +2481,20 @@ export async function previousTrack(stationId: string, db: Database = getDatabas
 }
 
 /** The rules here that someone who moderates this station may block under. */
+/**
+ * The blocklists a moderator can block something under in one station, for a
+ * page outside the station (the history) that has no snapshot to read them from.
+ */
+export async function blockRulesFor(
+  me: AuthenticatedUser,
+  stationId: string,
+  db: Database = getDatabase(),
+): Promise<PublicRule[]> {
+  const rules = await listActiveRules(stationId, db);
+  const editable = new Set(await editableRules(me, rules, db));
+  return rules.filter((rule) => editable.has(rule.id));
+}
+
 async function editableRules(
   me: AuthenticatedUser | null,
   rules: PublicRule[],

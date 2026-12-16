@@ -421,6 +421,33 @@
   color: var(--text);
 }
 
+/* The mod log is a page of its own, so a link, sized like the buttons beside it. */
+.mod-bar a {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.mod-bar a:hover {
+  color: var(--text);
+}
+
+.staff-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-role {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .request-section,
 .stats-section,
 .rules-section {

@@ -9,6 +9,15 @@ export interface TunedStation {
   inQueue: boolean;
   /** Whether the site has answered: until then `station` is only the main one by default. */
   known: boolean;
+  /** A site admin, who moderates every station and the QueUp archive. */
+  admin: boolean;
+  /** The slugs of the stations the listener moderates or owns. */
+  moderated: string[];
+}
+
+/** Whether the listener may hide or block plays from this station. */
+export function canModerate(tuned: TunedStation, stationSlug: string): boolean {
+  return tuned.admin || tuned.moderated.includes(stationSlug);
 }
 
 /**
@@ -17,7 +26,13 @@ export interface TunedStation {
  * The main station until it is known, and for anybody signed out.
  */
 export function useTunedStation(apiUrl: string): TunedStation {
-  const [tuned, setTuned] = useState<TunedStation>({ station: MAIN, inQueue: false, known: false });
+  const [tuned, setTuned] = useState<TunedStation>({
+    station: MAIN,
+    inQueue: false,
+    known: false,
+    admin: false,
+    moderated: [],
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -25,10 +40,14 @@ export function useTunedStation(apiUrl: string): TunedStation {
       .then((response) => (response.ok ? response.json() : null))
       .then((session: SessionSnapshot | null) => {
         if (cancelled) return;
-        setTuned(
+        const rights = {
+          admin: session?.me?.role === 'admin',
+          moderated: session?.stations.moderated.map(({ slug }) => slug) ?? [],
+        };
+        setTuned((current) =>
           session?.tunedStation
-            ? { station: session.tunedStation, inQueue: session.inQueue, known: true }
-            : (current) => ({ ...current, known: true }),
+            ? { station: session.tunedStation, inQueue: session.inQueue, known: true, ...rights }
+            : { ...current, known: true, ...rights },
         );
       })
       .catch(() => {

@@ -1,5 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
-import type { OwnedStation, StationListing, StationModerator, StationRole } from '../shared/contracts';
+import type { OwnedStation, StationListing, StationModerator, StationRole, StationStaff } from '../shared/contracts';
+import { getAdminUsernames, getEnv } from './env';
 import type { AuthenticatedUser } from './auth';
 import { getDatabase, type Database } from './db/client';
 import {
@@ -199,18 +200,30 @@ export async function ownedStations(
     .orderBy(asc(stations.createdAt));
 }
 
-/** What the header needs to offer someone a station: the ones they own, and whether they may make one. */
+/**
+ * What the header needs to offer someone a station: the ones they own, and
+ * whether they may make one. Also every station they moderate, so a page
+ * outside a station (the history, a profile) knows where to offer mod tools.
+ */
 export async function stationAccessOf(
   user: Pick<AuthenticatedUser, 'id' | 'role'>,
   db: Database = getDatabase(),
-): Promise<{ owned: OwnedStation[]; canCreate: boolean }> {
+): Promise<{ owned: OwnedStation[]; canCreate: boolean; moderated: OwnedStation[] }> {
   const [row] = await db
     .select({ canCreateStations: users.canCreateStations })
     .from(users)
     .where(eq(users.id, user.id));
-  const owned = await ownedStations(user.id, db);
+  const [owned, moderated] = await Promise.all([
+    ownedStations(user.id, db),
+    db
+      .select({ slug: stations.slug, name: stations.name })
+      .from(stationMembers)
+      .innerJoin(stations, eq(stations.id, stationMembers.stationId))
+      .where(eq(stationMembers.userId, user.id))
+      .orderBy(asc(stations.createdAt)),
+  ]);
   const allowed = user.role === 'admin' || Boolean(row?.canCreateStations);
-  return { owned, canCreate: allowed && owned.length < MAX_STATIONS_PER_OWNER };
+  return { owned, canCreate: allowed && owned.length < MAX_STATIONS_PER_OWNER, moderated };
 }
 
 /**
@@ -302,6 +315,50 @@ export async function listStationModerators(
     .innerJoin(users, eq(users.id, stationMembers.userId))
     .where(eq(stationMembers.stationId, stationId))
     .orderBy(asc(stationMembers.role), asc(users.username));
+}
+
+/**
+ * Who a listener can message about a station: its owner and mods, then the
+ * site admins who are not already among them. Public, so only what a name in
+ * the station's own lists shows. Whoever runs the site (a root admin) is listed
+ * apart, as `developer`, even when they also hold a role here: they take
+ * problems with the site and ideas for it, not moderation.
+ */
+export async function listStationStaff(
+  stationId: string,
+  db: Database = getDatabase(),
+): Promise<StationStaff[]> {
+  const person = {
+    id: users.id,
+    username: users.username,
+    avatarUrl: users.avatarUrl,
+    role: users.role,
+    team: users.team,
+    flair: users.flair,
+    topEmote: users.topEmote,
+  };
+  const [members, admins] = await Promise.all([
+    db
+      .select({ user: person, stationRole: stationMembers.role })
+      .from(stationMembers)
+      .innerJoin(users, eq(users.id, stationMembers.userId))
+      .where(eq(stationMembers.stationId, stationId))
+      .orderBy(asc(stationMembers.role), asc(users.username)),
+    db.select(person).from(users).where(eq(users.role, 'admin')).orderBy(asc(users.username)),
+  ]);
+  const roots = getAdminUsernames(getEnv());
+  const developers = admins.filter(({ username }) => roots.has(username.toLowerCase()));
+  const apart = new Set(developers.map(({ id }) => id));
+  const listed = new Set(members.map(({ user }) => user.id));
+  return [
+    ...members
+      .filter(({ user }) => !apart.has(user.id))
+      .map(({ user, stationRole }) => ({ user, role: stationRole })),
+    ...admins
+      .filter(({ id }) => !listed.has(id) && !apart.has(id))
+      .map((user) => ({ user, role: 'admin' as const })),
+    ...developers.map((user) => ({ user, role: 'developer' as const })),
+  ];
 }
 
 /**

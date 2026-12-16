@@ -13,6 +13,8 @@ import SaveToPlaylistButton from './SaveToPlaylistButton';
 import GenreTags, { GenreCredit } from './TrackGenres';
 import { ArtistLink, ProviderLink, providerName, trackPath } from './TrackLinks';
 import { usePlaylistLibrary } from './usePlaylistLibrary';
+import { PlayModerationButtons } from './PlayModeration';
+import { canModerate, useTunedStation, type TunedStation } from './useTunedStation';
 import { stationPath } from '../client/station';
 // The page frame, the tables and the stat strip are the community pages' own,
 // and these are two more of them. Only what is particular to a track or an
@@ -56,12 +58,18 @@ function PlayTable({
   plays,
   title,
   note,
+  moderation,
 }: {
   plays: TrackPlay[];
   title: string;
   note: string;
+  /** Hide and Block on plays the viewer moderates: a station's mods, or an admin for the archive. */
+  moderation: { apiUrl: string; tuned: TunedStation; track: { title: string; artist: string }; onChanged: () => void };
 }) {
   if (plays.length === 0) return null;
+  const { tuned } = moderation;
+  const moderates = (play: TrackPlay) => (play.station ? canModerate(tuned, play.station.slug) : tuned.admin);
+  const anyModerated = plays.some(moderates);
   // Which station each played on, once they're from more than one.
   const showStation = new Set(plays.map((play) => play.station?.slug ?? null)).size > 1;
   return (
@@ -73,11 +81,11 @@ function PlayTable({
       <div className="community-table-wrap">
         <table className="community-table history-table">
           <thead>
-            <tr><th>Requested by</th>{showStation && <th>Station</th>}<th>Played</th><th>Votes</th><th>Result</th></tr>
+            <tr><th>Requested by</th>{showStation && <th>Station</th>}<th>Played</th><th>Votes</th><th>Result</th>{anyModerated && <th aria-label="Moderate" />}</tr>
           </thead>
           <tbody>
             {plays.map((play) => (
-              <tr key={`${play.playedAt}-${play.requesterName}`}>
+              <tr key={play.id}>
                 <td>
                   {play.requester ? (
                     <a
@@ -105,6 +113,23 @@ function PlayTable({
                 <td data-label="Result" className={`history-status status-${play.status}`}>
                   {play.status}
                 </td>
+                {anyModerated && (
+                  <td>
+                    {moderates(play) && (
+                      <PlayModerationButtons
+                        apiUrl={moderation.apiUrl}
+                        play={
+                          play.station
+                            ? { kind: 'station', id: play.id, ...moderation.track, station: play.station }
+                            : { kind: 'archive', id: play.id, title: moderation.track.title }
+                        }
+                        onChanged={(hidden) => {
+                          if (hidden !== 'none') moderation.onChanged();
+                        }}
+                      />
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -151,8 +176,10 @@ function TrackGrid({
   );
 }
 
-function TrackView({ track, apiUrl }: { track: TrackDetail; apiUrl: string }) {
+function TrackView({ track, apiUrl, onChanged }: { track: TrackDetail; apiUrl: string; onChanged: () => void }) {
   const library = usePlaylistLibrary(apiUrl, track.mediaId ? [track.mediaId] : []);
+  const tuned = useTunedStation(apiUrl);
+  const moderation = { apiUrl, tuned, track: { title: track.title, artist: track.artist ?? '' }, onChanged };
   const { totals } = track;
   const plays = totals.stationPlays + totals.archivePlays;
 
@@ -214,6 +241,7 @@ function TrackView({ track, apiUrl }: { track: TrackDetail; apiUrl: string }) {
       )}
 
       <PlayTable
+        moderation={moderation}
         plays={track.stationPlays}
         title="On DGG Radio"
         note={
@@ -223,6 +251,7 @@ function TrackView({ track, apiUrl }: { track: TrackDetail; apiUrl: string }) {
         }
       />
       <PlayTable
+        moderation={moderation}
         plays={track.archivePlays}
         title="On QueUp"
         note={
@@ -325,6 +354,7 @@ export default function CataloguePage({
   const [track, setTrack] = useState<TrackDetail | null>(null);
   const [artist, setArtist] = useState<ArtistDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -363,7 +393,7 @@ export default function CataloguePage({
     return () => {
       cancelled = true;
     };
-  }, [apiUrl, kind]);
+  }, [apiUrl, kind, reloads]);
 
   return (
     <div className="community-app">
@@ -371,7 +401,7 @@ export default function CataloguePage({
         {error ? (
           <div className="community-error" role="alert">{error}</div>
         ) : track ? (
-          <TrackView track={track} apiUrl={apiUrl} />
+          <TrackView track={track} apiUrl={apiUrl} onChanged={() => setReloads((count) => count + 1)} />
         ) : artist ? (
           <ArtistView artist={artist} />
         ) : (

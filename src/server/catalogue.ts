@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import type {
   ArtistDetail,
   MediaProvider,
@@ -42,6 +42,7 @@ const PLAYS_SHOWN = 50;
 const RELATED_SHOWN = 12;
 
 interface PlayRow extends Record<string, unknown> {
+  id: string;
   requester_id: string | null;
   requester_name: string;
   requester_avatar: string | null;
@@ -59,6 +60,7 @@ interface PlayRow extends Record<string, unknown> {
 
 function toPlay(row: PlayRow): TrackPlay {
   return {
+    id: row.id,
     // An account only where there is one. The archive has names and no more.
     requester: row.requester_id
       ? {
@@ -96,13 +98,14 @@ function relatedQuery(match: ReturnType<typeof sql>, exclude: string) {
       from keys
       join media on media.provider = keys.provider and media.provider_media_id = keys.provider_media_id
       join queue_items on queue_items.media_id = media.id
-      where queue_items.status in ('played', 'skipped')
+      where queue_items.status in ('played', 'skipped') and queue_items.hidden_at is null
       group by media.provider, media.provider_media_id
       union all
       select legacy_plays.provider, legacy_plays.provider_media_id, count(*)::int
       from keys
       join legacy_plays
         on legacy_plays.provider = keys.provider and legacy_plays.provider_media_id = keys.provider_media_id
+      where legacy_plays.hidden_at is null
       group by legacy_plays.provider, legacy_plays.provider_media_id
     )
     select
@@ -168,7 +171,11 @@ export async function getTrackDetail(
     })
     .from(legacyPlays)
     .where(
-      and(eq(legacyPlays.provider, provider), eq(legacyPlays.providerMediaId, providerMediaId)),
+      and(
+        eq(legacyPlays.provider, provider),
+        eq(legacyPlays.providerMediaId, providerMediaId),
+        isNull(legacyPlays.hiddenAt),
+      ),
     );
 
   if (!known && (archive?.plays ?? 0) === 0) {
@@ -178,6 +185,7 @@ export async function getTrackDetail(
   const [stationPlays, archivePlays, genres, [stationTotals]] = await Promise.all([
     db.execute<PlayRow>(sql`
       select
+        queue_items.id::text as id,
         users.id as requester_id,
         users.username as requester_name,
         users.avatar_url as requester_avatar,
@@ -198,11 +206,13 @@ export async function getTrackDetail(
       where media.provider = ${provider}
         and media.provider_media_id = ${providerMediaId}
         and queue_items.status in ('played', 'skipped')
+        and queue_items.hidden_at is null
       order by queue_items.started_at desc
       limit ${PLAYS_SHOWN}
     `),
     db.execute<PlayRow>(sql`
       select
+        source_id as id,
         null::uuid as requester_id,
         requester_name,
         null::text as requester_avatar,
@@ -217,7 +227,7 @@ export async function getTrackDetail(
         downvotes,
         skipped
       from legacy_plays
-      where provider = ${provider} and provider_media_id = ${providerMediaId}
+      where provider = ${provider} and provider_media_id = ${providerMediaId} and hidden_at is null
       order by played_at desc
       limit ${PLAYS_SHOWN}
     `),
@@ -273,7 +283,7 @@ export async function getTrackDetail(
                 select provider, provider_media_id, title, thumbnail_url from media
                 union all
                 select provider, provider_media_id, min(title), min(thumbnail_url)
-                from legacy_plays group by provider, provider_media_id
+                from legacy_plays where hidden_at is null group by provider, provider_media_id
               ) as shared
               where exists (
                 select 1 from track_genres
@@ -367,12 +377,14 @@ export async function getArtistDetail(
         media.thumbnail_url,
         (
           select count(*) from queue_items
-          where queue_items.media_id = media.id and queue_items.status in ('played', 'skipped')
+          where queue_items.media_id = media.id
+            and queue_items.status in ('played', 'skipped') and queue_items.hidden_at is null
         )::int as station_plays,
         (
           select count(*) from legacy_plays
           where legacy_plays.provider = media.provider
             and legacy_plays.provider_media_id = media.provider_media_id
+            and legacy_plays.hidden_at is null
         )::int as archive_plays
       from media
       where media.provider = ${provider} and media.provider_artist_id = ${providerArtistId}

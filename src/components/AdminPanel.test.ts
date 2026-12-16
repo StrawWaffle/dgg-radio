@@ -49,6 +49,8 @@ describe('summarising a moderation record', () => {
     id: 'a',
     actor: 'StrawWaffle',
     action,
+    station: null,
+    hiddenPlays: 0,
     track: null,
     target: null,
     reason: null,

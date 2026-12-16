@@ -357,8 +357,8 @@ export function genreStatsQuery(
   const archive = plays === 'here'
     ? sql`where false`
     : range
-      ? sql`where played_at >= ${range.from} and played_at < ${range.to}`
-      : sql``;
+      ? sql`where hidden_at is null and played_at >= ${range.from} and played_at < ${range.to}`
+      : sql`where hidden_at is null`;
 
   return sql`
       with play_counts as (
@@ -376,7 +376,7 @@ export function genreStatsQuery(
           select media.provider, media.provider_media_id, 1 as station, 0 as archive
           from queue_items
           join media on media.id = queue_items.media_id
-          where queue_items.status in ('played', 'skipped') ${station}
+          where queue_items.status in ('played', 'skipped') and queue_items.hidden_at is null ${station}
           union all
           select provider, provider_media_id, 0, 1 from legacy_plays ${archive}
         ) as plays

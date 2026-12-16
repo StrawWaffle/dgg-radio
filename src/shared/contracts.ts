@@ -29,6 +29,8 @@ export const blockMediaSchema = z.object({
   ruleIds: z.array(z.uuid()).min(1).max(10),
   entryType: z.enum(['track', 'artist']),
   note: z.string().trim().max(240).optional(),
+  /** Also take what the block covers out of this station's history: the plays it already had. */
+  hidePlays: z.boolean().optional(),
 });
 
 /**
@@ -312,6 +314,11 @@ export const removeQueueItemSchema = z.object({
   reason: z.string().trim().min(3).max(240),
 });
 
+/** Taking a finished play out of the history. The reason goes in the mod log only. */
+export const hidePlaySchema = z.object({
+  reason: z.string().trim().min(3).max(240),
+});
+
 export const STATION_LINK_LABEL_MAX = 40;
 /** The longest track limit a station can set: 12 hours, YouTube's longest upload. */
 export const TRACK_LENGTH_LIMIT_MAX_SECONDS = 43_200;
@@ -442,6 +449,17 @@ export interface StationModerator {
   id: string;
   username: string;
   role: StationRole;
+}
+
+/**
+ * Who looks after a station, shown to everyone so a listener knows whom to
+ * message: its owner and mods, then the site's admins, who look after every one.
+ * `developer` is whoever runs the site: for problems with it and ideas, not
+ * moderation.
+ */
+export interface StationStaff {
+  user: StationUser;
+  role: StationRole | 'admin' | 'developer';
 }
 
 export const createStationSchema = z.object({
@@ -833,6 +851,8 @@ export interface LegacyStats {
 
 /** One play of a track, in either history. */
 export interface TrackPlay {
+  /** The queue item, or the QueUp archive's own id for an archived play (`station` null). */
+  id: string;
   /** The account that requested it, or null for an archived QueUp name. */
   requester: StationUser | null;
   requesterName: string;
@@ -1075,6 +1095,10 @@ export interface ModerationEntry {
   id: string;
   actor: string;
   action: string;
+  /** Where it was done; null for site-wide actions and the QueUp archive. */
+  station: OwnedStation | null;
+  /** Plays this action hid that are still hidden, which undoing it brings back. */
+  hiddenPlays: number;
   track: { title: string; artist: string } | null;
   /** The person the action was aimed at, for actions about somebody's queue. */
   target: string | null;
@@ -1114,8 +1138,12 @@ export interface OperationsSnapshot extends ProcessSnapshot {
 export interface SessionSnapshot {
   me: StationUser | null;
   listenerCount: number;
-  /** The stations the signed-in user owns, and whether they may create one now. */
-  stations: { owned: OwnedStation[]; canCreate: boolean };
+  /**
+   * The stations the signed-in user owns, whether they may create one now, and
+   * every station they moderate (owned ones too). A site admin moderates them all
+   * without being listed.
+   */
+  stations: { owned: OwnedStation[]; canCreate: boolean; moderated: OwnedStation[] };
   /** Where the signed-in user's requests go, or null when nobody is signed in. */
   tunedStation: OwnedStation | null;
   /** Whether the signed-in user holds a place in a station's rotation. */

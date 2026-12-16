@@ -10,6 +10,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   ListMusic,
   RadioTower,
   Loader2,
@@ -94,7 +95,10 @@ export type AdminTab = (typeof TABS)[number]['id'];
  * What a station's own settings page shows. The rest is the site's, so only a
  * site admin sees it, and only on `/admin`, never under another station's name.
  */
-const STATION_TABS = new Set<AdminTab>(['station', 'obs']);
+const STATION_TABS = new Set<AdminTab>(['station', 'obs', 'log']);
+
+/** A station's mods (not its owner) see its log and nothing else. */
+const MOD_TABS = new Set<AdminTab>(['log']);
 
 /** The open tab lives in the URL hash, so a reload or a shared link reopens it. */
 export function tabFromHash(hash: string): AdminTab {
@@ -261,20 +265,40 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
     if (me?.role === 'admin' && tab === 'server' && !operations) void refreshOperations();
   }, [me?.role, tab, operations, refreshOperations]);
 
+  // The site's whole log on `/admin` for a site admin; one station's anywhere else.
+  const siteLog = me?.role === 'admin' && station === MAIN_STATION_SLUG;
   const refreshModeration = useCallback(async () => {
     setModerationBusy(true);
     try {
-      setModeration(await call('/api/moderation'));
+      setModeration(await call(siteLog ? '/api/moderation' : `/api/stations/${station}/moderation`));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'The moderation log could not be loaded.');
     } finally {
       setModerationBusy(false);
     }
-  }, [call]);
+  }, [call, siteLog, station]);
 
   useEffect(() => {
-    if (me?.role === 'admin' && tab === 'log' && !moderation) void refreshModeration();
-  }, [me?.role, tab, moderation, refreshModeration]);
+    if (stationRole !== null && tab === 'log' && !moderation) void refreshModeration();
+  }, [stationRole, tab, moderation, refreshModeration]);
+
+  const unhide = useCallback(
+    async (entryId: string) => {
+      setModerationBusy(true);
+      setError(null);
+      setNotice(null);
+      try {
+        const { restored } = await call(`/api/moderation/${entryId}/unhide`, 'POST');
+        setNotice(`${restored} ${restored === 1 ? 'play is' : 'plays are'} back in the history.`);
+        setModeration(await call(siteLog ? '/api/moderation' : `/api/stations/${station}/moderation`));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'That could not be undone.');
+      } finally {
+        setModerationBusy(false);
+      }
+    },
+    [call, siteLog, station],
+  );
 
   const act = useCallback(
     async (work: () => Promise<unknown>, message: string) => {
@@ -313,10 +337,10 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
     );
   }
 
-  if (stationRole !== 'owner') {
+  if (stationRole === null) {
     return (
       <main className="admin admin-centred">
-        <p>Only this station's owner can manage it.</p>
+        <p>Only this station's owner and mods can open this page.</p>
         <a className="admin-link" href={stationPath(station)}>
           Back to the station
         </a>
@@ -328,8 +352,11 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
   // station's page is that station's settings alone, for a site admin as well.
   const siteAdmin = me.role === 'admin';
   const main = station === MAIN_STATION_SLUG;
-  const tabs = TABS.filter(({ id }) => (siteAdmin && main) || STATION_TABS.has(id));
-  const openTab = tabs.some(({ id }) => id === tab) ? tab : 'station';
+  const modOnly = stationRole === 'mod';
+  const tabs = TABS.filter(({ id }) =>
+    modOnly ? MOD_TABS.has(id) : (siteAdmin && main) || STATION_TABS.has(id),
+  );
+  const openTab = tabs.some(({ id }) => id === tab) ? tab : tabs[0]!.id;
 
   return (
     <main className="admin">
@@ -337,7 +364,7 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
         <div>
           {main ? (
             <>
-              <h1>{siteAdmin ? 'Site admin' : 'Station admin'}</h1>
+              <h1>{siteAdmin ? 'Site admin' : modOnly ? 'Mod log' : 'Station admin'}</h1>
               <p>
                 {siteAdmin ? 'The main station and the site · ' : ''}Signed in as {me.username}
               </p>
@@ -425,7 +452,9 @@ export default function AdminPanel({ apiUrl }: AdminPanelProps) {
         <ModerationSection
           log={moderation}
           busy={moderationBusy}
+          showStation={siteLog}
           onRefresh={() => void refreshModeration()}
+          onUnhide={(entryId) => void unhide(entryId)}
         />
       )}
 
@@ -715,6 +744,9 @@ const MODERATION_VERBS: Record<string, string> = {
   update_settings: 'changed station settings',
   go_off_air: 'took the station off air',
   go_on_air: 'put the station back on air',
+  hide_play: 'hid a play of',
+  hide_archive_play: 'hid a QueUp play of',
+  unhide_plays: 'brought back hidden plays',
 };
 
 /** The parts of a record worth reading when it carries no reason of its own. */
@@ -733,17 +765,30 @@ export function moderationSummary(entry: ModerationEntry): string | null {
     const order = entry.details.orderedIds;
     return Array.isArray(order) ? `${order.length} tracks put in a new order.` : null;
   }
+  if (entry.action === 'unhide_plays') {
+    const restored = entry.details.restored;
+    return typeof restored === 'number' ? `${restored} ${restored === 1 ? 'play' : 'plays'} back in the history.` : null;
+  }
+  const hid = entry.details.hiddenPlayIds;
+  if (Array.isArray(hid) && hid.length > 0) {
+    return `Hid ${hid.length} past ${hid.length === 1 ? 'play' : 'plays'} with it.`;
+  }
   return null;
 }
 
 function ModerationSection({
   log,
   busy,
+  showStation,
   onRefresh,
+  onUnhide,
 }: {
   log: ModerationLog | null;
   busy: boolean;
+  /** The site-wide log names the station each action was taken in. */
+  showStation: boolean;
   onRefresh: () => void;
+  onUnhide: (entryId: string) => void;
 }) {
   return (
     <section className="admin-card">
@@ -756,8 +801,9 @@ function ModerationSection({
         </button>
       </div>
       <p className="admin-help">
-        Every skip, removal, block, cleared queue and settings change the station has recorded, newest
-        first. It is written as each action happens and nothing here can be edited.
+        Every skip, removal, block, hidden play and settings change the station has recorded, newest
+        first. It is written as each action happens and nothing here can be edited. A hidden play comes
+        back with Unhide.
       </p>
 
       {!log ? (
@@ -790,6 +836,12 @@ function ModerationSection({
                 </div>
                 {entry.reason && <p className="admin-log-reason">“{entry.reason}”</p>}
                 {summary && <p className="admin-log-reason">{summary}</p>}
+                {showStation && entry.station && <p className="admin-log-reason">On {entry.station.name}</p>}
+                {entry.hiddenPlays > 0 && (
+                  <button type="button" disabled={busy} onClick={() => onUnhide(entry.id)}>
+                    <Eye size={14} /> Unhide{entry.hiddenPlays > 1 ? ` ${entry.hiddenPlays} plays` : ''}
+                  </button>
+                )}
               </li>
             );
           })}

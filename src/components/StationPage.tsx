@@ -8,6 +8,7 @@ import {
   Shuffle,
   ListMusic,
   RadioTower,
+  ScrollText,
   Search,
   SkipForward,
   ThumbsDown,
@@ -26,6 +27,7 @@ import type {
   QueueMovePlan,
   QueueJobStart,
   StationSnapshot,
+  StationStaff,
   StationUser,
   SearchResponse,
   SearchProvider,
@@ -34,6 +36,7 @@ import type {
 } from '../shared/contracts';
 import { moveItem, type MoveDestination } from './reorder';
 import QueueRow from './QueueRow';
+import { BlockDialog } from './PlayModeration';
 import { formatDuration, waitingNote } from '../shared/duration';
 import { availableInCountry } from '../shared/regions';
 import MyQueue from './MyQueue';
@@ -65,107 +68,77 @@ interface BlockTarget {
   fromPlayer: boolean;
 }
 
-interface BlockDialogProps {
-  target: BlockTarget;
-  rules: PublicRule[];
-  busy: boolean;
-  onCancel: () => void;
-  onConfirm: (choice: { ruleIds: string[]; entryType: 'track' | 'artist'; note?: string }) => void;
+const STAFF_ROLES: Record<Exclude<StationStaff['role'], 'developer'>, string> = {
+  owner: 'owner',
+  mod: 'mod',
+  admin: 'site admin',
+};
+
+function StaffName({ user }: { user: StationUser }) {
+  return (
+    <a className={userClass(user, 'profile-link')} href={sitePath(`/profile/${encodeURIComponent(user.username)}`)}>
+      {user.username}
+    </a>
+  );
 }
 
-function BlockDialog({ target, rules, busy, onCancel, onConfirm }: BlockDialogProps) {
-  const blocklists = rules.filter((rule) => rule.enforcement === 'blocklist');
-  const [ruleIds, setRuleIds] = useState<string[]>([]);
-  const [entryType, setEntryType] = useState<'track' | 'artist'>('track');
-  const [note, setNote] = useState('');
-  const { media } = target.item;
+/**
+ * Who looks after the station, so a listener knows whom to tell when something
+ * got through. Read when first opened, so a closed section costs nothing.
+ */
+function StaffSection({ apiUrl, slug }: { apiUrl: string; slug: string }) {
+  const [staff, setStaff] = useState<StationStaff[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  function toggle(id: string) {
-    setRuleIds((current) =>
-      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
-    );
-  }
+  const load = () => {
+    if (staff || failed) return;
+    void fetch(`${apiUrl}/api/stations/${encodeURIComponent(slug)}/staff`)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error())))
+      .then((payload: { staff: StationStaff[] }) => setStaff(payload.staff))
+      .catch(() => setFailed(true));
+  };
 
   return (
-    <div className="dialog-backdrop" role="presentation" onClick={onCancel}>
-      <div
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Block ${media.title}`}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <h2>Block this request</h2>
-        <p className="dialog-subject">
-          <strong>{media.title}</strong>
-          <span>{media.artist}</span>
+    <details className="rules-section" onToggle={(event) => event.currentTarget.open && load()}>
+      <summary>Moderators <ChevronDown size={16} /></summary>
+      <div className="rules-content">
+        <p>
+          Did something get through that should not have? Whisper one of them in destiny.gg chat
+          (<code>/w name</code>). They can hide a play from the history and block it.
         </p>
-
-        <fieldset>
-          <legend>What to block</legend>
-          <label>
-            <input
-              type="radio"
-              checked={entryType === 'track'}
-              onChange={() => setEntryType('track')}
-            />
-            Just this track
-          </label>
-          <label>
-            <input
-              type="radio"
-              checked={entryType === 'artist'}
-              onChange={() => setEntryType('artist')}
-            />
-            Everything by {media.artist}
-          </label>
-        </fieldset>
-
-        <fieldset>
-          <legend>Which rules does it break?</legend>
-          {blocklists.length === 0 ? (
-            <p className="dialog-empty">
-              No blocklist rule here is one you can edit. Add one on the admin page first.
-            </p>
-          ) : (
-            blocklists.map((rule) => (
-              <label key={rule.id}>
-                <input
-                  type="checkbox"
-                  checked={ruleIds.includes(rule.id)}
-                  onChange={() => toggle(rule.id)}
-                />
-                {rule.name}
-              </label>
-            ))
-          )}
-        </fieldset>
-
-        <label className="dialog-note">
-          Note (optional)
-          <input
-            type="text"
-            value={note}
-            maxLength={240}
-            placeholder="Anything the next moderator should know"
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </label>
-
-        <div className="dialog-actions">
-          <button type="button" className="dialog-cancel" onClick={onCancel}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy || ruleIds.length === 0}
-            onClick={() => onConfirm({ ruleIds, entryType, note: note.trim() || undefined })}
-          >
-            Block
-          </button>
-        </div>
+        {failed ? (
+          <p>The list could not be loaded.</p>
+        ) : !staff ? (
+          <p>Loading…</p>
+        ) : (
+          <>
+            <ul className="staff-list">
+              {staff.map(({ user, role }) =>
+                role === 'developer' ? null : (
+                  <li key={user.id}>
+                    <StaffName user={user} /> <span className="staff-role">{STAFF_ROLES[role]}</span>
+                  </li>
+                ),
+              )}
+            </ul>
+            {staff.some(({ role }) => role === 'developer') && (
+              <p>
+                Problems with the site itself, or ideas for it:{' '}
+                {staff
+                  .filter(({ role }) => role === 'developer')
+                  .map(({ user }, index) => (
+                    <Fragment key={user.id}>
+                      {index > 0 && ', '}
+                      <StaffName user={user} />
+                    </Fragment>
+                  ))}
+                , who makes DGG Radio. Not for moderation: ask a mod above.
+              </p>
+            )}
+          </>
+        )}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -826,7 +799,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
 
           {blockTarget && (
       <BlockDialog
-        target={blockTarget}
+        subject={blockTarget.item.media}
         rules={(station?.rules ?? []).filter((rule) => station?.editableRuleIds.includes(rule.id))}
         busy={busy}
         onCancel={() => setBlockTarget(null)}
@@ -902,6 +875,8 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
           </div>
         </details>
 
+        {station && <StaffSection apiUrl={apiUrl} slug={station.station.slug} />}
+
         {station && (
           <details className="rules-section" open>
             <summary>
@@ -956,6 +931,12 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
             >
               <RadioTower size={16} /> {station.onAir ? 'Go off air' : 'Go on air'}
             </button>
+            <a
+              href={sitePath(`/admin?station=${encodeURIComponent(station.station.slug)}#log`)}
+              title="What this station's mods have done, and undoing a hide"
+            >
+              <ScrollText size={16} /> Mod log
+            </a>
           </div>
         )}
         <section className="queue-card up-next-card">

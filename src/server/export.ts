@@ -42,7 +42,7 @@ export const EXPORTS: ExportDefinition[] = [
   {
     id: 'history',
     label: 'Play history',
-    description: 'Every track every station has played or skipped, with its station, who requested it and its votes.',
+    description: 'Every track every station has played or skipped, with its station, who requested it and its votes. Plays a moderator hid are in it, with when.',
   },
   {
     id: 'archive',
@@ -106,6 +106,7 @@ function query(id: ExportId): SQL {
         queue_items.started_at,
         queue_items.finished_at,
         queue_items.status,
+        queue_items.hidden_at,
         users.username as requested_by,
         media.provider,
         media.provider_media_id,
@@ -138,6 +139,7 @@ function query(id: ExportId): SQL {
         upvotes,
         downvotes,
         skipped,
+        hidden_at,
         ${genreColumns(sql`legacy_plays.provider`, sql`legacy_plays.provider_media_id`)}
       from legacy_plays
       order by played_at desc`;
@@ -191,7 +193,7 @@ function query(id: ExportId): SQL {
       from queue_items
       join media on media.id = queue_items.media_id
       left join votes on votes.queue_item_id = queue_items.id
-      where queue_items.status in ('played', 'skipped')
+      where queue_items.status in ('played', 'skipped') and queue_items.hidden_at is null
       group by media.id
       order by count(distinct queue_items.id) desc, coalesce(sum(votes.value), 0) desc`;
   }
@@ -213,6 +215,7 @@ function query(id: ExportId): SQL {
       left join queue_items
         on queue_items.requested_by_user_id = users.id
        and queue_items.status in ('played', 'skipped')
+       and queue_items.hidden_at is null
       left join votes on votes.queue_item_id = queue_items.id
       group by users.id
       order by coalesce(sum(votes.value), 0) desc, count(distinct queue_items.id) desc`;

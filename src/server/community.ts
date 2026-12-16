@@ -30,11 +30,12 @@ import { ALL_TIME, periodsIn, withinPeriod } from './period';
 /**
  * A play: a queue item the station reached and that ended, played out or skipped
  * part-way (the station heard it and voted on it). The track on air counts once it
- * ends, so the stats, the history and a station's top jammers all agree.
+ * ends, so the stats, the history and a station's top jammers all agree. A play a
+ * moderator hid afterwards is not one anywhere.
  */
 export function isPlay() {
   // Written out rather than as parameters, so the partial indexes on these statuses apply.
-  return sql`${queueItems.status} in ('played', 'skipped')`;
+  return sql`${queueItems.status} in ('played', 'skipped') and ${queueItems.hiddenAt} is null`;
 }
 
 /** Up and down votes and the score over queue items joined to their votes. */
@@ -463,7 +464,7 @@ async function countCommunityStats(
     teamStats(db, period, stationId),
     listTopTracks(100, period, db, stationId),
     getGenreStats(db, TOP_GENRES, period, stationId, 'here'),
-    periodsIn(db, sql`select started_at as played from queue_items where status in ('played', 'skipped') ${inThisStation}`),
+    periodsIn(db, sql`select started_at as played from queue_items where status in ('played', 'skipped') and hidden_at is null ${inThisStation}`),
   ]);
   return {
     totals: {

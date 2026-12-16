@@ -900,7 +900,7 @@ describe('the header session endpoint', () => {
     expect(await response.json()).toEqual({
       listenerCount: 1,
       me: null,
-      stations: { owned: [], canCreate: false },
+      stations: { owned: [], canCreate: false, moderated: [] },
       tunedStation: null,
       inQueue: false,
     });
