@@ -50,6 +50,7 @@ import type {
 } from '../shared/contracts';
 import {
   STATION_LINK_LABEL_MAX,
+  QUEUE_TIMER_MAX_MINUTES,
   TRACK_LENGTH_LIMIT_MAX_SECONDS,
   stationLinkSchema,
   WATCHER_INSET_RANGE,
@@ -3019,13 +3020,13 @@ function SettingsSection({
           <input
             type="number"
             min={1}
-            max={60}
+            max={QUEUE_TIMER_MAX_MINUTES}
             value={draft.awayGraceMinutes}
             onChange={(event) => setDraft({ ...draft, awayGraceMinutes: Number(event.currentTarget.value) })}
           />
           <small>
             Someone in the queue with the station closed this long is away: their turn is passed over,
-            keeping their place, until they come back. 1 to 60.
+            keeping their place, until they come back. At least 1, up to a year ({QUEUE_TIMER_MAX_MINUTES}).
           </small>
         </label>
 
@@ -3034,13 +3035,13 @@ function SettingsSection({
           <input
             type="number"
             min={0}
-            max={240}
+            max={QUEUE_TIMER_MAX_MINUTES}
             value={draft.awayRemovalMinutes}
             onChange={(event) => setDraft({ ...draft, awayRemovalMinutes: Number(event.currentTarget.value) })}
           />
           <small>
             Gone this long, they leave the queue and keep their tracks. At least the away time and up to
-            240, or 0 to only pass them over.
+            a year ({QUEUE_TIMER_MAX_MINUTES}), or 0 to only pass them over.
           </small>
         </label>
 
@@ -3049,13 +3050,13 @@ function SettingsSection({
           <input
             type="number"
             min={0}
-            max={240}
+            max={QUEUE_TIMER_MAX_MINUTES}
             value={draft.afkMinutes}
             onChange={(event) => setDraft({ ...draft, afkMinutes: Number(event.currentTarget.value) })}
           />
           <small>
             Someone in the queue who hasn't voted, requested, saved or changed their queue or playlists for
-            this long is asked whether to keep their spot as their turn comes near. 10 to 240, or 0 to never ask.
+            this long is asked whether to keep their spot as their turn comes near. 10 up to a year ({QUEUE_TIMER_MAX_MINUTES}), or 0 to never ask.
           </small>
         </label>
 
@@ -3064,7 +3065,7 @@ function SettingsSection({
           <input
             type="number"
             min={1}
-            max={10}
+            max={QUEUE_TIMER_MAX_MINUTES}
             value={draft.stillHereAnswerMinutes}
             onChange={(event) =>
               setDraft({ ...draft, stillHereAnswerMinutes: Number(event.currentTarget.value) })
@@ -3072,7 +3073,7 @@ function SettingsSection({
           />
           <small>
             Unanswered by then, their turn is passed over like an away person's, keeping their place. An answer
-            later still puts them back in turn. 1 to 10.
+            later still puts them back in turn. At least 1, up to a year ({QUEUE_TIMER_MAX_MINUTES}).
           </small>
         </label>
 

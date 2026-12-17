@@ -699,13 +699,13 @@ export const stationSettings = pgTable(
       'station_settings_header_link_shape',
       sql`${table.headerLinkUrl} is null or (char_length(${table.headerLinkLabel}) between 1 and 40 and ${table.headerLinkUrl} ~ '^https?://')`,
     ),
-    check('station_settings_away_grace', sql`${table.awayGraceMinutes} between 1 and 60`),
+    check('station_settings_away_grace', sql`${table.awayGraceMinutes} between 1 and 525600`),
     check(
       'station_settings_away_removal',
-      sql`${table.awayRemovalMinutes} = 0 or ${table.awayRemovalMinutes} between ${table.awayGraceMinutes} and 240`,
+      sql`${table.awayRemovalMinutes} = 0 or ${table.awayRemovalMinutes} between ${table.awayGraceMinutes} and 525600`,
     ),
-    check('station_settings_afk', sql`${table.afkMinutes} = 0 or ${table.afkMinutes} between 10 and 240`),
-    check('station_settings_still_here_answer', sql`${table.stillHereAnswerMinutes} between 1 and 10`),
+    check('station_settings_afk', sql`${table.afkMinutes} = 0 or ${table.afkMinutes} between 10 and 525600`),
+    check('station_settings_still_here_answer', sql`${table.stillHereAnswerMinutes} between 1 and 525600`),
   ],
 );
 

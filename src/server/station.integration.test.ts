@@ -2112,10 +2112,10 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
           updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 10 }, owner, db),
         ).rejects.toMatchObject({ code: 'INVALID_AWAY_REMOVAL' });
         await expect(
-          updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 241 }, owner, db),
+          updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 525_601 }, owner, db),
         ).rejects.toMatchObject({ code: 'INVALID_AWAY_REMOVAL' });
         await expect(
-          updateStationSettings(MAIN_STATION_ID, { awayGraceMinutes: 61 }, owner, db),
+          updateStationSettings(MAIN_STATION_ID, { awayGraceMinutes: 525_601 }, owner, db),
         ).rejects.toMatchObject({ code: 'INVALID_AWAY_GRACE' });
         await updateStationSettings(MAIN_STATION_ID, { awayRemovalMinutes: 15 }, owner, db);
         ({ settings } = await getStationSnapshot(MAIN_STATION_ID, null, onSite(0), db));
@@ -2128,9 +2128,9 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
           db.update(stationSettings).set(values).where(eq(stationSettings.stationId, MAIN_STATION_ID));
         await expect(set({ awayGraceMinutes: 0 })).rejects.toThrow();
         await expect(set({ awayGraceMinutes: 10, awayRemovalMinutes: 9 })).rejects.toThrow();
-        await expect(set({ awayRemovalMinutes: 241 })).rejects.toThrow();
-        await set({ awayGraceMinutes: 60, awayRemovalMinutes: 0 });
-        await set({ awayGraceMinutes: 60, awayRemovalMinutes: 60 });
+        await expect(set({ awayRemovalMinutes: 525_601 })).rejects.toThrow();
+        await set({ awayGraceMinutes: 525_600, awayRemovalMinutes: 0 });
+        await set({ awayGraceMinutes: 525_600, awayRemovalMinutes: 525_600 });
       });
     });
   });
@@ -2603,12 +2603,12 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         expect(logged?.details).toMatchObject({ afkMinutes: 10, stillHereAnswerMinutes: 10, countChatActivity: true });
 
         await updateStationSettings(MAIN_STATION_ID, { afkMinutes: 0 }, owner, db);
-        for (const afkMinutes of [9, 241]) {
+        for (const afkMinutes of [9, 525_601]) {
           await expect(updateStationSettings(MAIN_STATION_ID, { afkMinutes }, owner, db)).rejects.toMatchObject({
             code: 'INVALID_AFK_MINUTES',
           });
         }
-        for (const stillHereAnswerMinutes of [0, 11]) {
+        for (const stillHereAnswerMinutes of [0, 525_601]) {
           await expect(
             updateStationSettings(MAIN_STATION_ID, { stillHereAnswerMinutes }, owner, db),
           ).rejects.toMatchObject({ code: 'INVALID_STILL_HERE_ANSWER' });
@@ -2620,11 +2620,11 @@ describe.skipIf(!connectionString)('station transitions against Postgres', () =>
         const set = (values: Partial<typeof stationSettings.$inferInsert>) =>
           db.update(stationSettings).set(values).where(eq(stationSettings.stationId, MAIN_STATION_ID));
         await expect(set({ afkMinutes: 5 })).rejects.toThrow();
-        await expect(set({ afkMinutes: 241 })).rejects.toThrow();
+        await expect(set({ afkMinutes: 525_601 })).rejects.toThrow();
         await expect(set({ stillHereAnswerMinutes: 0 })).rejects.toThrow();
-        await expect(set({ stillHereAnswerMinutes: 11 })).rejects.toThrow();
+        await expect(set({ stillHereAnswerMinutes: 525_601 })).rejects.toThrow();
         await set({ afkMinutes: 0, stillHereAnswerMinutes: 1 });
-        await set({ afkMinutes: 240, stillHereAnswerMinutes: 10 });
+        await set({ afkMinutes: 525_600, stillHereAnswerMinutes: 525_600 });
       });
     });
   });

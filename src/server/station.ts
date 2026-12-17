@@ -23,6 +23,7 @@ import {
   type QueueNotice,
   type StationLink,
   stationLinkSchema,
+  QUEUE_TIMER_MAX_MINUTES,
   type StationMedia,
   type PreviousTrack,
   type StationListeners,
@@ -2245,13 +2246,13 @@ export async function updateStationSettings(
     const stored = await getSettings(stationId, db);
     const grace = patch.awayGraceMinutes ?? stored.awayGraceMinutes;
     const removal = patch.awayRemovalMinutes ?? stored.awayRemovalMinutes;
-    if (grace < 1 || grace > 60) {
-      throw new StationError('INVALID_AWAY_GRACE', 'Someone counts as away after 1 to 60 minutes.');
+    if (grace < 1 || grace > QUEUE_TIMER_MAX_MINUTES) {
+      throw new StationError('INVALID_AWAY_GRACE', `Someone counts as away after 1 to ${QUEUE_TIMER_MAX_MINUTES} minutes.`);
     }
-    if (removal !== 0 && (removal < grace || removal > 240)) {
+    if (removal !== 0 && (removal < grace || removal > QUEUE_TIMER_MAX_MINUTES)) {
       throw new StationError(
         'INVALID_AWAY_REMOVAL',
-        `Leaving the queue takes ${grace} to 240 minutes, no less than counting as away, or 0 for never.`,
+        `Leaving the queue takes ${grace} to ${QUEUE_TIMER_MAX_MINUTES} minutes, no less than counting as away, or 0 for never.`,
       );
     }
   }
@@ -2266,14 +2267,20 @@ export async function updateStationSettings(
       );
     }
   }
-  if (patch.afkMinutes !== undefined && patch.afkMinutes !== 0 && (patch.afkMinutes < 10 || patch.afkMinutes > 240)) {
-    throw new StationError('INVALID_AFK_MINUTES', 'Asking "Keep my spot?" takes 10 to 240 idle minutes, or 0 for never.');
+  if (patch.afkMinutes !== undefined && patch.afkMinutes !== 0 && (patch.afkMinutes < 10 || patch.afkMinutes > QUEUE_TIMER_MAX_MINUTES)) {
+    throw new StationError(
+      'INVALID_AFK_MINUTES',
+      `Asking "Keep my spot?" takes 10 to ${QUEUE_TIMER_MAX_MINUTES} idle minutes, or 0 for never.`,
+    );
   }
   if (
     patch.stillHereAnswerMinutes !== undefined &&
-    (patch.stillHereAnswerMinutes < 1 || patch.stillHereAnswerMinutes > 10)
+    (patch.stillHereAnswerMinutes < 1 || patch.stillHereAnswerMinutes > QUEUE_TIMER_MAX_MINUTES)
   ) {
-    throw new StationError('INVALID_STILL_HERE_ANSWER', 'There are 1 to 10 minutes to answer "Keep my spot?".');
+    throw new StationError(
+      'INVALID_STILL_HERE_ANSWER',
+      `There are 1 to ${QUEUE_TIMER_MAX_MINUTES} minutes to answer "Keep my spot?".`,
+    );
   }
   await db
     .update(stationSettings)

@@ -327,6 +327,8 @@ export const hidePlaySchema = z.object({
 export const STATION_LINK_LABEL_MAX = 40;
 /** The longest track limit a station can set: 12 hours, YouTube's longest upload. */
 export const TRACK_LENGTH_LIMIT_MAX_SECONDS = 43_200;
+/** The longest the away, leave-the-queue, "Keep my spot?" and answer times can be: a year, so in practice no limit. */
+export const QUEUE_TIMER_MAX_MINUTES = 525_600;
 
 /**
  * The one link a station shows in the page header. Only http and https, the
@@ -373,13 +375,13 @@ export const stationSettingsSchema = z.object({
   /** Null takes the link down. */
   headerLink: stationLinkSchema.nullable().optional(),
   /** Minutes unseen before a seat holder's turn is passed over. */
-  awayGraceMinutes: z.number().int().min(1).max(60).optional(),
+  awayGraceMinutes: z.number().int().min(1).max(QUEUE_TIMER_MAX_MINUTES).optional(),
   /** Minutes unseen before an away seat holder leaves the queue; 0 never. At least the grace, checked with it. */
-  awayRemovalMinutes: z.number().int().min(0).max(240).optional(),
+  awayRemovalMinutes: z.number().int().min(0).max(QUEUE_TIMER_MAX_MINUTES).optional(),
   /** Idle minutes before a seat holder is asked "Keep my spot?" as their turn nears; 0 never asks. */
-  afkMinutes: z.union([z.literal(0), z.number().int().min(10).max(240)]).optional(),
+  afkMinutes: z.union([z.literal(0), z.number().int().min(10).max(QUEUE_TIMER_MAX_MINUTES)]).optional(),
   /** Minutes to answer that before their turn is passed over. */
-  stillHereAnswerMinutes: z.number().int().min(1).max(10).optional(),
+  stillHereAnswerMinutes: z.number().int().min(1).max(QUEUE_TIMER_MAX_MINUTES).optional(),
   /** Whether a public destiny.gg chat message counts as activity. */
   countChatActivity: z.boolean().optional(),
 });
