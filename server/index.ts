@@ -4,7 +4,7 @@ import { createApp } from '../src/server/app';
 import { shutdownServerAnalytics } from '../src/server/analytics';
 import { getSessionUserByToken, readSessionTokenFromCookieHeader } from '../src/server/auth';
 import { getDatabase } from '../src/server/db/client';
-import { getEnv } from '../src/server/env';
+import { adminSettingWarnings, getEnv } from '../src/server/env';
 import { applySeeds } from '../src/server/seed';
 import { watchTracker } from '../src/server/watchers';
 import {
@@ -21,6 +21,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { ConnectionRegistry } from './connections';
 
 const env = getEnv();
+for (const warning of adminSettingWarnings(process.env, env)) console.warn(warning);
 const connections = new ConnectionRegistry<WebSocket>();
 // The DJ rotation asks who has a station open when it decides whose turn it is.
 setSocketPresence((stationId) => connections.signedInUserIds(stationId));

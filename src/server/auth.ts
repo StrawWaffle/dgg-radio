@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, desc, eq, gt, isNotNull, isNull, lt, max, sql } from 'drizzle-orm';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { Context } from 'hono';
@@ -8,9 +8,23 @@ import { getDatabase, type Database } from './db/client';
 import { refreshChatCounts } from './chat';
 import { resolveFlair } from './flair';
 import { oauthLoginTransactions, sessions, users } from './db/schema';
-import { getAdminUsernames, getEnv, getEmbedBlockedSites, type ServerEnv } from './env';
+import { getAdminUserIds, getEnv, getEmbedBlockedSites, type ServerEnv } from './env';
 
 const SESSION_COOKIE = 'dgg_radio_session';
+/**
+ * The login's state, kept by the browser that started it. The state in the DB
+ * is one-use, but on its own it says nothing about whose browser hands it back:
+ * someone could start a login, stop at Destiny's redirect, and send the link to
+ * someone else, who would then be signed in as them. The callback takes the
+ * state only from the browser holding this cookie.
+ *
+ * `SameSite=Lax` is enough: the cookie is set by the API's own page (the top-
+ * level /api/auth/login) and read by a fetch from DGG Radio's page, and the API
+ * and the site share a registrable domain (radio-api.strawwaffle.dev and
+ * strawwaffle.dev; localhost locally), so that fetch is same-site.
+ */
+const LOGIN_COOKIE = 'dgg_radio_login';
+const LOGIN_COOKIE_PATH = '/api/auth';
 const LOGIN_TTL_MS = 5 * 60 * 1_000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 
@@ -61,21 +75,22 @@ function buildDggCodeChallenge(codeVerifier: string, clientSecret: string): stri
 }
 
 /**
- * Only ADMIN_DGG_USERNAMES grants a role at sign-in. Destiny's own ADMIN and
+ * Only ADMIN_DGG_USER_IDS grants a role at sign-in. Destiny's own ADMIN and
  * MODERATOR roles are deliberately not read: no login has yet arrived carrying
  * either, so the mapping was never confirmed against a real response and is off
  * until it can be. Every other role is granted on the admin page. The identity's
  * roles are still stored, so a future login by a real Destiny mod shows what the
  * array actually contains.
  */
-export function radioRole(username: string, env: ServerEnv): UserRole {
-  return getAdminUsernames(env).has(username.toLowerCase()) ? 'admin' : 'listener';
+export function radioRole(dggUserId: string, env: ServerEnv): UserRole {
+  return getAdminUserIds(env).has(dggUserId) ? 'admin' : 'listener';
 }
 
+/** Starts a login: the URL to send the browser to, and the state its cookie keeps. */
 export async function createAuthorizationUrl(
   db: Database = getDatabase(),
   env: ServerEnv = getEnv(),
-): Promise<string> {
+): Promise<{ url: string; state: string }> {
   const state = randomBytes(32).toString('hex');
   const verifier = randomToken(48);
   const now = new Date();
@@ -94,7 +109,30 @@ export async function createAuthorizationUrl(
   authorizeUrl.searchParams.set('state', state);
   authorizeUrl.searchParams.set('code_challenge', buildDggCodeChallenge(verifier, env.DGG_CLIENT_SECRET));
   authorizeUrl.searchParams.set('code_challenge_method', 'S256');
-  return authorizeUrl.toString();
+  return { url: authorizeUrl.toString(), state };
+}
+
+export function setLoginCookie(context: Context, state: string, env: ServerEnv = getEnv()): void {
+  setCookie(context, LOGIN_COOKIE, state, {
+    maxAge: LOGIN_TTL_MS / 1_000,
+    httpOnly: true,
+    path: LOGIN_COOKIE_PATH,
+    sameSite: 'Lax',
+    secure: env.APP_ORIGIN.startsWith('https://'),
+  });
+}
+
+/**
+ * Whether the browser sending the callback is the one that started this
+ * login. The cookie goes either way: a login is tried once.
+ */
+export function takeLoginCookie(context: Context, state: string, env: ServerEnv = getEnv()): boolean {
+  const kept = getCookie(context, LOGIN_COOKIE);
+  deleteCookie(context, LOGIN_COOKIE, { path: LOGIN_COOKIE_PATH, secure: env.APP_ORIGIN.startsWith('https://') });
+  if (!kept) return false;
+  const a = Buffer.from(kept, 'utf8');
+  const b = Buffer.from(state, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 async function exchangeAuthorizationCode(
@@ -160,7 +198,7 @@ export async function completeAuthorization(
   const verifier = await consumeLoginTransaction(state, db);
   const accessToken = await exchangeAuthorizationCode(code, verifier, env);
   const identity = await fetchDggIdentity(accessToken, env);
-  const role = radioRole(identity.username, env);
+  const role = radioRole(identity.userId, env);
   const flair = resolveFlair(identity.features);
 
   const [user] = await db

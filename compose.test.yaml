@@ -54,7 +54,7 @@ services:
       DGG_CLIENT_SECRET: dev-secret
       # No one-click sign-in buttons here; name the admin setting under the username field.
       DGG_QUICK_USERS: ''
-      DGG_ADMIN_HINT: ADMIN_DGG_USERNAMES
+      DGG_ADMIN_HINT: "ADMIN_DGG_USER_IDS (it lists user ids, not names)"
     volumes:
       - ./dev/dgg-oauth/server.mjs:/srv/server.mjs:ro
     ports:

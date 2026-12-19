@@ -46,7 +46,12 @@ const envSchema = z
     DGG_ORIGIN: providerOrigin,
     /** Where the browser is sent to authorize. */
     DGG_AUTHORIZE_ORIGIN: providerOrigin,
-    ADMIN_DGG_USERNAMES: z.string().default(''),
+    /**
+     * Root admins, as Destiny user ids (the `userId` of /api/userinfo, stored as
+     * `users.dgg_user_id`), separated by commas. An id, never a username: a
+     * name can be changed or given up and registered again by someone else.
+     */
+    ADMIN_DGG_USER_IDS: z.string().default(''),
     /**
      * The StrawWaffle chat archive's API, which counts each person's yee, pepe
      * and dancing emotes. The deployed API reaches it over the shared
@@ -113,12 +118,33 @@ export function getEnv(): ServerEnv {
   return cachedEnv;
 }
 
-export function getAdminUsernames(env: ServerEnv): Set<string> {
+export function getAdminUserIds(env: ServerEnv): Set<string> {
   return new Set(
-    env.ADMIN_DGG_USERNAMES.split(',')
-      .map((username) => username.trim().toLowerCase())
+    env.ADMIN_DGG_USER_IDS.split(',')
+      .map((id) => id.trim())
       .filter(Boolean),
   );
+}
+
+/**
+ * What the startup log says about the root admin setting. Root admins were
+ * named by username in ADMIN_DGG_USERNAMES, which is no longer read; a host
+ * still carrying it has to move them to ADMIN_DGG_USER_IDS. Admins already in
+ * the database keep their role either way, so nobody is signed out of admin
+ * by the change, but until the ids are set nobody is a root admin.
+ */
+export function adminSettingWarnings(source: Record<string, unknown>, env: ServerEnv): string[] {
+  const warnings: string[] = [];
+  if (typeof source.ADMIN_DGG_USERNAMES === 'string' && source.ADMIN_DGG_USERNAMES.trim() !== '') {
+    warnings.push(
+      'ADMIN_DGG_USERNAMES is no longer read. Put the root admins\' Destiny user ids in ADMIN_DGG_USER_IDS ' +
+        '(select username, dgg_user_id from users where role = \'admin\') and remove ADMIN_DGG_USERNAMES.',
+    );
+  }
+  if (getAdminUserIds(env).size === 0) {
+    warnings.push('ADMIN_DGG_USER_IDS is empty: there are no root admins.');
+  }
+  return warnings;
 }
 
 /** EMBED_BLOCKED_SITES as a set of origins. */

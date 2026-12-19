@@ -52,7 +52,9 @@ import {
   getSessionUser,
   listEmbedSites,
   revokeEmbedSite,
+  setLoginCookie,
   setSessionCookie,
+  takeLoginCookie,
   type AuthenticatedUser,
 } from './auth';
 import {
@@ -579,9 +581,16 @@ export function createApp(dependencies: AppDependencies) {
      * that would have caught it.
      */
     .get('/health', (context) => context.json({ ok: true, liveSocket: watchTracker.liveSocket() }))
-    .get('/api/auth/login', async (context) => context.redirect(await createAuthorizationUrl()))
+    .get('/api/auth/login', async (context) => {
+      const { url, state } = await createAuthorizationUrl();
+      setLoginCookie(context, state);
+      return context.redirect(url);
+    })
     .post('/api/auth/callback', zValidator('json', callbackSchema), async (context) => {
       const { code, state } = context.req.valid('json');
+      if (!takeLoginCookie(context, state)) {
+        throw new AuthenticationError('This sign-in was started in another browser, or took too long. Start again from the station.');
+      }
       const session = await completeAuthorization(code, state);
       setSessionCookie(context, session.sessionToken, session.expiresAt);
       captureServerEvent(session.userId, 'user_signed_in');

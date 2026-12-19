@@ -12,7 +12,7 @@ const env: ServerEnv = {
   DGG_REDIRECT_URI: 'http://localhost:4321/auth/callback',
   DGG_ORIGIN,
   DGG_AUTHORIZE_ORIGIN: DGG_ORIGIN,
-  ADMIN_DGG_USERNAMES: 'picklesnathan',
+  ADMIN_DGG_USER_IDS: '1001, 1002',
   CHAT_ARCHIVE_URL: 'http://archive.test',
   CHAT_RELAY_URL: undefined,
   EMBED_BLOCKED_SITES: '',
@@ -21,10 +21,10 @@ const env: ServerEnv = {
 };
 
 describe('radio roles', () => {
-  it('grants admin only to a configured root admin', () => {
-    expect(radioRole('picklesnathan', env)).toBe('admin');
-    expect(radioRole('PicklesNathan', env)).toBe('admin');
-    expect(radioRole('viewer', env)).toBe('listener');
+  it('grants admin only to a configured root admin, by Destiny user id', () => {
+    expect(radioRole('1001', env)).toBe('admin');
+    expect(radioRole('1002', env)).toBe('admin');
+    expect(radioRole('1003', env)).toBe('listener');
   });
 });
 

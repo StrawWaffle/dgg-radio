@@ -3,7 +3,7 @@ import type { StationMember, UserRole } from '../shared/contracts';
 import { getDatabase, type Database } from './db/client';
 import { queueItems, stationMembers, users } from './db/schema';
 import { MAIN_STATION_ID } from './stations';
-import { getAdminUsernames, getEnv } from './env';
+import { getAdminUserIds, getEnv } from './env';
 
 export class AdminError extends Error {
   constructor(
@@ -27,17 +27,19 @@ export interface AdminSummary {
 }
 
 /**
- * Root admins come from ADMIN_DGG_USERNAMES. Everyone else is promoted through
- * the admin page, so the database is the source of truth for them.
+ * Root admins come from ADMIN_DGG_USER_IDS, by Destiny user id. Everyone else
+ * is promoted through the admin page, so the database is the source of truth
+ * for them.
  */
-export function isRootAdmin(username: string): boolean {
-  return getAdminUsernames(getEnv()).has(username.toLowerCase());
+export function isRootAdmin(dggUserId: string): boolean {
+  return getAdminUserIds(getEnv()).has(dggUserId);
 }
 
 export async function listAdmins(db: Database = getDatabase()): Promise<AdminSummary[]> {
   const rows = await db
     .select({
       id: users.id,
+      dggUserId: users.dggUserId,
       username: users.username,
       avatarUrl: users.avatarUrl,
       role: users.role,
@@ -47,9 +49,9 @@ export async function listAdmins(db: Database = getDatabase()): Promise<AdminSum
     .where(eq(users.role, 'admin'))
     .orderBy(asc(users.username));
 
-  return rows.map((row) => ({
+  return rows.map(({ dggUserId, ...row }) => ({
     ...row,
-    isRoot: isRootAdmin(row.username),
+    isRoot: isRootAdmin(dggUserId),
     lastSeenAt: row.lastSeenAt.toISOString(),
   }));
 }
@@ -77,6 +79,7 @@ export async function listUsers(
     .with(queued)
     .select({
       id: users.id,
+      dggUserId: users.dggUserId,
       username: users.username,
       avatarUrl: users.avatarUrl,
       role: users.role,
@@ -98,9 +101,9 @@ export async function listUsers(
     .orderBy(desc(users.lastSeenAt))
     .limit(50);
 
-  return rows.map((row) => ({
+  return rows.map(({ dggUserId, ...row }) => ({
     ...row,
-    isRoot: isRootAdmin(row.username),
+    isRoot: isRootAdmin(dggUserId),
     lastSeenAt: row.lastSeenAt.toISOString(),
   }));
 }
@@ -111,13 +114,13 @@ export async function setUserRole(
   db: Database = getDatabase(),
 ): Promise<void> {
   const [target] = await db
-    .select({ username: users.username })
+    .select({ username: users.username, dggUserId: users.dggUserId })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   if (!target) throw new AdminError('USER_NOT_FOUND', 'That user does not exist.', 404);
 
-  if (role !== 'admin' && isRootAdmin(target.username)) {
+  if (role !== 'admin' && isRootAdmin(target.dggUserId)) {
     throw new AdminError(
       'ROOT_ADMIN',
       `${target.username} is configured as a root admin and cannot be removed here.`,

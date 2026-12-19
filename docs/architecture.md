@@ -85,7 +85,7 @@ It never refuses or drops anything. A track over the limit for now can be queued
 
 The local user key is Destiny's stable `userId`, not the username. Each login refreshes username, status, roles, and features.
 
-Roles live in the database, at two levels. `users.role` is site-wide and is listener or admin. Running a station is a station role in `station_members`: an `owner` changes the station's settings, rules, stream and overlays and picks its moderators, and a `mod` blocks tracks, skips the current one, reorders the station queue, and edits the station's rule lists. A site admin acts as an owner in every station without a membership row. `users.can_create_stations` is the whitelist of who may create a station, and only a site admin changes it. Names in `ADMIN_DGG_USERNAMES` are root admins, and the API refuses to demote them.
+Roles live in the database, at two levels. `users.role` is site-wide and is listener or admin. Running a station is a station role in `station_members`: an `owner` changes the station's settings, rules, stream and overlays and picks its moderators, and a `mod` blocks tracks, skips the current one, reorders the station queue, and edits the station's rule lists. A site admin acts as an owner in every station without a membership row. `users.can_create_stations` is the whitelist of who may create a station, and only a site admin changes it. Destiny user ids in `ADMIN_DGG_USER_IDS` are root admins, and the API refuses to demote them. They are ids, not usernames, because a name can change hands.
 
 A route that acts on a queue item or a rule is judged by the station that item or rule belongs to, not by a station named in the request, so moderating one station never reaches into another. The server, the exports, the archive, the moderation log and the people list stay with site admins.
 
@@ -106,6 +106,8 @@ That is eleven requests per person against an API allowing sixty a minute, which
 The app discards Destiny access and refresh tokens after fetching user info. It issues an independent random 30-day session token, stores only its SHA-256 hash, and sends the token in an HTTP-only cookie. State-changing endpoints enforce the configured frontend origin.
 
 Destiny redirects to `/auth/callback` on the frontend, which posts the code to the API. The registered redirect is therefore tied to the stable public site rather than to wherever the API happens to run.
+
+The login's state is bound to the browser that started it. `/api/auth/login` stores the state's hash and the code verifier in `oauth_login_transactions` (one use, five minutes) and also sets the state in an HttpOnly `SameSite=Lax` cookie, `dgg_radio_login`, on the API host under `/api/auth`. The callback is refused unless that cookie matches the state it posts, and the cookie is cleared either way. Without it, someone could start a login, stop at Destiny's redirect and send the link to someone else, who would be signed in as them. The cookie reaches the callback because the API and the site share a registrable domain (radio-api.strawwaffle.dev and strawwaffle.dev), so the callback page's fetch is same-site.
 
 ## Rules
 

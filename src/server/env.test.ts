@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DGG_ORIGIN, parseEnv } from './env';
+import { adminSettingWarnings, DGG_ORIGIN, getAdminUserIds, parseEnv } from './env';
 
 const base = {
   DATABASE_URL: 'postgresql://unused',
@@ -73,5 +73,22 @@ describe('the YouTube search switch', () => {
   it('takes data-api and refuses anything else', () => {
     expect(parseEnv({ ...base, YOUTUBE_SEARCH: 'data-api' }).YOUTUBE_SEARCH).toBe('data-api');
     expect(() => parseEnv({ ...base, YOUTUBE_SEARCH: 'ytsr' })).toThrow();
+  });
+});
+
+describe('root admins', () => {
+  it('are Destiny user ids, separated by commas', () => {
+    expect([...getAdminUserIds(parseEnv({ ...base, ADMIN_DGG_USER_IDS: ' 1001, 1002 ,' }))]).toEqual(['1001', '1002']);
+    expect(getAdminUserIds(parseEnv(base)).size).toBe(0);
+  });
+
+  it('say at startup when the old username setting is still there, or none are set', () => {
+    const old = { ...base, ADMIN_DGG_USERNAMES: 'someone' };
+    expect(adminSettingWarnings(old, parseEnv(old))).toEqual([
+      expect.stringMatching(/ADMIN_DGG_USERNAMES is no longer read/),
+      expect.stringMatching(/ADMIN_DGG_USER_IDS is empty/),
+    ]);
+    const moved = { ...base, ADMIN_DGG_USER_IDS: '1001' };
+    expect(adminSettingWarnings(moved, parseEnv(moved))).toEqual([]);
   });
 });

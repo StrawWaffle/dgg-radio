@@ -11,6 +11,8 @@ process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 vi.mock('./auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./auth')>()),
   getSessionUser: vi.fn(),
+  createAuthorizationUrl: vi.fn(),
+  completeAuthorization: vi.fn(),
   createEmbedToken: vi.fn(async () => ({ token: 'embed-token-0123456789abcdef', expiresAt: new Date('2027-01-02T00:00:00.000Z') })),
   listEmbedSites: vi.fn(async () => []),
   revokeEmbedSite: vi.fn(async () => {}),
@@ -107,7 +109,7 @@ vi.mock('./watcher-embeds', () => ({
   updateWatcherEmbedSettings: vi.fn(),
 }));
 
-const { createEmbedToken, getSessionUser, revokeEmbedSite } = await import('./auth');
+const { completeAuthorization, createAuthorizationUrl, createEmbedToken, getSessionUser, revokeEmbedSite } = await import('./auth');
 const { setUserRole } = await import('./admins');
 const { reorderRules } = await import('./rules');
 const { getStorageSnapshot } = await import('./storage');
@@ -705,6 +707,66 @@ describe("a site's embed token", () => {
     vi.mocked(getSessionUser).mockResolvedValue(user('listener'));
     expect((await request('/api/auth/connections', 'DELETE', { site: 'https://play.dggtrivia.workers.dev' })).status).toBe(200);
     expect(revokeEmbedSite).toHaveBeenCalledWith(USER_ID, 'https://play.dggtrivia.workers.dev');
+  });
+});
+
+describe('signing in with Destiny', () => {
+  const STATE = 'a'.repeat(64);
+  const OTHER_STATE = 'b'.repeat(64);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRateLimits();
+    vi.mocked(createAuthorizationUrl).mockResolvedValue({ url: 'https://www.destiny.gg/oauth/authorize?state=x', state: STATE });
+    vi.mocked(completeAuthorization).mockResolvedValue({
+      sessionToken: 'session-token',
+      expiresAt: new Date('2027-01-02T00:00:00.000Z'),
+      userId: USER_ID,
+    });
+  });
+
+  function callback(state: string, cookie?: string) {
+    return app.request('/api/auth/callback', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://localhost:4321',
+        ...(cookie === undefined ? {} : { Cookie: cookie }),
+      },
+      body: JSON.stringify({ code: 'the-code', state }),
+    });
+  }
+
+  it("gives the browser that starts a login its state, in a cookie only the API's auth routes read", async () => {
+    const response = await app.request('/api/auth/login');
+    expect(response.status).toBe(302);
+    expect(response.headers.get('Location')).toBe('https://www.destiny.gg/oauth/authorize?state=x');
+    const cookie = response.headers.get('Set-Cookie') ?? '';
+    expect(cookie).toContain(`dgg_radio_login=${STATE}`);
+    expect(cookie).toContain('HttpOnly');
+    expect(cookie).toContain('SameSite=Lax');
+    expect(cookie).toContain('Path=/api/auth');
+    expect(cookie).toContain('Max-Age=300');
+  });
+
+  it('completes the login only in the browser that started it', async () => {
+    const response = await callback(STATE, `dgg_radio_login=${STATE}`);
+    expect(response.status).toBe(200);
+    expect(completeAuthorization).toHaveBeenCalledWith('the-code', STATE);
+    const cookies = response.headers.getSetCookie();
+    expect(cookies.some((cookie) => cookie.startsWith('dgg_radio_login=;') && cookie.includes('Max-Age=0'))).toBe(true);
+    expect(cookies.some((cookie) => cookie.startsWith('dgg_radio_session=session-token'))).toBe(true);
+  });
+
+  // Login CSRF: someone starts a login, stops at Destiny's redirect, and sends
+  // the link on. Whoever opens it holds a valid one-use state, but not the cookie.
+  it("refuses a state handed over from another browser's login", async () => {
+    for (const cookie of [undefined, `dgg_radio_login=${OTHER_STATE}`, 'dgg_radio_login=short']) {
+      const response = await callback(STATE, cookie);
+      expect(response.status, String(cookie)).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: 'LOGIN_FAILED' } });
+    }
+    expect(completeAuthorization).not.toHaveBeenCalled();
   });
 });
 

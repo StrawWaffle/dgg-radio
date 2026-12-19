@@ -6,8 +6,8 @@ The Astro frontend is a static site on GitHub Pages, at https://strawwaffle.dev/
 
 ## What works
 
-- Destiny's custom OAuth flow with one-use, five-minute login state, returning to a frontend callback
-- Database-backed admins and per-station owners and mods, with root admins named in the environment who cannot be demoted
+- Destiny's custom OAuth flow with one-use, five-minute login state bound to the browser that started it, returning to a frontend callback
+- Database-backed admins and per-station owners and mods, with root admins named in the environment by Destiny user id who cannot be demoted
 - A DJ rotation over unlimited per-person queues, reorderable by the station's mods; listeners reorder their own queue and can take a track back out before it plays
 - Synchronized YouTube and SoundCloud playback from the server clock
 - Region, embeddability, age restriction, live status, processing state, and duration checks, cached per track
@@ -104,7 +104,7 @@ destiny.gg allows one application per account and has no test applications, so t
 
 It is a replacement, not a bypass. The station's own OAuth code runs unchanged, and the stand-in verifies the secret-bound code challenge the way the archived PHP does, so a login that works here has been through every step but Destiny's own account check. **Sign in with Destiny** lands on a form asking for a username, an optional Destiny user id, the features that decide flair colour and team, and the roles to store on the account.
 
-A username in `ADMIN_DGG_USERNAMES` signs in as an admin, the same as on the real site. The user id is what identifies the account: leaving it blank derives a stable one from the username and creates a fresh listener, and pasting an existing `dgg_user_id` signs in as a row that is already there.
+A user id in `ADMIN_DGG_USER_IDS` signs in as an admin, the same as on the real site. The user id is what identifies the account: leaving it blank derives a stable one from the username and creates a fresh listener, and pasting an existing `dgg_user_id` signs in as a row that is already there. To be a local admin, sign in once, read your `dgg_user_id` with the query below, put it in `ADMIN_DGG_USER_IDS` and recreate the API.
 
 ```sh
 docker compose -f compose.yaml -f compose.test.yaml exec db psql -U dgg_radio -d dgg_radio -c 'select username, dgg_user_id from users'
@@ -122,7 +122,7 @@ The callback is a frontend route, not an API route. Destiny redirects the browse
 
 Destiny's flow is not standard PKCE. The backend implements the secret-bound challenge described in the project's [OAuth research](docs/research/dgg-oauth-netlify.md). Keep the client secret on the API host.
 
-Admins make people admins, main station mods, or station creators on `/admin`. The only role sign-in grants is admin, to a username in `ADMIN_DGG_USERNAMES`. These are root admins and the API refuses to demote them.
+Admins make people admins, main station mods, or station creators on `/admin`. The only role sign-in grants is admin, to a Destiny user id in `ADMIN_DGG_USER_IDS` (the `userId` of Destiny's `/api/userinfo`, stored as `users.dgg_user_id`). These are root admins and the API refuses to demote them. Usernames are not used: a name can be changed and registered again by someone else. `ADMIN_DGG_USERNAMES` is no longer read; the API's startup log warns while it is still set.
 
 A blocklist rule can be added to from `/admin` without waiting for somebody to play the thing: paste a link, or search, and choose whether to block the one track or everything by whoever published it. On YouTube that is the channel; on SoundCloud it is the account that uploaded the track. Blocking an artist also drops anything already waiting in the queue that it now covers.
 

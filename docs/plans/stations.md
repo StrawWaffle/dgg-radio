@@ -19,7 +19,7 @@ Two levels, kept apart:
 
 | Level | Who | Can |
 | --- | --- | --- |
-| Site admin | Root admins from `ADMIN_DGG_USERNAMES` | Whitelist station creators, act in every station |
+| Site admin | Root admins from `ADMIN_DGG_USER_IDS` | Whitelist station creators, act in every station |
 | Station creator | Users the site admin whitelists | Create a station they then own |
 | Station owner | The creator of a station | Settings, channel, overlays, rules, and that station's moderators |
 | Station moderator | Users the owner whitelists | Block, skip, reorder, and edit that station's rule lists |

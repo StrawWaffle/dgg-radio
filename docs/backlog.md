@@ -7,7 +7,7 @@ leave this file when they ship or when they stop mattering.
 
 `radioRole` used to map Destiny's `ADMIN` to radio admin and `MODERATOR` to
 radio mod at sign-in, so a real destiny.gg moderator would arrive already able
-to block and skip. That mapping is switched off: only `ADMIN_DGG_USERNAMES`
+to block and skip. That mapping is switched off: only `ADMIN_DGG_USER_IDS`
 grants anything at sign-in, and every other role is given on `/admin`.
 
 It was never known to be wrong. It was never known to be right either, because

@@ -13,7 +13,7 @@ process.env.DGG_CLIENT_SECRET ??= 'test-secret';
 process.env.DGG_REDIRECT_URI ??= 'http://localhost:4321/auth/callback';
 process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
 // The environment is what makes someone a root admin.
-process.env.ADMIN_DGG_USERNAMES = 'picklesnathan, StrawWaffle';
+process.env.ADMIN_DGG_USER_IDS = 'dgg-picklesnathan, dgg-StrawWaffle';
 
 const { AdminError, isRootAdmin, listAdmins, listUsers, setUserRole } = await import('./admins');
 const schema = await import('./db/schema');
@@ -46,10 +46,14 @@ describe.skipIf(!connectionString)('admin management', () => {
     return row!.id;
   }
 
-  it('reads root admins out of the environment, ignoring case', () => {
-    expect(isRootAdmin('PicklesNathan')).toBe(true);
-    expect(isRootAdmin('strawwaffle')).toBe(true);
-    expect(isRootAdmin('someone_else')).toBe(false);
+  it('reads root admins out of the environment by Destiny user id', () => {
+    expect(isRootAdmin('dgg-picklesnathan')).toBe(true);
+    expect(isRootAdmin('dgg-StrawWaffle')).toBe(true);
+    expect(isRootAdmin('dgg-someone_else')).toBe(false);
+  });
+
+  it('does not take a username for an id', () => {
+    expect(isRootAdmin('picklesnathan')).toBe(false);
   });
 
   it('marks which admins came from the environment', async () => {
@@ -61,6 +65,20 @@ describe.skipIf(!connectionString)('admin management', () => {
     expect(admins.map(({ username, isRoot }) => [username, isRoot])).toEqual([
       ['picklesnathan', true],
       ['promoted_mod', false],
+    ]);
+  });
+
+  // A Destiny name can change hands; the id stays with the account.
+  it('follows the root admin through a rename, and not their old name to someone else', async () => {
+    await db.insert(users).values([
+      { dggUserId: 'dgg-picklesnathan', username: 'renamed_pickles', role: 'admin', dggStatus: 'Active' },
+      { dggUserId: 'dgg-newcomer', username: 'picklesnathan', role: 'admin', dggStatus: 'Active' },
+    ]);
+
+    const admins = await listAdmins(db);
+    expect(admins.map(({ username, isRoot }) => [username, isRoot])).toEqual([
+      ['picklesnathan', false],
+      ['renamed_pickles', true],
     ]);
   });
 

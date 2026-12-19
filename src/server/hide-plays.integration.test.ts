@@ -12,7 +12,7 @@ process.env.DGG_CLIENT_ID ??= 'test-client';
 process.env.DGG_CLIENT_SECRET ??= 'test-secret';
 process.env.DGG_REDIRECT_URI ??= 'http://localhost:4321/auth/callback';
 process.env.YOUTUBE_API_KEY ??= 'test-youtube-key';
-process.env.ADMIN_DGG_USERNAMES = 'the_developer';
+process.env.ADMIN_DGG_USER_IDS = 'dgg-the_developer';
 
 const { getModerationLog, hideArchivePlay, hidePlay, unhidePlays } = await import('./moderation');
 const { getUserProfile, listHistory } = await import('./community');

@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { OwnedStation, StationListing, StationModerator, StationRole, StationStaff } from '../shared/contracts';
-import { getAdminUsernames, getEnv } from './env';
+import { getAdminUserIds, getEnv } from './env';
 import type { AuthenticatedUser } from './auth';
 import { getDatabase, type Database } from './db/client';
 import {
@@ -370,19 +370,24 @@ export async function listStationStaff(
       .innerJoin(users, eq(users.id, stationMembers.userId))
       .where(eq(stationMembers.stationId, stationId))
       .orderBy(asc(stationMembers.role), asc(users.username)),
-    db.select(person).from(users).where(eq(users.role, 'admin')).orderBy(asc(users.username)),
+    db
+      .select({ ...person, dggUserId: users.dggUserId })
+      .from(users)
+      .where(eq(users.role, 'admin'))
+      .orderBy(asc(users.username)),
   ]);
-  const roots = getAdminUsernames(getEnv());
-  const developers = admins.filter(({ username }) => roots.has(username.toLowerCase()));
+  const roots = getAdminUserIds(getEnv());
+  const people = admins.map(({ dggUserId, ...user }) => ({ user, root: roots.has(dggUserId) }));
+  const developers = people.filter(({ root }) => root).map(({ user }) => user);
   const apart = new Set(developers.map(({ id }) => id));
   const listed = new Set(members.map(({ user }) => user.id));
   return [
     ...members
       .filter(({ user }) => !apart.has(user.id))
       .map(({ user, stationRole }) => ({ user, role: stationRole })),
-    ...admins
-      .filter(({ id }) => !listed.has(id) && !apart.has(id))
-      .map((user) => ({ user, role: 'admin' as const })),
+    ...people
+      .filter(({ user, root }) => !root && !listed.has(user.id))
+      .map(({ user }) => ({ user, role: 'admin' as const })),
     ...developers.map((user) => ({ user, role: 'developer' as const })),
   ];
 }
