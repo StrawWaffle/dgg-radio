@@ -16,7 +16,7 @@ const body = src.slice(bodyStart, bodyEnd);
 
 const R = new Function(`${body}
 return { RADIO_API, RADIO_EVERY, RADIO_JITTER, RADIO_MAX_WAIT, RADIO_WAKE_GAP, RADIO_SEARCHES, radioStationUrl, radioRetryAfter,
-  radioAnswer, radioErrorText, radioSend, radioSearchWait, radioLink, radioPoller, radioProgress, radioStillHere, radioKeepSpot, radioMyTurn, radioOrdinal, radioTurnText,
+  radioAnswer, radioErrorText, radioSend, radioSearchWait, radioLink, radioPoller, radioProgress, radioStillHere, radioKeepSpot, radioMyTurn, radioOrdinal, radioTurnText, radioLimit, radioLimitText, radioLimitNote, radioTooLong,
   RADIO_ORIGIN, RADIO_WINDOW, RADIO_REMOTE_LIVE, RADIO_REMOTE_PING, RADIO_VOLUME_EVERY, radioRemoteRead, radioRemote,
   radioRemoteOpen, radioRemoteGone, radioRemoteLive, radioRemoteTake, radioRemoteSend, radioThrottle, radioRemoteOurs, radioRemoteWhy,
   RADIO_PIXELS, RADIO_FONT, RADIO_GLYPH_MISSING, RADIO_DOT, RADIO_STEP, radioPacer, radioPixelPath, radioPixelSvg,
@@ -651,6 +651,21 @@ test("Keep my spot: answered with a POST through the card's writes", async () =>
 // ---- Pinned versions
 // Glorp's userscript pins a card by its address and SHA-256, so a file under
 // public/card/v/ is the card at the commit it's named after, byte for byte, for good.
+test("the station's length limit: refused over it, waiting over a busy queue's lower one", () => {
+  assert.strictEqual(R.radioLimit(null), null);
+  assert.strictEqual(R.radioLimit({}), null);
+  assert.strictEqual(R.radioLimitNote(null, 9999), null);
+  const plain = R.radioLimit({ settings: { maxDurationSeconds: 480 }, durationLimit: { seconds: 480, people: 5 } });
+  assert.strictEqual(R.radioLimitText(plain), 'Tracks can be up to 8:00 long.');
+  assert.strictEqual(R.radioLimitNote(plain, 480), null);
+  assert.strictEqual(R.radioLimitNote(plain, 481), 'over the 8:00 limit');
+  assert(R.radioTooLong(plain, 481) && !R.radioTooLong(plain, 480));
+  const busy = R.radioLimit({ settings: { maxDurationSeconds: 600 }, durationLimit: { seconds: 300, people: 2 } });
+  assert.match(R.radioLimitText(busy), /^Tracks can be up to 10:00 long\. With 2 in the queue it's 5:00 for now;/);
+  assert.strictEqual(R.radioLimitNote(busy, 301), 'over 5:00 for now, waits');
+  assert(!R.radioTooLong(busy, 600), 'a waiting track can still be queued');
+});
+
 test('every pinned card version is the card at the commit it is named after', () => {
   const dir = new URL('../../public/card/v/', import.meta.url);
   const files = readdirSync(dir);

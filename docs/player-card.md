@@ -21,6 +21,11 @@ air and the tracks ahead, leaving out those whose turn is being passed over;
 it counts down with the card's clock and comes from the snapshot alone, so it
 asks the API nothing more.
 
+The station's length limit (the snapshot's `settings.maxDurationSeconds` and
+`durationLimit`) is written under the search, and in the sign-in line signed
+out. A track over it says so and can't be added; one over the lower limit of a
+busy queue is marked as waiting, wherever the panel lists it.
+
 It is one card for every place that shows the station outside its own pages:
 
 - **The Glorp userscript** on destiny.gg loads it with `@require` from

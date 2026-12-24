@@ -273,6 +273,29 @@ var DggRadioCard = (function () {
     var m = Math.ceil(t.seconds / 60);
     return text + (t.seconds < 60 ? ", any moment" : ", in about " + (m < 60 ? m + " min" : Math.floor(m / 60) + " h" + (m % 60 ? " " + (m % 60) + " min" : "")));
   }
+  /**
+   * How long the station's tracks may be: { max, now, people } in seconds, or null when the
+   * snapshot doesn't say. Over max one is refused; over now (lower while the people in the
+   * queue share the limit) it can be queued, but waits until the queue is smaller.
+   */
+  function radioLimit(snap) {
+    var max = snap && snap.settings && snap.settings.maxDurationSeconds;
+    if (!(max > 0)) return null;
+    var d = snap.durationLimit || {};
+    return { max: max, now: d.seconds > 0 && d.seconds < max ? d.seconds : max, people: d.people | 0 };
+  }
+  /** A limit as the station's pages write it, m:ss. */
+  function radioLimitTime(sec) { return Math.floor(sec / 60) + ":" + ("0" + sec % 60).slice(-2); }
+  function radioLimitText(l) {
+    return "Tracks can be up to " + radioLimitTime(l.max) + " long." +
+      (l.now < l.max ? " With " + l.people + " in the queue it's " + radioLimitTime(l.now) + " for now; longer ones wait until the queue is smaller." : "");
+  }
+  function radioTooLong(l, sec) { return !!l && sec > l.max; }
+  /** What the limit means for a track of [sec] seconds, or null when it fits. */
+  function radioLimitNote(l, sec) {
+    if (!l) return null;
+    return sec > l.max ? "over the " + radioLimitTime(l.max) + " limit" : sec > l.now ? "over " + radioLimitTime(l.now) + " for now, waits" : null;
+  }
   // ---- end of requests
 
   // ---- remote
@@ -765,7 +788,7 @@ var DggRadioCard = (function () {
     ".dgr-track>div{flex:1;min-width:0;display:flex;flex-direction:column}" +
     ".dgr-track strong,.dgr-track span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".dgr-track strong{font-weight:400;font-size:13px;color:var(--r-text)}.dgr-track span{font-size:12px;color:var(--r-muted)}" +
-    ".dgr-track .dgr-mine{color:var(--r-accent-soft)}" +
+    ".dgr-track .dgr-mine{color:var(--r-accent-soft)}.dgr-track .dgr-over{color:var(--r-amber)}.dgr .dgr-adding .dgr-limit{margin:9px 0 6px}" +
     // Your own row in Up next, and one whose turn is passed over.
     ".dgr-next .dgr-track.is-mine{margin:0 -6px;padding:0 6px;border-radius:4px;background:var(--r-accent-bg)}.dgr-next .dgr-track.is-away{opacity:.55}" +
     ".dgr-part p.dgr-turn{color:var(--r-accent-soft)}" +
@@ -1791,6 +1814,7 @@ var DggRadioCard = (function () {
               el("div", { "class": "dgr-filter", role: "group", "aria-label": "Search where" }, RADIO_PROVIDERS.map(function (pr) {
                 return el("button", { type: "button", "data-provider": pr[0], "aria-pressed": "false", text: pr[1], onclick: function () { radioFilter(pr[0]); } });
               })),
+              el("p", { "class": "dgr-limit" }),
               el("div", { "class": "dgr-msg" }),
               el("div", { "class": "dgr-results" }),
             ]),
@@ -1894,12 +1918,14 @@ var DggRadioCard = (function () {
     var m = item.media || item;
     var by = item.requestedBy ? item.requestedBy.username : null;
     var mine = !!(item.requestedBy && radioMe() && item.requestedBy.id === radioMe().id);
+    var over = radioLimitNote(radioLimit(radio && radio.snap), m.durationSeconds);
     var provider = m.provider === "youtube" ? el("span", { "class": "dgr-yt", text: "YouTube" }) : m.provider === "soundcloud" ? el("span", { "class": "dgr-sc", text: "SoundCloud" }) : null;
     return el("div", { "class": "dgr-track" }, [
       el("div", {}, [
         m.canonicalUrl || m.url ? el("a", { href: m.canonicalUrl || m.url, target: "_blank", rel: "noopener noreferrer", style: "color:inherit;text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", title: m.title }, [el("strong", { text: m.title })]) : el("strong", { text: m.title }),
         el("span", {}, [m.artist || "", by ? el("span", { "class": mine ? "dgr-mine" : "", text: (m.artist ? " · " : "") + (mine ? "you" : by) }) : null,
           !by && provider ? (m.artist ? " · " : "") : null, !by ? provider : null]),
+        over ? el("span", { "class": "dgr-over", text: over }) : null,
       ]),
       el("time", { text: radioTime(m.durationSeconds) }),
     ].concat(extra || []));
@@ -1931,6 +1957,9 @@ var DggRadioCard = (function () {
 
     var adding = p.querySelector(".dgr-adding");
     adding.hidden = !me;
+    var limit = radioLimit(snap), limitLine = p.querySelector(".dgr-limit");
+    limitLine.hidden = !limit;
+    limitLine.textContent = limit ? radioLimitText(limit) : "";
     var msg = p.querySelector(".dgr-msg");
     msg.textContent = "";
     if (radio.panelMsg) msg.appendChild(el("p", { "class": radio.panelOk ? "dgr-ok" : "dgr-error", role: "status" }, radio.panelMsg));
@@ -1938,7 +1967,7 @@ var DggRadioCard = (function () {
     if (!me && radio.preview) return radioPreview(null);
     var results = p.querySelector(".dgr-results");
     // Drawn again only when they change: a new frame would restart a preview that's playing.
-    var drawn = [radio.results, radio.preview, radio.busy, !!me];
+    var drawn = [radio.results, radio.preview, radio.busy, !!me, limit && limit.max, limit && limit.now];
     var same = radio.resultsDrawn && drawn.every(function (x, i) { return x === radio.resultsDrawn[i]; });
     radio.resultsDrawn = drawn;
     if (!same) results.textContent = "";
@@ -1948,7 +1977,7 @@ var DggRadioCard = (function () {
         var open = radio.preview === r.url;
         var add = el("button", { type: "button", "class": "dgr-icon", title: "Add to your queue", "aria-label": "Add " + r.title + " to your queue",
           onclick: function () { radioAdd(r.url, r.title); } }, [radioIcon("plus")]);
-        add.disabled = radio.busy;
+        add.disabled = radio.busy || radioTooLong(limit, r.durationSeconds);
         var source = opts.preview ? radioPreviewSource(r) : null;
         var row = radioTrackRow(r, [
           source ? el("button", { type: "button", "class": "dgr-icon", "aria-pressed": open ? "true" : "false",
@@ -1977,7 +2006,7 @@ var DggRadioCard = (function () {
     signin.textContent = "";
     if (snap && !me && opts.signIn) {
       signin.appendChild(el("p", {}, [el("a", { href: opts.signIn.href, target: "_blank", rel: "noopener", text: "Sign in to DGG Radio", onclick: radioSignIn }),
-        " to add tracks and see your queue."]));
+        " to add tracks and see your queue."].concat(limit ? [" " + radioLimitText(limit)] : [])));
     }
 
     // The tabs, with how many wait in each queue.
@@ -2051,7 +2080,7 @@ var DggRadioCard = (function () {
       var m = item.media, url = m.canonicalUrl || m.url;
       var add = me && url ? el("button", { type: "button", "class": "dgr-icon", title: "Add to your queue", "aria-label": "Add " + m.title + " to your queue",
         onclick: function () { radioAdd(url, m.title); } }, [radioIcon("plus")]) : null;
-      if (add) add.disabled = radio.busy;
+      if (add) add.disabled = radio.busy || radioTooLong(limit, m.durationSeconds);
       var votes = el("span", { "class": "dgr-past-votes", title: item.upvotes + " up, " + item.downvotes + " down", "aria-label": item.upvotes + " up, " + item.downvotes + " down" },
         [radioIcon("up"), String(item.upvotes), radioIcon("down"), String(item.downvotes)]);
       var row = radioTrackRow(item, [votes, add]);

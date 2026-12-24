@@ -314,6 +314,51 @@ test("QUEUE can be shown by the page: openQueue true keeps it closed here; the Q
   assert.deepStrictEqual(closed, [1]);
 });
 
+test("the station's length limit: under the search, on tracks over it, and Add off for those", async () => {
+  const track = (id, title, durationSeconds) => ({ id, away: false, requestedBy: ME, startedAt: new Date(T0).toISOString(), status: 'finished', upvotes: 0, downvotes: 0,
+    media: { id: `m-${id}`, title, artist: 'Band', durationSeconds, provider: 'youtube', canonicalUrl: `https://www.youtube.com/watch?v=${id}` } });
+  const found = [['Short', 200], ['Longer', 400], ['Album', 2700]].map(([title, durationSeconds]) => ({ url: `https://www.youtube.com/watch?v=${title}`, title, artist: 'Band', durationSeconds, provider: 'youtube' }));
+  const limits = { settings: { maxDurationSeconds: 480 }, durationLimit: { seconds: 240, people: 2 } };
+  const server = api({
+    'GET /api/stations/main': snapshot(ME, { ...limits, myQueue: [track('a', 'Mine', 300)] }),
+    'GET /api/stations/main/listeners': { count: 0, nicks: [] },
+    'GET /api/stations': stations,
+    'GET /api/playlists*': { playlists: [], memberships: {} },
+    'GET /api/search*': { results: found, youtube: 'ok' },
+    'GET /api/history*': { entries: [track('b', 'Old epic', 900)], total: 1 },
+  });
+  const card = Card.start({ request: server.request });
+  await settle();
+  card.card.querySelector('.dgr-queue').click();
+  const panel = card.panel;
+  panel.querySelector('#dgr-tab-mine').click();
+  assert.match(panel.querySelector('.dgr-limit').textContent, /^Tracks can be up to 8:00 long\. With 2 in the queue it's 4:00 for now/);
+  assert.strictEqual(panel.querySelector('.dgr-yours .dgr-over').textContent, 'over 4:00 for now, waits');
+  panel.querySelector('#dgr-add').value = 'band';
+  panel.querySelector('.dgr-adding form').dispatchEvent(new Event('submit', { cancelable: true }));
+  await settle();
+  const rows = [...panel.querySelectorAll('.dgr-results .dgr-track')];
+  assert.deepStrictEqual(rows.map((r) => r.querySelector('.dgr-over')?.textContent), [undefined, 'over 4:00 for now, waits', 'over the 8:00 limit']);
+  assert.deepStrictEqual(rows.map((r) => r.querySelector('button[title="Add to your queue"]').disabled), [false, false, true]);
+  panel.querySelector('#dgr-tab-past').click();
+  await settle();
+  assert(panel.querySelector('.dgr-past button[title="Add to your queue"]').disabled);
+});
+
+test("the station's length limit signed out: beside the sign-in link; none from a station that doesn't say", async () => {
+  const start = async (extra) => {
+    const server = api({ 'GET /api/stations/main': snapshot(null, extra), 'GET /api/stations/main/listeners': { count: 0, nicks: [] }, 'GET /api/stations': stations });
+    const card = Card.start({ request: server.request, signIn: { href: 'https://example.com/' } });
+    await settle();
+    card.card.querySelector('.dgr-queue').click();
+    return card.panel;
+  };
+  assert.match((await start({ settings: { maxDurationSeconds: 480 } })).querySelector('.dgr-signin').textContent, /Tracks can be up to 8:00 long\.$/);
+  const none = await start();
+  assert.match(none.querySelector('.dgr-signin').textContent, /see your queue\.$/);
+  assert(none.querySelector('.dgr-limit').hidden);
+});
+
 test('your queue: move a track to the top, up or down, through the order route', async () => {
   const row = (id, title) => ({ id, away: false, requestedBy: ME, media: { id: `m-${id}`, title, artist: '', durationSeconds: 100, provider: 'youtube' } });
   const server = api({
