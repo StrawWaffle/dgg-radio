@@ -3,9 +3,9 @@ import { PreviewButton, PreviewPlayer, ProviderFilter, QualityMark, RegionMark }
 import { useToast } from './Toasts';
 import { addedMessage, useTunedStation } from './useTunedStation';
 import {
-  ArrowUpToLine,
   Heart,
   ListMusic,
+  ListStart,
   Pencil,
   Upload,
   Play,
@@ -350,7 +350,7 @@ export default function PlaylistsPage({ apiUrl }: PlaylistsPageProps) {
                             title="Add next: the whole playlist, in order, to the top of your queue"
                             aria-label="Add playlist next"
                           >
-                            <ArrowUpToLine size={15} />
+                            <ListStart size={15} />
                           </button>
                           {/* Liked is built in: the heart fills it, and it stays. */}
                           {!detail.builtIn && (

@@ -37,6 +37,22 @@ const slider = () => screen.getByRole('slider', { name: 'Volume' }) as HTMLInput
 beforeEach(() => window.localStorage.clear());
 afterEach(cleanup);
 
+describe('the playing track', () => {
+  it.each([false, true])('links to where it lives (compact: %s)', (compact) => {
+    render(<MediaPlayer current={track(10)} serverTime={null} compact={compact} />);
+    const link = screen.getByRole('link', { name: 'Never Gonna Give You Up' });
+    expect(link.getAttribute('href')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.title).toBe('Open on YouTube');
+  });
+
+  it('has no link when nothing is playing', () => {
+    render(<MediaPlayer current={null} serverTime={null} />);
+    expect(screen.getByText('Nothing playing')).toBeDefined();
+    expect(screen.queryByRole('link')).toBeNull();
+  });
+});
+
 describe('muting the player', () => {
   it('shows the slider as a percentage while it moves', () => {
     render(<MediaPlayer current={null} serverTime={null} />);

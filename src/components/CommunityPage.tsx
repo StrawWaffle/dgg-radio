@@ -1,7 +1,7 @@
 import { useToast } from './Toasts';
 import { addedMessage, canModerate, useTunedStation, type TunedStation } from './useTunedStation';
 import { PlayModerationButtons } from './PlayModeration';
-import { ArrowUpToLine, ChevronLeft, ChevronRight, ListMusic, Play, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ListMusic, ListStart, Play, Search, X } from 'lucide-react';
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { DEFAULT_EMOTE } from '../shared/contracts';
 import { MAIN_STATION_SLUG, stationSlugSchema } from '../shared/stationConnection';
@@ -135,7 +135,7 @@ function QueueButton({
         disabled={busy}
         onClick={() => onQueue(true)}
       >
-        <ArrowUpToLine size={15} />
+        <ListStart size={15} />
       </button>
     </>
   );

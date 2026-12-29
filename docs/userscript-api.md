@@ -543,5 +543,5 @@ elsewhere):
 
 Other icons the site uses that the bar may want: `RadioTower` (the station),
 `Headphones` (listeners), `ListMusic` (a queue or playlist), `Trash2`
-(withdraw), `ArrowUpToLine` (to the top), `SkipForward` (skip),
+(withdraw), `ArrowUpToLine` (to the top), `ListStart` (add next), `SkipForward` (skip),
 `ExternalLink` (open on the site), `LogIn` (sign in), `GripVertical` (drag).

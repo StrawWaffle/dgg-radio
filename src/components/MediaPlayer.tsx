@@ -1,8 +1,9 @@
-import { AlertTriangle, BellOff, ChartSpline, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { AlertTriangle, BellOff, ChartSpline, ExternalLink, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { MediaProvider, QueueItem, TrackGenres } from '../shared/contracts';
 import type { PlayerReport } from './listenEmbedProtocol';
 import GenreTags from './TrackGenres';
+import { providerName } from './TrackLinks';
 import { useWheelStep, VOLUME_WHEEL_STEP } from './useWheelStep';
 import { stageThumbnail } from '../client/thumbnails';
 import VolumeBubble from './VolumeBubble';
@@ -940,7 +941,21 @@ export default function MediaPlayer({
       </div>
       <div className="player-info">
         <div className="track-copy">
-          <strong>{current?.media.title ?? 'Nothing playing'}</strong>
+          <strong>
+            {current ? (
+              <a
+                href={current.media.canonicalUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={`Open on ${providerName(current.media.provider)}`}
+              >
+                <span>{current.media.title}</span>
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            ) : (
+              'Nothing playing'
+            )}
+          </strong>
           <span>
             {current
               ? `${current.media.artist} · ${current.requestedBy ? `requested by ${current.requestedBy.username}` : 'requester hidden until the track ends'}`

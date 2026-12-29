@@ -1,5 +1,4 @@
 import {
-  ArrowUpToLine,
   Ban,
   ChevronDown,
   ChevronUp,
@@ -7,6 +6,7 @@ import {
   Heart,
   Shuffle,
   ListMusic,
+  ListStart,
   RadioTower,
   ScrollText,
   Search,
@@ -673,7 +673,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                     disabled={!station?.me || station.onAir === false || !requestUrl.trim() || busy}
                     onClick={() => void submitRequest(true)}
                   >
-                    <ArrowUpToLine size={16} />
+                    <ListStart size={16} />
                   </button>
                 </div>
               </form>
@@ -787,7 +787,7 @@ export default function StationPage({ apiUrl, connection, layout }: StationPageP
                         disabled={busy || tooLong || blocked}
                         onClick={() => void addSearchResult(result, true)}
                       >
-                        <ArrowUpToLine size={16} />
+                        <ListStart size={16} />
                       </button>
                       <PreviewPlayer result={result} />
                     </li>

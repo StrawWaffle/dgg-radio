@@ -216,6 +216,31 @@
   font-size: 21px;
 }
 
+/* The playing track on YouTube or SoundCloud. A long title is cut short before the icon. */
+.track-copy > strong > a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+
+.track-copy > strong > a:hover {
+  text-decoration: underline;
+}
+
+.track-copy > strong > a > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-copy > strong > a > svg {
+  flex: none;
+  color: var(--muted);
+}
+
 .track-copy > span {
   margin-top: 2px;
   color: var(--muted);

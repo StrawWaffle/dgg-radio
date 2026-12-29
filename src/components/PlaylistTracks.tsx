@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, ListMusic, Play, Trash2 } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, ListMusic, ListStart, Play, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import type { PlaylistTrack } from '../shared/contracts';
 import { formatDuration } from '../shared/duration';
@@ -76,7 +76,7 @@ export default function PlaylistTracks({
           <Play size={15} aria-hidden="true" /> Add to queue
         </button>
         <button type="button" disabled={busy} onClick={() => void queueSelected(true)}>
-          <ArrowUpToLine size={15} aria-hidden="true" /> Add next
+          <ListStart size={15} aria-hidden="true" /> Add next
         </button>
         <button type="button" disabled={busy} onClick={() => void onMove(selectedIds, 0)}>
           <ArrowUpToLine size={15} aria-hidden="true" /> Move to top
@@ -168,7 +168,7 @@ function TrackRow({
       </div>
       <div className="playlist-track-actions">
         <button type="button" disabled={busy} onClick={() => onQueue(false)} title="Add to queue" aria-label={`Add ${media.title} to your queue`}><Play size={15} /></button>
-        <button type="button" disabled={busy} onClick={() => onQueue(true)} title="Add next: to the top of your queue, to play on your next turn" aria-label={`Add ${media.title} next`}><ArrowUpToLine size={15} /></button>
+        <button type="button" disabled={busy} onClick={() => onQueue(true)} title="Add next: to the top of your queue, to play on your next turn" aria-label={`Add ${media.title} next`}><ListStart size={15} /></button>
         <SaveToPlaylistButton
           target={{ kind: 'media', mediaId: media.id, title: media.title }}
           library={library}
