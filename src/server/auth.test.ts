@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DGG_ORIGIN, type ServerEnv } from './env';
-import { embedSiteOrigin, radioRole } from './auth';
+import { dggUserInfoSchema, embedSiteOrigin, radioRole } from './auth';
 import { getEmbedBlockedSites } from './env';
 
 const env: ServerEnv = {
@@ -19,6 +19,25 @@ const env: ServerEnv = {
   YOUTUBE_API_KEY: 'test-key',
   YOUTUBE_SEARCH: 'innertube',
 };
+
+describe("destiny.gg's profile", () => {
+  const full = { userId: 7, username: 'Viewer', status: 'Active', roles: ['USER'], features: ['flair13'] };
+
+  it('reads a full profile, with the id as text', () => {
+    expect(dggUserInfoSchema.parse(full)).toEqual({ ...full, userId: '7' });
+  });
+
+  it('signs in with only an id and a name, or when the rest changed shape', () => {
+    expect(dggUserInfoSchema.parse({ userId: '7', username: 'Viewer' })).toEqual({ userId: '7', username: 'Viewer' });
+    const odd = dggUserInfoSchema.parse({ ...full, status: 1, roles: 'USER', features: [{ name: 'flair13' }] });
+    expect(odd).toEqual({ userId: '7', username: 'Viewer' });
+  });
+
+  it('refuses a profile without an id or a name', () => {
+    expect(dggUserInfoSchema.safeParse({ username: 'Viewer' }).success).toBe(false);
+    expect(dggUserInfoSchema.safeParse({ userId: 7, username: '' }).success).toBe(false);
+  });
+});
 
 describe('radio roles', () => {
   it('grants admin only to a configured root admin, by Destiny user id', () => {

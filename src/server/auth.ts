@@ -28,23 +28,19 @@ const LOGIN_COOKIE_PATH = '/api/auth';
 const LOGIN_TTL_MS = 5 * 60 * 1_000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1_000;
 
-const dggTokenResponseSchema = z.object({
-  access_token: z.string().min(1),
-  refresh_token: z.string().optional(),
-  expires_in: z.number().positive(),
-  scope: z.string(),
-  token_type: z.string(),
-});
+const dggTokenResponseSchema = z.object({ access_token: z.string().min(1) });
 
-const dggUserInfoSchema = z.object({
-  nick: z.string(),
+/**
+ * Only the id and the name are needed to sign someone in. The rest may go
+ * missing or change shape on destiny.gg's side without locking everyone out;
+ * what an earlier sign-in stored is then kept.
+ */
+export const dggUserInfoSchema = z.object({
   username: z.string().min(1),
-  userId: z.union([z.number(), z.string()]).transform(String),
-  status: z.string(),
-  createdDate: z.string(),
-  roles: z.array(z.string()),
-  features: z.array(z.string()),
-  subscription: z.unknown().nullable().optional(),
+  userId: z.union([z.number(), z.string().min(1)]).transform(String),
+  status: z.string().optional().catch(undefined),
+  roles: z.array(z.string()).optional().catch(undefined),
+  features: z.array(z.string()).optional().catch(undefined),
 });
 
 export type AuthenticatedUser = StationUser & {
@@ -199,14 +195,15 @@ export async function completeAuthorization(
   const accessToken = await exchangeAuthorizationCode(code, verifier, env);
   const identity = await fetchDggIdentity(accessToken, env);
   const role = radioRole(identity.userId, env);
-  const flair = resolveFlair(identity.features);
+  // Undefined leaves a column as it was (on a first sign-in, at its default).
+  const flair = identity.features && resolveFlair(identity.features);
 
   const [user] = await db
     .insert(users)
     .values({
       dggUserId: identity.userId,
       username: identity.username,
-      dggStatus: identity.status,
+      dggStatus: identity.status ?? '',
       dggRoles: identity.roles,
       dggFeatures: identity.features,
       flair,
